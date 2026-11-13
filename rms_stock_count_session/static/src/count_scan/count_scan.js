@@ -7,6 +7,11 @@ import { Component, onMounted, onWillUnmount, useEffect, useRef, useState } from
 
 const WORKER_URL = "/rms_stock_count_session/static/lib/zxing-wasm/zxing_worker.js";
 const RESCAN_COOLDOWN_MS = 2000;
+// Lector sin Enter: ráfaga de >= 4 caracteres con < 45 ms entre teclas y
+// 160 ms de pausa al final = una lectura completa.
+const BURST_GAP_MS = 45;
+const BURST_PAUSE_MS = 160;
+const BURST_MIN_CHARS = 4;
 const DETECT_INTERVAL_MS = 350;
 const RETRY_MS = 4000;
 const REFRESH_MS = 15000;
@@ -271,9 +276,46 @@ export class StockCountScan extends Component {
             return;
         }
         ev.preventDefault();
+        this._resetBurst();
         const code = ev.target.value;
         ev.target.value = "";
         this._enqueue(code);
+    }
+
+    // Lectores configurados SIN sufijo Enter (p. ej. Honeywell de fábrica):
+    // el lector "teclea" el código entero en pocos milisegundos y una persona
+    // no. Una ráfaga rápida seguida de una pausa se envía sola como lectura.
+    onCodeInput(ev) {
+        const input = ev.target;
+        const now = performance.now();
+        const burst = this._burst;
+        if (!burst || now - burst.last > BURST_GAP_MS) {
+            this._burst = { start: now, last: now, chars: 1, from: Math.max(0, input.value.length - 1) };
+        } else {
+            burst.last = now;
+            burst.chars += 1;
+        }
+        clearTimeout(this._burstTimer);
+        this._burstTimer = setTimeout(() => this._flushBurst(input), BURST_PAUSE_MS);
+    }
+
+    _flushBurst(input) {
+        const burst = this._burst;
+        this._resetBurst();
+        if (!burst || !input || burst.chars < BURST_MIN_CHARS) {
+            return;
+        }
+        if ((burst.last - burst.start) / (burst.chars - 1) > BURST_GAP_MS) {
+            return;
+        }
+        const code = input.value.slice(burst.from);
+        input.value = input.value.slice(0, burst.from);
+        this._enqueue(code);
+    }
+
+    _resetBurst() {
+        clearTimeout(this._burstTimer);
+        this._burst = null;
     }
 
     addTypedCode() {
@@ -281,6 +323,7 @@ export class StockCountScan extends Component {
         if (!input) {
             return;
         }
+        this._resetBurst();
         const code = input.value;
         input.value = "";
         this._enqueue(code);
@@ -519,7 +562,7 @@ export class StockCountScan extends Component {
     _feedback(kind, status) {
         if (status === "resent") { return; }
         const tones = {
-            here: [[1200, 0.09]], ok: [[1200, 0.09]], est: [[650, 0.1], [650, 0.1]], twice: [[650, 0.1], [650, 0.1]], wh: [[650, 0.1], [650, 0.1]],
+            here: [[1200, 0.09]], ok: [[1200, 0.09]], est: [[650, 0.1], [650, 0.1]], dep: [[650, 0.1], [650, 0.1]], twice: [[650, 0.1], [650, 0.1]], wh: [[650, 0.1], [650, 0.1]],
             co: [[650, 0.1], [650, 0.1]], dup: [[650, 0.1], [650, 0.1]],
             none: [[240, 0.35]], unknown: [[240, 0.35]],
             duplicate: [[900, 0.025]], nos: [[1000, 0.08]],
@@ -566,6 +609,7 @@ export class StockCountScan extends Component {
         else if (kind === "unknown") { text = suggestion ? `¿Qué producto es? Sage propone: ${suggestion}` : (scan.message || result.message || "¿Qué producto es?"); }
         else if (kind === "ok") { text = `En Sage: ${companyName(first[0])} · ${whName(first)} · ${stateName(first[3])}`; detail = scan.product_name || first[4] || ""; }
         else if (kind === "est") { text = `Estado distinto: Sage dice ${stateName(first[3])}, has marcado ${sage.st || "otro"}`; detail = `${scan.product_name || first[4] || ""} · ${companyName(first[0])} · ${whName(first)}. Si es correcto, pulsa el estado y vuelve a leerlo; si no, lo revisa Administración`; }
+        else if (kind === "dep") { text = "Sage lo tiene en depósito en un cliente"; detail = `${scan.product_name || first[4] || ""} · ${companyName(first[0])} · ${whName(first)} · ${stateName(first[3])}. Apártalo y avisa a Administración`; }
         else if (kind === "here") { text = `En Sage aquí (${first[2] || first[1] || "esta zona"}) · ${stateName(first[3])}`; }
         else if (kind === "wh") { text = `Sage lo tiene en ${first[2] || first[1]} · ${stateName(first[3])}`; detail = "Déjalo donde está"; }
         else if (kind === "co") { text = `Sage lo tiene en otra empresa: ${{ "01": "RMS", "02": "Espacio", "03": "RJB" }[first[0]] || first[0]}`; detail = "Déjalo donde está"; }
@@ -584,7 +628,7 @@ export class StockCountScan extends Component {
     }
 
     verdictIcon(kind) {
-        return { here: "✓", ok: "✓", est: "⚠", twice: "⚠", wh: "⚠", co: "⚠", none: "✕", dup: "⇄", unknown: "?", duplicate: "ℹ", nos: "•" }[kind] || "•";
+        return { here: "✓", ok: "✓", est: "⚠", dep: "⚠", twice: "⚠", wh: "⚠", co: "⚠", none: "✕", dup: "⇄", unknown: "?", duplicate: "ℹ", nos: "•" }[kind] || "•";
     }
 
     async useSuggestion() {
