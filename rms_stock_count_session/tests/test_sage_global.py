@@ -88,6 +88,13 @@ class TestSageGlobalChecklist(TransactionCase):
         self.assertEqual(scan.scan_type, 'unknown')
         self.assertIn('no se sigue por nº de serie', scan.message)
 
+    def test_apostrophe_from_english_keyboard_is_a_hyphen(self):
+        self._sage('EASN0-0005', self.galaxy)
+        self.operator.current_product_id = False
+        scan = self.Scan.browse(self._scan("EASN0'0005")['scan']['id'])
+        self.assertEqual(scan.scan_type, 'serial')
+        self.assertEqual(scan.lot_name, 'EASN0-0005')
+
     def test_demo_written_before_or_after_the_model(self):
         from ..models.sage_expected import sage_article_parts
         self.assertEqual(sage_article_parts('0923700102-DEMO'), ('0923700102', 'Demo'))
@@ -234,6 +241,17 @@ class TestSageGlobalChecklist(TransactionCase):
         self._prepare(line).action_create_products()
         self.assertEqual(line.product_id, self.galaxy)
         self.assertEqual(self.env['product.template'].search_count([('default_code', '=', 'GLX-REF-1')]), 1)
+
+    def test_prepare_uses_existing_alias_before_creating(self):
+        # MQ-RACK (Sage) ya enlazado a X-MQ-RACK (Odoo): su demo no crea otro producto.
+        self.galaxy.default_code = 'X-ALIAS-RACK'
+        self.env['rms.sage.article.map'].create({'article_code': 'ALIASRACK',
+                                                 'product_tmpl_id': self.galaxy.product_tmpl_id.id})
+        demo = self._sage('ALIAS-1', False, article='D-ALIAS-RACK', state='demo')
+        demo.model_code = 'ALIAS-RACK'
+        self._prepare(demo).action_create_products()
+        self.assertEqual(demo.product_id, self.galaxy)
+        self.assertFalse(self.env['product.template'].search([('default_code', '=', 'ALIAS-RACK')]))
 
     def test_enable_serial_tracking_skips_products_with_stock(self):
         plain = self.env['product.product'].create({'name': 'GLOBAL PLAIN', 'categ_id': self.brand.id,
