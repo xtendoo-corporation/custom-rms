@@ -235,7 +235,9 @@ def move_rows(sage, lotes_db, year_db, table, since, companies):
     params = list(companies)
     if since and 'MODIFIED' in cols:
         where += " AND MODIFIED > ?"
-        params.append(since)
+        # Como fecha real, no como texto: el SQL Server de Sage está en español
+        # (día/mes) y '2026-11-13 14:07:06' en texto da "fuera de intervalo".
+        params.append(dt.datetime.fromisoformat(str(since)[:19]) if isinstance(since, str) else since)
     elif 'FECHA' in cols:
         where += " AND FECHA >= ?"
         params.append(dt.datetime.now() - dt.timedelta(days=int(os.environ.get('FIRST_RUN_DAYS', '45'))))
@@ -342,7 +344,10 @@ def main():
                 log('  -> Odoo: %s' % res)
             else:
                 log('  ERROR: demasiadas filas para una sola versión (%d); no se envía' % len(rows))
-        if args.only in (None, 'deposit'):
+        # Depósitos en vivo desactivados por defecto (SEND_DEPOSITS=1 para activarlos)
+        # hasta validar la regla de "depósito abierto" con Administración.
+        send_deposits = os.environ.get('SEND_DEPOSITS', '0') == '1' or args.only == 'deposit'
+        if args.only in (None, 'deposit') and (send_deposits or args.dry_run):
             deadline.check('depósitos %s' % company)
             rows = deposit_rows(sage, lotes_db, year_db, company, names)
             log('Depósitos abiertos %s: %d nº de serie' % (company, len(rows)))
