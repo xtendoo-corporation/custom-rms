@@ -1,0 +1,7 @@
+﻿serie;nombre_sage;codigo_diario;nombre_diario;tipo;refund_sequence;crear;nota
+A;Factura serie A;A;Factura serie A;sale;S;S;Sin dato de uso en el export: se propone crear todas
+D;Factura serie D;D;Factura serie D;sale;S;S;Sin dato de uso en el export: se propone crear todas
+E;Factura serie E;E;Factura serie E;sale;S;S;Sin dato de uso en el export: se propone crear todas
+F;Arrendamientos;F;Arrendamientos;sale;S;S;Sin dato de uso en el export: se propone crear todas
+GR;Garantias;GR;Garantias;sale;S;S;Sin dato de uso en el export: se propone crear todas
+R;Facturas rectificativas serie R;R;Facturas rectificativas serie R;sale;S;N;"D9 pendiente: rectificativas. N = usan la secuencia de rectificativas de los diarios A/D/E/F/GR; S = crea diario propio R"

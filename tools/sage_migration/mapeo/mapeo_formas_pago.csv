@@ -1,0 +1,92 @@
+﻿codigo;nombre_sage;usos_clientes_plan;usos_proveedores_plan;usos_ficha_proveedor;usado;familia_modo;modo;lineas;estado_plazo;crear;xmlid;nombre_odoo;nota
+00;JULIO/AGOSTO/SEPTIEMBRE;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_00;[00] JULIO/AGOSTO/SEPTIEMBRE;Reparto por porcentajes / meses / calendario: definirlo a mano
+01;25% Contado resto pag.30-60-90;2;0;0;S;;;25@0|25@30|25@60|25@90;override;S;sage_mig.rmsetrjb_payterm_01;[01] 25% Contado resto pag.30-60-90;25% contado y resto a 30-60-90 (75% en tres tramos iguales)
+02;25% anticipo/75% 60 dias f.f.;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_02;[02] 25% anticipo/75% 60 dias f.f.;Reparto por porcentajes / meses / calendario: definirlo a mano
+03;Pagaré 50% f.f.- 50% 30 dias f;0;0;0;N;pagare;pagare;;manual;N;sage_mig.rmsetrjb_payterm_03;[03] Pagaré 50% f.f.- 50% 30 dias f;Reparto por porcentajes / meses / calendario: definirlo a mano
+04;Pago anticipado fecha factura;0;0;0;N;transferencia;transferencia;100@0;inmediato_supuesto;N;sage_mig.rmsetrjb_payterm_04;[04] Pago anticipado fecha factura;Sin plazo en el nombre: se supone pago inmediato
+05;Transferencia 0/30 dias;0;0;0;N;transferencia;transferencia;50@0|50@30;auto;N;sage_mig.rmsetrjb_payterm_05;[05] Transferencia 0/30 dias;2 vencimientos iguales
+06;Pagaré 90 dias al pedido;0;0;0;N;pagare;pagare;100@90;auto;N;sage_mig.rmsetrjb_payterm_06;[06] Pagaré 90 dias al pedido;
+07;Transferencia 60/90 dias F.F.;0;0;0;N;transferencia;transferencia;50@60|50@90;auto;N;sage_mig.rmsetrjb_payterm_07;[07] Transferencia 60/90 dias F.F.;2 vencimientos iguales
+08;Transf.50% contado 50% 30 dias;0;0;0;N;transferencia;transferencia;;manual;N;sage_mig.rmsetrjb_payterm_08;[08] Transf.50% contado 50% 30 dias;Reparto por porcentajes / meses / calendario: definirlo a mano
+09;Transferencia 180 dias fecha factura;0;0;0;N;transferencia;transferencia;100@180;auto;N;sage_mig.rmsetrjb_payterm_09;[09] Transferencia 180 dias fecha factura;
+10;Transferencia 40 días F.F.;1;0;0;S;transferencia;transferencia;100@40;auto;S;sage_mig.rmsetrjb_payterm_10;[10] Transferencia 40 días F.F.;
+11;25% Transf anticipada resto pagarés 30-60-90 f.f.;0;0;0;N;transf_pagare;transf_pagare;;manual;N;sage_mig.rmsetrjb_payterm_11;[11] 25% Transf anticipada resto pagarés 30-60-90 f.f.;Reparto por porcentajes / meses / calendario: definirlo a mano
+24;Pagaré (24 pagarés a 24 meses);0;0;0;N;pagare;pagare;;manual;N;sage_mig.rmsetrjb_payterm_24;[24] Pagaré (24 pagarés a 24 meses);Reparto por porcentajes / meses / calendario: definirlo a mano
+3R;30% CONTADO, RESTO 90 DIAS;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_3r;[3R] 30% CONTADO, RESTO 90 DIAS;Reparto por porcentajes / meses / calendario: definirlo a mano
+4P;Transferencia 4 pagos iguales;0;0;0;N;transferencia;transferencia;;manual;N;sage_mig.rmsetrjb_payterm_4p;[4P] Transferencia 4 pagos iguales;Reparto por porcentajes / meses / calendario: definirlo a mano
+5C;50% al pedido.;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_5c;[5C] 50% al pedido.;Reparto por porcentajes / meses / calendario: definirlo a mano
+60;a 60 dias;1;0;0;S;;;100@60;auto;S;sage_mig.rmsetrjb_payterm_60;[60] a 60 dias;
+@C;Contrareembolso - Entrega;1;10;10;S;contrareembolso;contrareembolso;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_atc;[@C] Contrareembolso - Entrega;Sin plazo en el nombre: se supone pago inmediato
+@T;Tarjeta de crédito;1;4;4;S;tarjeta;tarjeta;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_att;[@T] Tarjeta de crédito;Sin plazo en el nombre: se supone pago inmediato
+A3;Transf. 75 dias F.F.;1;0;0;S;transferencia;transferencia;100@75;auto;S;sage_mig.rmsetrjb_payterm_a3;[A3] Transf. 75 dias F.F.;
+A4;Transferencia 120 dias;0;0;0;N;transferencia;transferencia;100@120;auto;N;sage_mig.rmsetrjb_payterm_a4;[A4] Transferencia 120 dias;
+AB;ABONO;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_ab;[AB] ABONO;Sin plazo deducible del nombre
+AN;A Negociar;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_an;[AN] A Negociar;Sin plazo deducible del nombre
+AV;Pago en avance;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_av;[AV] Pago en avance;Sin plazo deducible del nombre
+C1;Contado 50% Pedido/50% Entrega;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_c1;[C1] Contado 50% Pedido/50% Entrega;Reparto por porcentajes / meses / calendario: definirlo a mano
+C2;Confirming 180 dias;0;0;0;N;confirming;confirming;100@180;auto;N;sage_mig.rmsetrjb_payterm_c2;[C2] Confirming 180 dias;
+C6;Confirming 60 dias;3;0;0;S;confirming;confirming;100@60;auto;S;sage_mig.rmsetrjb_payterm_c6;[C6] Confirming 60 dias;
+C8;Confirming 85 dias Fech/Fact;1;0;0;S;confirming;confirming;100@85;auto;S;sage_mig.rmsetrjb_payterm_c8;[C8] Confirming 85 dias Fech/Fact;
+C9;Confirming 90 DIAS F.FACTURA;0;0;0;N;confirming;confirming;100@90;auto;N;sage_mig.rmsetrjb_payterm_c9;[C9] Confirming 90 DIAS F.FACTURA;
+CF;Confirming 90/120 dias fecha f;0;0;0;N;confirming;confirming;50@90|50@120;auto;N;sage_mig.rmsetrjb_payterm_cf;[CF] Confirming 90/120 dias fecha f;2 vencimientos iguales
+CH;PAGO MEDIANTE CHEQUE;1;0;0;S;cheque;cheque;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_ch;[CH] PAGO MEDIANTE CHEQUE;Sin plazo en el nombre: se supone pago inmediato
+CL;Contado Leasing;1;0;0;S;;;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_cl;[CL] Contado Leasing;Sin plazo en el nombre: se supone pago inmediato
+CN;Confirming;0;0;0;N;confirming;confirming;;manual;N;sage_mig.rmsetrjb_payterm_cn;[CN] Confirming;Sin plazo deducible del nombre
+CO;Contado;171;36;36;S;;;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_co;[CO] Contado;Sin plazo en el nombre: se supone pago inmediato
+CP;Compensacion;3;6;6;S;compensacion;compensacion;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_cp;[CP] Compensacion;Sin plazo en el nombre: se supone pago inmediato
+CR;50% CONTADO, RESTO 30 ,60,90;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_cr;[CR] 50% CONTADO, RESTO 30 ,60,90;Reparto por porcentajes / meses / calendario: definirlo a mano
+DI;25% ENVÍO+40% A 60 DÍA+35% 90D;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_di;[DI] 25% ENVÍO+40% A 60 DÍA+35% 90D;Reparto por porcentajes / meses / calendario: definirlo a mano
+DP;Material en Condicional;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_dp;[DP] Material en Condicional;Sin plazo deducible del nombre
+G9;GIRO 90 DÍAS F.F.;0;1;1;S;recibo;recibo;100@90;auto;S;sage_mig.rmsetrjb_payterm_g9;[G9] GIRO 90 DÍAS F.F.;
+JN;-;1014;123;123;S;;;;pendiente_Jorge;N;sage_mig.rmsetrjb_payterm_jn;[JN] -;Nombre vacío en Sage ('-'): no se puede deducir el plazo
+JP;-P-PAGARE;11;0;0;S;pagare;pagare;;manual;N;sage_mig.rmsetrjb_payterm_jp;[JP] -P-PAGARE;Sin plazo deducible del nombre
+P0;Pagare 30/60/90/120/150;0;0;0;N;pagare;pagare;20@30|20@60|20@90|20@120|20@150;auto;N;sage_mig.rmsetrjb_payterm_p0;[P0] Pagare 30/60/90/120/150;5 vencimientos iguales
+P1;Pagare 90-120 DIAS F.F.;0;0;0;N;pagare;pagare;50@90|50@120;auto;N;sage_mig.rmsetrjb_payterm_p1;[P1] Pagare 90-120 DIAS F.F.;2 vencimientos iguales
+P2;Pagare 120 DÍAS F.F.;0;0;0;N;pagare;pagare;100@120;auto;N;sage_mig.rmsetrjb_payterm_p2;[P2] Pagare 120 DÍAS F.F.;
+P3;Pagare 30-60 DIAS FF;1;0;0;S;pagare;pagare;50@30|50@60;auto;S;sage_mig.rmsetrjb_payterm_p3;[P3] Pagare 30-60 DIAS FF;2 vencimientos iguales
+P6;Pagare 60-90-120 DÍAS F.F;0;0;0;N;pagare;pagare;33.33@60|33.33@90|33.34@120;auto;N;sage_mig.rmsetrjb_payterm_p6;[P6] Pagare 60-90-120 DÍAS F.F;3 vencimientos iguales
+P9;Pagare A 30-60-90 DIAS;0;1;1;S;pagare;pagare;33.33@30|33.33@60|33.34@90;auto;S;sage_mig.rmsetrjb_payterm_p9;[P9] Pagare A 30-60-90 DIAS;3 vencimientos iguales
+PA;Pagare A 90 DIAS F.F.;29;0;0;S;pagare;pagare;100@90;auto;S;sage_mig.rmsetrjb_payterm_pa;[PA] Pagare A 90 DIAS F.F.;
+PG;Pagare 60 DIAS F.F.;1;0;0;S;pagare;pagare;100@60;auto;S;sage_mig.rmsetrjb_payterm_pg;[PG] Pagare 60 DIAS F.F.;
+PP;Pagare a 60 y 90 dias F.F.;0;0;0;N;pagare;pagare;50@60|50@90;auto;N;sage_mig.rmsetrjb_payterm_pp;[PP] Pagare a 60 y 90 dias F.F.;2 vencimientos iguales
+PR;Prepago;7;2;2;S;transferencia;transferencia;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_pr;[PR] Prepago;Sin plazo en el nombre: se supone pago inmediato
+PT;Pagare 30 DIAS F.F.;0;0;0;N;pagare;pagare;100@30;auto;N;sage_mig.rmsetrjb_payterm_pt;[PT] Pagare 30 DIAS F.F.;
+PW;Pagare 180 Dias F/F;0;0;0;N;pagare;pagare;100@180;auto;N;sage_mig.rmsetrjb_payterm_pw;[PW] Pagare 180 Dias F/F;
+PX;Pagare 30-60-90-120 DIAS;0;0;0;N;pagare;pagare;25@30|25@60|25@90|25@120;auto;N;sage_mig.rmsetrjb_payterm_px;[PX] Pagare 30-60-90-120 DIAS;4 vencimientos iguales
+PY;Pagares 30 60 90 y 120 FF;0;0;0;N;pagare;pagare;25@30|25@60|25@90|25@120;auto;N;sage_mig.rmsetrjb_payterm_py;[PY] Pagares 30 60 90 y 120 FF;4 vencimientos iguales
+PZ;Pagaré 30-60-90-120-150-180FF;0;0;0;N;pagare;pagare;16.67@30|16.67@60|16.67@90|16.67@120|16.67@150|16.65@180;auto;N;sage_mig.rmsetrjb_payterm_pz;[PZ] Pagaré 30-60-90-120-150-180FF;6 vencimientos iguales
+R0;Recibo;5;6;6;S;recibo;recibo;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_r0;[R0] Recibo;Sin plazo en el nombre: se supone pago inmediato
+R1;Recibo A 15 DIAS F.F.;0;0;0;N;recibo;recibo;100@15;auto;N;sage_mig.rmsetrjb_payterm_r1;[R1] Recibo A 15 DIAS F.F.;
+R2;Recibo 30-60-90-120 DIAS;0;0;0;N;recibo;recibo;25@30|25@60|25@90|25@120;auto;N;sage_mig.rmsetrjb_payterm_r2;[R2] Recibo 30-60-90-120 DIAS;4 vencimientos iguales
+R3;Recibo 30 DIAS F.F.;373;0;0;S;recibo;recibo;100@30;auto;S;sage_mig.rmsetrjb_payterm_r3;[R3] Recibo 30 DIAS F.F.;
+R4;Recibo A 60 DÍAS F.F.;2;1;1;S;recibo;recibo;100@60;auto;S;sage_mig.rmsetrjb_payterm_r4;[R4] Recibo A 60 DÍAS F.F.;
+R5;Recibo 30-60-90-120-150 FF;0;0;0;N;recibo;recibo;20@30|20@60|20@90|20@120|20@150;auto;N;sage_mig.rmsetrjb_payterm_r5;[R5] Recibo 30-60-90-120-150 FF;5 vencimientos iguales
+R6;Recibo 30-60 DIAS;1;1;1;S;recibo;recibo;50@30|50@60;auto;S;sage_mig.rmsetrjb_payterm_r6;[R6] Recibo 30-60 DIAS;2 vencimientos iguales
+R8;Recibo 30-60-90-120-150-180;0;0;0;N;recibo;recibo;16.67@30|16.67@60|16.67@90|16.67@120|16.67@150|16.65@180;auto;N;sage_mig.rmsetrjb_payterm_r8;[R8] Recibo 30-60-90-120-150-180;6 vencimientos iguales
+R9;Recibo 30-60-90 DIAS F.F;1;0;0;S;recibo;recibo;33.33@30|33.33@60|33.34@90;auto;S;sage_mig.rmsetrjb_payterm_r9;[R9] Recibo 30-60-90 DIAS F.F;3 vencimientos iguales
+RA;Recibo A 45 DIAS F.F.;0;0;0;N;recibo;recibo;100@45;auto;N;sage_mig.rmsetrjb_payterm_ra;[RA] Recibo A 45 DIAS F.F.;
+RB;Recibo A 120 DIAS F.F.;0;0;0;N;recibo;recibo;100@120;auto;N;sage_mig.rmsetrjb_payterm_rb;[RB] Recibo A 120 DIAS F.F.;
+RC;Recibo A 105 DIAS F.F;0;0;0;N;recibo;recibo;100@105;auto;N;sage_mig.rmsetrjb_payterm_rc;[RC] Recibo A 105 DIAS F.F;
+RD;Recibo 60-90 DIAS F.F.;0;0;0;N;recibo;recibo;50@60|50@90;auto;N;sage_mig.rmsetrjb_payterm_rd;[RD] Recibo 60-90 DIAS F.F.;2 vencimientos iguales
+RE;Reposicion;131;2;2;S;;;;manual;N;sage_mig.rmsetrjb_payterm_re;[RE] Reposicion;Sin plazo deducible del nombre
+RP;Reparacion;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_rp;[RP] Reparacion;Sin plazo deducible del nombre
+RR;Recibo 90 DÍAS F.F.;1;0;0;S;recibo;recibo;100@90;auto;S;sage_mig.rmsetrjb_payterm_rr;[RR] Recibo 90 DÍAS F.F.;
+RT;Renting;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_rt;[RT] Renting;Sin plazo deducible del nombre
+T1;Transferencia 20% Pago Avance;0;0;0;N;transferencia;transferencia;;manual;N;sage_mig.rmsetrjb_payterm_t1;[T1] Transferencia 20% Pago Avance;Reparto por porcentajes / meses / calendario: definirlo a mano
+T2;Transferencia 20 dias;0;1;1;S;transferencia;transferencia;100@20;auto;S;sage_mig.rmsetrjb_payterm_t2;[T2] Transferencia 20 dias;
+T3;Transferencia A 30 DÍAS F.F.;14;3;3;S;transferencia;transferencia;100@30;auto;S;sage_mig.rmsetrjb_payterm_t3;[T3] Transferencia A 30 DÍAS F.F.;
+T4;Transferencia 30/60 FF;1;0;0;S;transferencia;transferencia;50@30|50@60;auto;S;sage_mig.rmsetrjb_payterm_t4;[T4] Transferencia 30/60 FF;2 vencimientos iguales
+T5;TRANSFERENCIA 15 DIAS F.F.;0;2;2;S;transferencia;transferencia;100@15;auto;S;sage_mig.rmsetrjb_payterm_t5;[T5] TRANSFERENCIA 15 DIAS F.F.;
+T6;Transferencia 60 DIAS F.F;21;1;1;S;transferencia;transferencia;100@60;auto;S;sage_mig.rmsetrjb_payterm_t6;[T6] Transferencia 60 DIAS F.F;
+T7;Transferencia 65 dias F.F.;2;0;0;S;transferencia;transferencia;100@65;auto;S;sage_mig.rmsetrjb_payterm_t7;[T7] Transferencia 65 dias F.F.;
+T8;Transferencia 0/30/60 dias;2;0;0;S;transferencia;transferencia;33.33@0|33.33@30|33.34@60;auto;S;sage_mig.rmsetrjb_payterm_t8;[T8] Transferencia 0/30/60 dias;3 vencimientos iguales
+T9;Transferencia 90 DIAS F/F;3;0;0;S;transferencia;transferencia;100@90;auto;S;sage_mig.rmsetrjb_payterm_t9;[T9] Transferencia 90 DIAS F/F;
+TA;Transferencia por anticipado;0;0;0;N;transferencia;transferencia;100@0;inmediato_supuesto;N;sage_mig.rmsetrjb_payterm_ta;[TA] Transferencia por anticipado;Sin plazo en el nombre: se supone pago inmediato
+TC;Transferencia 0,30,60,90 días;0;0;0;N;transferencia;transferencia;100@0;auto;N;sage_mig.rmsetrjb_payterm_tc;[TC] Transferencia 0,30,60,90 días;
+TF;Transferencia;541;50;50;S;transferencia;transferencia;100@0;inmediato_supuesto;S;sage_mig.rmsetrjb_payterm_tf;[TF] Transferencia;Sin plazo en el nombre: se supone pago inmediato
+TL;Talon 60 dias F.F;1;0;0;S;cheque;cheque;100@60;auto;S;sage_mig.rmsetrjb_payterm_tl;[TL] Talon 60 dias F.F;
+TO;Transferencia 30/60/90 dias;0;0;0;N;transferencia;transferencia;33.33@30|33.33@60|33.34@90;auto;N;sage_mig.rmsetrjb_payterm_to;[TO] Transferencia 30/60/90 dias;3 vencimientos iguales
+TP;Transferencia+Pagares;0;0;0;N;transf_pagare;transf_pagare;100@0;inmediato_supuesto;N;sage_mig.rmsetrjb_payterm_tp;[TP] Transferencia+Pagares;Sin plazo en el nombre: se supone pago inmediato
+TT;Transferencia 45 dias;79;17;17;S;transferencia;transferencia;100@45;auto;S;sage_mig.rmsetrjb_payterm_tt;[TT] Transferencia 45 dias;
+XX;Semana 22,26y29.(40,40 y 20%);0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_xx;[XX] Semana 22,26y29.(40,40 y 20%);Reparto por porcentajes / meses / calendario: definirlo a mano
+ZZ;a Pruebas;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_zz;[ZZ] a Pruebas;Sin plazo deducible del nombre
