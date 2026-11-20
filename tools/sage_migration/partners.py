@@ -25,7 +25,10 @@ Variables de entorno
   SAGE_REF_MODE  principal (defecto: cliente > proveedor > acreedor, el menor código) | all (todos, separados por ' / ')
   SAGE_BLOCK     tipos de duda de B2 que bloquean la migración, separados por '|'
                  (defecto: todos salvo IBAN y NO USAR con importes; '' = no bloquear ninguno)
-  SAGE_REACTIVATE 1 (defecto): un contacto archivado que empareja por NIF con un tercero de Sage se reactiva; 0 = se enlaza y queda archivado
+  SAGE_REACTIVATE 0 (defecto): un contacto archivado que empareja por NIF con un tercero de Sage se enlaza y SIGUE ARCHIVADO; 1 = se reactiva
+  SAGE_FP_MAP    mapping/tipo_iva_posicion_fiscal.csv (opcional): reglas (orden, tipo_iva, zona, nif_prefijo -> posición fiscal l10n_es)
+  SAGE_FP_APPLY  0 (defecto): SIMULA, lista las asignaciones en posiciones_fiscales_propuesta.csv sin aplicarlas (a la espera de
+                 que Jorge confirme); 1 = asigna la posición si el contacto no tiene ninguna en esa compañía
   SAGE_OUT       carpeta de salida (defecto /tmp/b4_out): detalle.csv y dudas_jorge.xlsx
   APPLY          1 -> commit
 """
@@ -48,7 +51,9 @@ OUT = os.environ.get('SAGE_OUT', '/tmp/b4_out')
 DEFAULT_BLOCK = ('Sin NIF|NIF placeholder|NIF con dígito de control incorrecto|NIF formato no reconocido|'
                  'Mismo NIF, nombre distinto|Mismo nombre, NIF distinto')
 BLOCK = {x for x in os.environ.get('SAGE_BLOCK', DEFAULT_BLOCK).split('|') if x}
-REACTIVATE = os.environ.get('SAGE_REACTIVATE', '1') == '1'
+FP_MAP = os.environ.get('SAGE_FP_MAP', '')
+FP_APPLY = os.environ.get('SAGE_FP_APPLY', '0') == '1'
+REACTIVATE = os.environ.get('SAGE_REACTIVATE', '0') == '1'
 assert REF_MODE in ('principal', 'all')
 os.makedirs(OUT, exist_ok=True)
 
@@ -169,7 +174,7 @@ for r in plan_rows:
                pais=fv(f, 'pais'), tipo=fv(f, 'tipo'),
                iban=re.sub(r'\s', '', fv(f, 'iban') + fv(f, 'cuenta')),
                ret=fv(f, 'ret') == 'Sí', ret_pct=fv(f, 'ret_pct'), ret_nom=fv(f, 'ret_nom'),
-               x349=fv(f, 'x349'), ficha=bool(f), debe=num(r['Debe']), haber=num(r['Haber']))
+               tipo_iva=(r.get('Tipo iva') or '').strip(), x349=fv(f, 'x349'), ficha=bool(f), debe=num(r['Debe']), haber=num(r['Haber']))
     rec['nousar'] = 'NO USAR' in r['Nombre'].upper()
     recs.append(rec)
 cnt['terceros_plan'] = len(recs)
@@ -252,6 +257,42 @@ def fp(name, cid):
 FP = {}
 for c in companies:
     FP[c.id] = {'Comunitario': fp('Régimen Intracomunitario', c.id), 'Extracomunitario': fp('Régimen Extracomunitario', c.id)}
+
+UE = {'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'FI', 'FR', 'GR', 'EL', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV',
+      'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'}
+SPECIAL_CP = ('35', '38', '51', '52')
+FP_RULES = []
+if FP_MAP and os.path.exists(FP_MAP):
+    FP_RULES = sorted(csv.DictReader(open(FP_MAP, encoding='utf-8')), key=lambda r: int(r['orden']))
+fp_prop = []          # filas de la propuesta
+
+
+def zona_iva(x, pais):
+    cc = pais.code if pais else ''
+    if cc == 'ES' or (not cc and x['nif']):
+        k = flat(x['prov'])
+        if (k in ('laspalmas', 'santacruzdetenerife', 'tenerife', 'ceuta', 'melilla') or x['cp'][:2] in SPECIAL_CP):
+            return 'canarias_ceuta_melilla'
+        return 'es_peninsula'
+    if cc in UE:
+        return 'ue'
+    if cc:
+        return 'no_ue'
+    return 'desconocida'
+
+
+def regla_fp(x, pais):
+    z = zona_iva(x, pais)
+    for r in FP_RULES:
+        if r['tipo_iva'] and r['tipo_iva'] != x['tipo_iva']:
+            continue
+        if r['zona'] and r['zona'] != z:
+            continue
+        if r['nif_prefijo'] and not x['nif'].startswith(r['nif_prefijo']):
+            continue
+        return z, r
+    return z, None
+
 
 TERM_BY_CODE, MODE_OF_CODE = {}, {}
 if TERMS and os.path.exists(TERMS):
@@ -506,11 +547,22 @@ for key, group in groups.items():
             cli = next((x for x in group if x['rol'] == 'cliente' and x['pago']), None)
             prv = next((x for x in group if x['rol'] != 'cliente' and x['pago']), None)
             tipo = next((x['tipo'] for x in group if x['tipo']), '')
+            # ---- posición fiscal propuesta por 'Tipo iva' de Sage (tabla mapping/tipo_iva_posicion_fiscal.csv)
+            tiva = next((x['tipo_iva'] for x in sorted(group, key=lambda y: RORD[y['rol']]) if x['tipo_iva']), '')
+            zona, regla = regla_fp(dict(maestro, tipo_iva=tiva), pais) if FP_RULES else ('', None)
+            fp_name = (regla or {}).get('posicion_fiscal', '')
+            if FP_RULES and tiva == '6':
+                fp_prop.append([codes, maestro['rol'], tiva, zona, pais.code if pais else '', maestro['nif'][:2],
+                                fp_name or '(sin asignación)', (regla or {}).get('orden', '')])
+                cnt['iva6_' + zona] += 1
             for c in companies:
                 pc = p.with_company(c)
                 w = {}
                 # posición fiscal
                 pos = FP[c.id].get(tipo)
+                pos_iva = fp(fp_name, c.id) if fp_name and FP_APPLY else None
+                if pos_iva and not pos and not pc.property_account_position_id:
+                    pos = pos_iva
                 if pos and not pc.property_account_position_id:
                     w['property_account_position_id'] = pos.id
                     cnt['pos_fiscal_asignada'] += 1
@@ -690,6 +742,9 @@ for s, r in rows_by_sheet.items():
     sheet(wbx.create_sheet(s), HEAD, sorted(r, key=lambda z: (z[0], z[4], z[1])), W)
 sheet(wbx.create_sheet('NO USAR'), ['Código Sage', 'Rol', 'Nombre', 'NIF', 'Motivo', 'Estado'], exc_rows, [12, 10, 45, 16, 30, 16])
 wbx.save(os.path.join(OUT, 'dudas_jorge.xlsx'))
+with open(os.path.join(OUT, 'posiciones_fiscales_propuesta.csv'), 'w', newline='', encoding='utf-8-sig') as fh:
+    csv.writer(fh).writerows([['codigos_sage', 'rol', 'tipo_iva', 'zona', 'pais', 'prefijo_nif', 'posicion_fiscal_propuesta',
+                               'regla_orden']] + fp_prop)
 
 # ------------------------------------------------------------------ salida
 print('RESULT cambios=%d' % changes[0])
