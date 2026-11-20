@@ -74,9 +74,11 @@ for soc, ent, iban, bic, ccy in [r[:5] for r in rows]:
         rep['ignored'].append({'item': item, 'motivo': 'sociedad sin compañía en esta BD'}); continue
     if not iban_ok(iban):
         rep['conflicts'].append({'item': item, 'motivo': 'IBAN inválido (mod 97)'}); continue
-    cur = Cur.search([('name', '=', ccy)], limit=1)
+    cur = Cur.with_context(active_test=False).search([('name', '=', ccy)], limit=1)
     if not cur:
         rep['conflicts'].append({'item': item, 'motivo': 'divisa %s no existe' % ccy}); continue
+    if not cur.active:
+        cur.write({'active': True}); rep['updated'].append({'item': 'res.currency %s activada' % ccy, 'campos': ['active']})
     company = companies[cia]; cenv = env['res.company'].browse(company.id)
     ent3 = ENT3.get(ent.upper(), re.sub(r'[^A-Z]', '', ent.upper())[:3] or 'BNK')
     key = '%s%s_%s' % (ent3.lower(), iban[-4:], ccy.lower())
@@ -94,7 +96,6 @@ for soc, ent, iban, bic, ccy in [r[:5] for r in rows]:
         pb = PBank.with_context(active_test=False).search([('partner_id', '=', partner.id)]).filtered(
             lambda b: re.sub(r'\s', '', b.acc_number or '').upper() == iban)[:1]
     pvals = {'partner_id': partner.id, 'acc_number': iban, 'bank_id': bank.id or False, 'currency_id': cur.id}
-    if 'company_id' in PBank._fields: pvals['company_id'] = company.id
     if not pb:
         pb = PBank.create(pvals); rep['created'].append({'item': 'res.partner.bank %s %s' % (cia, mask(iban))})
     else:
