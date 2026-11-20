@@ -274,6 +274,196 @@ def build_target(bal_rows, cart_rows):
             'total': q2(total), 'grupos': grp, 'por_cuenta': acc}
 
 
+# ---------- formato REAL de Jorge: asiento de apertura de Sage (un asiento, subcuentas de tercero) ----------
+
+# subcuentas de tercero -> cuenta base de Odoo (más específico primero). Lo que no esté aquí y empiece por un
+# prefijo de TERCERO_PREFIXES va a prefijo(3)+'000000'.
+TERCERO_BASE = [('4311', '431100000'), ('4315', '431500000'), ('4310', '430000000'), ('430', '430000000'),
+                ('400', '400000000'), ('401', '400000000'), ('410', '410000000'), ('411', '410000000')]
+# rol de B4 (xmlid sage_mig.rmsetrjb_<rol>_<código>) de las subcuentas de proveedor/acreedor
+B4_ROL = {'400': 'proveedor', '410': 'acreedor'}
+
+
+def parse_es(s):
+    """Número en formato español: '.' miles, ',' decimal (siempre se quitan los puntos)."""
+    s = (s or '').strip().replace(' ', '')
+    return q2(Decimal(s.replace('.', '').replace(',', '.'))) if s else ZERO
+
+
+def read_plan(path):
+    """Plan de cuentas Sage (INFORME) -> {código: (nif, nombre)} (primera aparición)."""
+    out = {}
+    for r in csv.DictReader(open(path, encoding='utf-8-sig')):
+        code = (r.get('Código') or '').strip()
+        if code.isalnum() and code not in out:
+            out[code] = (re.sub(r'\s+', '', r.get('Nif') or ''), re.sub(r'\s+', ' ', (r.get('Nombre') or '')).strip())
+    return out
+
+
+def read_asiento(path):
+    """Lee el listado 'ASIENTOS CONTABLES' de Sage (CSV del xlsx). Ignora cabeceras, TOTAL y pies de página.
+
+    Devuelve dict(cid, empresa, ejercicio, fecha, asientos, lines, tot_debe, tot_haber, errors). Cada línea:
+    row, cuenta, defn, debe, haber, fecha, asiento. Debe/Haber en formato español. Un solo asiento.
+    """
+    rows = list(csv.reader(open(path, encoding='utf-8-sig', newline='')))
+    res = {'cid': None, 'empresa': '', 'ejercicio': '', 'lines': [], 'errors': [], 'tot_debe': None,
+           'tot_haber': None}
+    col = {}
+    asiento, asientos, fechas = None, set(), set()
+    for i, r in enumerate(rows, start=1):
+        cells = [c.strip() for c in r]
+        low = [_hdr(c) for c in cells]
+        if 'empresa' in low:
+            txt = cells[low.index('empresa') + 1] if low.index('empresa') + 1 < len(cells) else ''
+            m = re.match(r'^(\d+)\s*-\s*(.+)$', txt)
+            if m:
+                res['cid'], res['empresa'] = int(m.group(1)), m.group(2).strip()
+            if 'ejercicio' in low and low.index('ejercicio') + 1 < len(cells):
+                res['ejercicio'] = cells[low.index('ejercicio') + 1]
+            continue
+        if 'cuenta' in low and 'debe' in low and 'haber' in low:
+            col = {n: low.index(n) for n in ('asiento', 'fecha', 'cuenta', 'definicion_cuenta', 'concepto', 'debe', 'haber')
+                   if n in low}
+            continue
+        if not col:
+            continue
+        concepto = cells[col['concepto']] if col.get('concepto') is not None and col['concepto'] < len(cells) else ''
+        if concepto.upper().startswith('TOTAL GENERAL'):
+            try:
+                res['tot_debe'], res['tot_haber'] = parse_es(cells[col['debe']]), parse_es(cells[col['haber']])
+            except Exception:
+                pass
+            continue
+        g = lambda n: cells[col[n]] if n in col and col[n] < len(cells) else ''  # noqa: E731
+        cuenta = g('cuenta')
+        if not re.fullmatch(r'[0-9]{6,9}', cuenta):
+            continue
+        fecha = parse_date(g('fecha'))
+        if not fecha:
+            res['errors'].append((i, 'asiento', 'línea sin fecha válida (cuenta %s)' % cuenta))
+            continue
+        if g('asiento'):
+            asiento = g('asiento')
+        asientos.add(asiento)
+        fechas.add(fecha)
+        try:
+            debe, haber = parse_es(g('debe')), parse_es(g('haber'))
+        except Exception:
+            res['errors'].append((i, 'asiento', 'importe no numérico en %s' % cuenta))
+            continue
+        res['lines'].append({'row': i, 'cuenta': cuenta, 'defn': g('definicion_cuenta'), 'debe': debe, 'haber': haber,
+                             'fecha': fecha, 'asiento': asiento})
+    res['asientos'], res['fecha'] = sorted(x or '' for x in asientos), (min(fechas) if fechas else None)
+    if len(asientos) > 1:
+        res['errors'].append((0, 'asiento', 'hay %d asientos distintos (se espera uno solo)' % len(asientos)))
+    if len(fechas) > 1:
+        res['errors'].append((0, 'asiento', 'hay %d fechas distintas (se espera una)' % len(fechas)))
+    return res
+
+
+def tercero_base(code):
+    """Cuenta base de Odoo si `code` es subcuenta de tercero, si no None."""
+    if code[:3] not in TERCERO_PREFIXES:
+        return None
+    for p, b in TERCERO_BASE:
+        if code.startswith(p):
+            return b
+    return code[:3] + '000000'
+
+
+def build_target_asiento(asiento, plan, odate):
+    """Líneas objetivo (mismo formato interno que build_target) desde un asiento real + plan de cuentas.
+
+    - subcuenta de tercero -> línea en la cuenta base con el NIF del plan (`nif`), `sage_code`/`tname` para
+      emparejar el contacto; vencimiento único = fecha de apertura (el asiento real no trae cartera);
+    - 472/477/4750/4751 -> agregadas a la cuenta base; 6/7 con saldo -> error (apertura no lleva resultados);
+    - resto -> una línea por cuenta.
+    """
+    lines, errs = [], list(asiento['errors'])
+    por_cuenta, agg = {}, defaultdict(lambda: ZERO)
+    st = defaultdict(int)
+    for l in asiento['lines']:
+        st['leidas'] += 1
+        code, net = l['cuenta'], l['debe'] - l['haber']
+        if l['debe'] and l['haber']:
+            st['debe_y_haber'] += 1
+        if not net:
+            st['a_cero'] += 1
+            continue
+        if code[0] in '6789':
+            errs.append((l['row'], 'balance', 'cuenta de grupo %s en un asiento de apertura: %s' % (code[0], code)))
+            continue
+        base = tercero_base(code)
+        if base:
+            nif, nombre = plan.get(code, ('', ''))
+            lines.append({'account': base, 'nif': nif or None, 'name': 'Apertura %s' % code, 'venc': odate,
+                          'divisa': 'EUR', 'amount_currency': net, 'balance': net, 'sage_code': code,
+                          'tname': nombre, 'tercero': True})
+            st['terceros'] += 1
+            st['terceros_' + base[:3]] += 1
+            continue
+        target = next((b for p, b in AGG_ACCOUNTS if code.startswith(p)), None)
+        if target:
+            agg[target] += net
+            st['iva_agregadas'] += 1
+            continue
+        lines.append({'account': code, 'nif': None, 'name': 'Apertura %s' % code, 'venc': None, 'divisa': 'EUR',
+                      'amount_currency': net, 'balance': net, 'sage_code': code, 'tname': plan.get(code, ('', ''))[1],
+                      'tercero': False})
+        st['lineas'] += 1
+    for target, net in sorted(agg.items()):
+        if net:
+            lines.append({'account': target, 'nif': None, 'name': 'Apertura %s' % target, 'venc': None,
+                          'divisa': 'EUR', 'amount_currency': net, 'balance': net, 'sage_code': target, 'tname': '',
+                          'tercero': False})
+    for l in lines:
+        c = por_cuenta.setdefault(l['account'], [ZERO, ZERO, ''])
+        c[0] += l['balance']
+        c[1] += l['balance']
+    total = q2(sum((l['balance'] for l in lines), ZERO))
+    sd, sh = sum((l['debe'] for l in asiento['lines']), ZERO), sum((l['haber'] for l in asiento['lines']), ZERO)
+    controls = []
+    if asiento['tot_debe'] is not None:
+        controls.append(('total_fichero_debe', q2(sd), asiento['tot_debe'], q2(sd - asiento['tot_debe'])))
+        controls.append(('total_fichero_haber', q2(sh), asiento['tot_haber'], q2(sh - asiento['tot_haber'])))
+    return {'lines': lines, 'stats': {'balance': dict(st), 'cartera': {}}, 'errors': errs, 'controls': controls,
+            'total': total, 'grupos': {}, 'por_cuenta': por_cuenta}
+
+
+def partner_for_line(env, pidx, line):
+    """Contacto de una línea de tercero del asiento real -> (partner_id|None, vía|motivo).
+
+    Orden: xmlid de B4 por código (400->proveedor, 410->acreedor) > NIF del plan > ref == código Sage.
+    Motivos si no empareja: 'sin NIF', 'NIF placeholder', 'NIF sin contacto', 'sin contacto'; se añade ' · NO USAR'
+    si el nombre del plan está marcado así.
+    """
+    code, nif = line['sage_code'], line.get('nif') or ''
+    nousar = bool(re.search(r'(?i)no\s*usar', line.get('tname') or ''))
+    rol = B4_ROL.get(code[:3])
+    if rol:
+        imd = env['ir.model.data'].sudo().search([('module', '=', 'sage_mig'), ('model', '=', 'res.partner'),
+                                                   ('name', '=', 'rmsetrjb_%s_%s' % (rol, code))], limit=1)
+        p = env['res.partner'].with_context(active_test=False).browse(imd.res_id).exists() if imd else None
+        if p:
+            return p.id, 'xmlid B4'
+    n = norm_nif(nif)
+    if n and len(set(n)) > 1 and len(n) >= 5:
+        pid = pidx.find(n)
+        if pid:
+            return pid, 'NIF'
+    p = env['res.partner'].with_context(active_test=False).search([('ref', '=', code)], limit=2)
+    if len(p) == 1:
+        return p.id, 'ref'
+    if not n:
+        why = 'sin NIF'
+    elif len(set(n)) == 1 or len(n) < 5:
+        why = 'NIF placeholder'
+    else:
+        why = 'NIF sin contacto'
+    return None, why + (' · NO USAR' if nousar else '')
+
+
 # ---------- helpers con env (Odoo) ----------
 
 def resolve_account(env, company, cia, code, cache):

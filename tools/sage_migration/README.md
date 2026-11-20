@@ -16,6 +16,8 @@ Los datos del cliente (CSV, xlsx, informes) viven fuera de git.
 | 5 | Proveedores (400) y acreedores (410) (B4; los clientes 430/431 NO se tocan, ya están en Odoo; las demás 40x/41x tampoco) | `run_partners.sh BD DIR_NORMALIZADO CALIDAD.xlsx MAPEO_FORMAS_PAGO.csv DIR_SALIDA` | `normalizado/` (plan + `uid235_Proveedores RMS-ET-RJB.csv`), `calidad_terceros.xlsx` (B2, solo proveedores y acreedores), `mapeo_formas_pago.csv` |
 | 6 | Activos (B8) | `run_assets.sh BD INVENTARIO.csv "1:rms,2:et,3:rjb" [INFORME.csv] [SALDOS.csv]` | inventario de inmovilizado (ver `b8/formato_entrada.md`) |
 | 7 | Apertura 01/01/2027 (B7) | `run_opening.sh BD BALANCE.csv CARTERA.csv [INFORME.csv]` | balance de sumas y saldos + cartera (ver `b7/formato_entrada.md`) |
+| 7b | Apertura desde el asiento REAL de Sage (B7) | `run_opening_real.sh BD ASIENTO.csv PLAN.csv [INFORME.csv] [SIN_EMPAREJAR.csv]` | listado «ASIENTOS CONTABLES» en CSV (un asiento, Debe/Haber en formato español) + plan de cuentas INFORME. Subcuentas de tercero → cuenta base + contacto (xmlid B4 > NIF del plan > `ref`); sin cartera: vencimiento único = fecha del asiento; sin contacto → línea sin partner y listada en SIN_EMPAREJAR. Fecha = la del asiento (`OPEN_DATE` la fuerza) |
+| 8b | Comparador con el asiento real | `run_compare_real.sh BD ASIENTO.csv PLAN.csv PREFIJO_INFORME` | los mismos ASIENTO y PLAN |
 | 8 | Comparador Sage vs Odoo (B7) | `run_compare.sh BD BALANCE.csv CARTERA.csv PREFIJO_INFORME [BANCOS_CERT.csv]` | los mismos balance y cartera |
 
 Los pasos 2–3 y 4 solo dependen de las compañías; el 5 necesita 1–2 (plazos y modos de pago) y el 7 necesita 1, 5 y 4.

@@ -12,6 +12,13 @@ Modos (OPEN_MODE):
 Variables: OPEN_BALANCE, OPEN_CARTERA (CSV), OPEN_MODE, OPEN_DATE (2027-01-01), OPEN_COMPANIES ('1:rms,2:et,3:rjb'),
            OPEN_LIB (carpeta con opening_common.py), OPEN_REPORT (CSV de detalle), APPLY=1.
 Regla IVA: subcuentas 472*/477*/4750*/4751* se agregan a la cuenta base de Odoo.
+
+FORMATO REAL (asiento de apertura de Sage, listado 'ASIENTOS CONTABLES' convertido a CSV): en vez de OPEN_BALANCE/
+OPEN_CARTERA se da OPEN_ASIENTO (CSV) + OPEN_PLAN (plan de cuentas INFORME con Código/Nombre/Nif). La compañía sale de
+la cabecera ('01 - ...' -> 1) y la fecha del propio asiento (OPEN_DATE la fuerza). Las subcuentas de tercero
+(430/400/410/436/440...) pasan a una línea en la cuenta base de Odoo con el CONTACTO (xmlid B4 > NIF del plan > ref);
+sin cartera ni vencimientos reales: vencimiento único = fecha de apertura. Los terceros sin contacto entran SIN partner
+(el asiento tiene que cuadrar) y se listan en OPEN_UNMATCHED (CSV, fuera de git) con el motivo.
 """
 import csv
 import os
@@ -25,11 +32,22 @@ import opening_common as oc  # noqa: E402
 APPLY = os.environ.get('APPLY') == '1'
 MODE = os.environ.get('OPEN_MODE', 'provisional')
 assert MODE in ('provisional', 'ajuste')
-ODATE = date.fromisoformat(os.environ.get('OPEN_DATE', '2027-01-01'))
+ODATE = date.fromisoformat(os.environ.get('OPEN_DATE') or '2027-01-01')
 COMPANIES = [x.split(':') for x in os.environ.get('OPEN_COMPANIES', '1:rms,2:et,3:rjb').split(',') if x]
 REPORT = os.environ.get('OPEN_REPORT', '/tmp/sage_opening_report.csv')
-bal_all = oc.read_csv(os.environ['OPEN_BALANCE'])
-cart_all = oc.read_csv(os.environ['OPEN_CARTERA'])
+ASIENTO = os.environ.get('OPEN_ASIENTO')
+UNMATCHED = os.environ.get('OPEN_UNMATCHED', '/tmp/sage_opening_unmatched.csv')
+if ASIENTO:
+    ast = oc.read_asiento(ASIENTO)
+    plan = oc.read_plan(os.environ['OPEN_PLAN'])
+    if not os.environ.get('OPEN_DATE') and ast['fecha']:
+        ODATE = ast['fecha']
+    COMPANIES = [[str(ast['cid']), oc.CIA_KEY.get(ast['cid'], str(ast['cid']))]]
+    bal_all, cart_all = [{'compania': COMPANIES[0][1], '_row': 0}], []
+else:
+    bal_all = oc.read_csv(os.environ['OPEN_BALANCE'])
+    cart_all = oc.read_csv(os.environ['OPEN_CARTERA'])
+unmatched = []
 Imd = env['ir.model.data'].sudo()
 detail = []
 totals = defaultdict(int)
@@ -105,7 +123,10 @@ def write_move(company, cia, xname, keyed, ref, journal):
             mv.button_draft()
         elif mv.state == 'posted':
             mv.button_draft()
-        mv.write({'date': ODATE, 'ref': ref, 'line_ids': [(5, 0, 0)] + to_cmds(new, None)})
+        vals = {'date': ODATE, 'ref': ref, 'line_ids': [(5, 0, 0)] + to_cmds(new, None)}
+        if mv.date != ODATE:       # la secuencia del diario va por fecha: nuevo nombre (p. ej. APE/2027 -> APE/2026)
+            vals['name'] = '/'
+        mv.write(vals)
         mv.action_post()
         log(cia, 'UPDATE', xname, '%d líneas' % len(new))
         return 'updated'
@@ -129,7 +150,7 @@ for cid, cia in COMPANIES:
     if not brows:
         print('RESULT cia=%s SKIP sin balance' % cia)
         continue
-    T = oc.build_target(brows, crows)
+    T = oc.build_target_asiento(ast, plan, ODATE) if ASIENTO else oc.build_target(brows, crows)
     errors = list(T['errors'])
     for g, sage, cart, diff in T['controls']:
         if diff:
@@ -144,9 +165,24 @@ for cid, cia in COMPANIES:
         acc = oc.resolve_account(env, company, cia, l['account'], cache)
         if not acc:
             errors.append((0, 'cuenta', 'no existe la cuenta %s en %s (¿B3 aplicado?)' % (l['account'], cia)))
+            unmatched.append(['cuenta', l.get('sage_code', l['account']), l.get('tname', ''), 'no mapea: sin cuenta en Odoo'])
             continue
+        if ASIENTO:
+            k_ = 'cuenta_' + ('xmlid_B3' if Imd.search_count([('module', '=', 'sage_mig'), ('model', '=', 'account.account'),
+                                                              ('res_id', '=', acc.id)]) else 'existente_por_codigo')
+            T['stats']['balance'][k_] = T['stats']['balance'].get(k_, 0) + 1
         pid = None
-        if l['nif']:
+        if l.get('tercero'):
+            pid, via = oc.partner_for_line(env, pidx, l)
+            st_ = T['stats']['balance']
+            k_ = 'tercero_%s_%s' % (l['account'][:3], 'emparejado' if pid else 'SIN_contacto')
+            st_[k_] = st_.get(k_, 0) + 1
+            if pid:
+                st_['via_' + via] = st_.get('via_' + via, 0) + 1
+            else:
+                st_['motivo_' + via] = st_.get('motivo_' + via, 0) + 1
+                unmatched.append(['tercero', l['sage_code'], l['tname'], via])
+        elif l['nif']:
             pid = pidx.find(l['nif'])
             if not pid:
                 errors.append((0, 'tercero', 'NIF sin contacto en Odoo (cuenta %s, %s)' % (l['account'], l['name'])))
@@ -160,6 +196,23 @@ for cid, cia in COMPANIES:
     totals['balance_descartadas'] += st['balance'].get('descartadas', 0)
     totals['cartera_leidas'] += st['cartera'].get('leidas', 0)
     totals['cartera_descartadas'] += st['cartera'].get('descartadas', 0)
+    if ASIENTO:
+        os.makedirs(os.path.dirname(UNMATCHED) or '.', exist_ok=True)
+        with open(UNMATCHED, 'w', newline='', encoding='utf-8') as f:
+            csv.writer(f).writerows([['tipo', 'cuenta_sage', 'nombre_plan', 'motivo']] + unmatched)
+    if ASIENTO:
+        grp_ = defaultdict(lambda: oc.ZERO)
+        ter_ = defaultdict(lambda: oc.ZERO)
+        for l in T['lines']:
+            grp_[l['account'][0]] += l['balance']
+            if l.get('tercero'):
+                ter_[l['account'][:3]] += l['balance']
+        print('AGG lineas_asiento=%d lineas_odoo=%d debe=%s haber=%s' % (
+            st['balance'].get('leidas', 0), len(keyed), sum((v[0] for v in keyed.values() if v[0] > 0), oc.ZERO),
+            -sum((v[0] for v in keyed.values() if v[0] < 0), oc.ZERO)))
+        print('AGG por_grupo(debe-haber) %s' % {k: str(v) for k, v in sorted(grp_.items())})
+        print('AGG por_tercero(debe-haber) %s' % {k: str(v) for k, v in sorted(ter_.items())})
+        print('AGG stats %s' % dict(sorted(st['balance'].items())))
     for e in errors:
         log(cia, 'ERROR', '%s fila %s' % (e[1], e[0]), e[2])
     if errors:

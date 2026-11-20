@@ -16,11 +16,20 @@ from datetime import date
 sys.path.insert(0, os.environ['OPEN_LIB'])
 import opening_common as oc  # noqa: E402
 
-ODATE = date.fromisoformat(os.environ.get('OPEN_DATE', '2027-01-01'))
+ODATE = date.fromisoformat(os.environ.get('OPEN_DATE') or '2027-01-01')
 COMPANIES = [x.split(':') for x in os.environ.get('OPEN_COMPANIES', '1:rms,2:et,3:rjb').split(',') if x]
 OUT = os.environ['OPEN_OUT']
-bal_all = oc.read_csv(os.environ['OPEN_BALANCE'])
-cart_all = oc.read_csv(os.environ['OPEN_CARTERA'])
+ASIENTO = os.environ.get('OPEN_ASIENTO')      # formato real: asiento de apertura de Sage + plan (ver opening.py)
+if ASIENTO:
+    ast = oc.read_asiento(ASIENTO)
+    plan = oc.read_plan(os.environ['OPEN_PLAN'])
+    if not os.environ.get('OPEN_DATE') and ast['fecha']:
+        ODATE = ast['fecha']
+    COMPANIES = [[str(ast['cid']), oc.CIA_KEY.get(ast['cid'], str(ast['cid']))]]
+    bal_all, cart_all = [{'compania': COMPANIES[0][1], '_row': 0}], []
+else:
+    bal_all = oc.read_csv(os.environ['OPEN_BALANCE'])
+    cart_all = oc.read_csv(os.environ['OPEN_CARTERA'])
 banc_all = oc.read_csv(os.environ['OPEN_BANCOS']) if os.environ.get('OPEN_BANCOS') else []
 MoveLine = env['account.move.line']
 pidx = oc.partner_index(env)
@@ -50,7 +59,7 @@ for cid, cia in COMPANIES:
     crows = [r for r in cart_all if oc.company_of(r) == int(cid)]
     if not brows:
         continue
-    T = oc.build_target(brows, crows)
+    T = oc.build_target_asiento(ast, plan, ODATE) if ASIENTO else oc.build_target(brows, crows)
     for e in T['errors']:
         notes[cia].append('ENTRADA %s fila %s: %s' % (e[1], e[0], e[2]))
     dom = [('company_id', '=', company.id), ('parent_state', '=', 'posted'), ('date', '<=', ODATE)]
@@ -86,7 +95,11 @@ for cid, cia in COMPANIES:
     # 3 · por tercero (contacto por NIF)
     sage_p = defaultdict(lambda: oc.ZERO)
     for l in T['lines']:
-        if l['nif']:
+        if l.get('tercero'):                       # asiento real: mismo emparejado que opening.py
+            pid, _via = oc.partner_for_line(env, pidx, l)
+            if pid:
+                sage_p[(l['account'], pid)] += l['balance']
+        elif l['nif']:
             pid = pidx.find(l['nif'])
             sage_p[(l['account'], pid)] += l['balance']
     odoo_p = {}
@@ -108,7 +121,7 @@ for cid, cia in COMPANIES:
         if l['venc']:
             sage_m[(l['account'], l['venc'].strftime('%Y-%m'))] += l['balance']
     odoo_m = defaultdict(lambda: oc.ZERO)
-    codes = {v[0] for v in oc.GROUPS.values()}
+    codes = {v[0] for v in oc.GROUPS.values()} | {l['account'] for l in T['lines'] if l['venc']}
     for acc, month, bal in MoveLine._read_group(dom + [('date_maturity', '!=', False)],
                                                 ['account_id', 'date_maturity:month'], ['balance:sum']):
         if code_of(acc) in codes:
