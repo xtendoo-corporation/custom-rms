@@ -1,0 +1,10 @@
+﻿modo;nombre;origen;metodo_odoo_actual;metodo_destino_futuro;crear;nota
+transferencia;Transferencia bancaria;TODAS;manual (account_payment_order no instalado);account_banking_sepa_credit_transfer (SEPA CT);S;
+confirming;Confirming;TODAS;manual (account_payment_order no instalado);l10n_es_payment_order_confirming_aef (si el banco usa AEF);S;
+compensacion;Compensación;TODAS;manual (account_payment_order no instalado);manual (sin remesa);S;
+pagare;Pagaré;TODAS;manual (account_payment_order no instalado);account_payment_order + método pagaré (a definir);S;
+transf_pagare;Transferencia bancaria/pagaré;TODAS;manual (account_payment_order no instalado);SEPA CT + pagaré;S;
+recibo;Recibo;TODAS;manual (account_payment_order no instalado);account_banking_sepa_direct_debit (SEPA DD) si domicilian;S;
+tarjeta;Tarjeta de crédito;derivado (@T);manual (account_payment_order no instalado);manual;S;
+contrareembolso;Contrareembolso;derivado (@C);manual (account_payment_order no instalado);manual;S;
+cheque;Cheque / talón;derivado (CH, TL);manual (account_payment_order no instalado);manual;S;
