@@ -1,8 +1,0 @@
-orden,tipo_iva,zona,nif_prefijo,posicion_fiscal,nota
-10,6,canarias_ceuta_melilla,,Régimen Extracomunitario,"Sin IVA nacional: Canarias/Ceuta/Melilla (provincias 35,38,51,52 o CP 35/38/51/52). l10n_es no tiene posición propia; se trata como exportación. PROPUESTA: confirmar con Jorge"
-20,6,ue,,Régimen Intracomunitario,"Sin IVA nacional; país UE distinto de España (también Portugal) con NIF-IVA comunitario"
-30,6,no_ue,,Régimen Extracomunitario,"Sin IVA nacional; país fuera de la UE"
-40,6,es_peninsula,,,"Tipo 6 con dirección española peninsular: dato dudoso, sin asignación (revisar a mano)"
-50,6,desconocida,,,"Tipo 6 sin país/provincia fiable: sin asignación (revisar a mano)"
-90,0,,,,"IVA normal: sin posición fiscal (se usa la por defecto)"
-99,,,,,"Tipo vacío u otro (1,2): sin asignación"
