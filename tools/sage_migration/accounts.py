@@ -13,6 +13,10 @@ Variables de entorno:
                    si están libres o, si no, el código Sage completo; el código Sage queda en el xmlid)
   SAGE_TERCEROS    common (defecto: las subcuentas de tercero 400/401/407/410/411/419/430/431/433/436/438/440 NO
                    se crean como cuenta; irán como partner + cuenta común, D4) | accounts (se crean como cuentas)
+  SAGE_IVA         base (defecto, IVA a la manera de Odoo: NO se crean las subcuentas de IVA por tipo de Sage
+                   472xxxxxx, 477xxxxxx, 4750xxxxx, 4751xxxxx; solo las cuentas base 472000/477000/475000/475100,
+                   a las que B7 agrega sus saldos y a las que apuntan los impuestos de l10n_es; se listan como
+                   AGREGADA_BASE en el informe) | accounts (se crean como cuentas, comportamiento anterior)
   SAGE_NAMES       sage (defecto: el nombre Sage manda también en las cuentas emparejadas) | keep
   SAGE_MAP_ONLY    1 -> no escribe nada; clasifica el CSV contra el plan l10n_es de SAGE_REF_COMPANY (defecto 1)
   SAGE_REPORT      ruta del CSV de detalle (acción,código Sage,código Odoo,tipo,nombre,detalle)
@@ -29,10 +33,11 @@ MAP_PATH = os.environ['SAGE_MAPPING']
 MODE = os.environ.get('SAGE_CODE_MODE', 'sage')
 TERC = os.environ.get('SAGE_TERCEROS', 'common')
 NAMES = os.environ.get('SAGE_NAMES', 'sage')
+IVA = os.environ.get('SAGE_IVA', 'base')
 MAP_ONLY = os.environ.get('SAGE_MAP_ONLY') == '1'
 REPORT = os.environ.get('SAGE_REPORT', '/tmp/sage_accounts_report.csv')
 COMPANIES = [x.split(':') for x in os.environ.get('SAGE_COMPANIES', '').split(',') if x]
-assert MODE in ('sage', 'l10n') and TERC in ('common', 'accounts') and NAMES in ('sage', 'keep')
+assert MODE in ('sage', 'l10n') and TERC in ('common', 'accounts') and NAMES in ('sage', 'keep') and IVA in ('base', 'accounts')
 
 VALID_TYPES = {k for k, _ in env['account.account']._fields['account_type'].selection}
 MAPPING = {}
@@ -72,6 +77,22 @@ def classify(code):
         if code[:n] in MAPPING:
             return MAPPING[code[:n]]
     return 'asset_current'
+
+
+IVA_PREFIXES = ('472', '477', '4750', '4751')
+IVA_BASE = {'472000', '477000', '475000', '475100'}
+
+
+def iva_agregada(code):
+    """Subcuenta de IVA por tipo de Sage (no la base) -> se agrega a la cuenta base en B7."""
+    if IVA != 'base' or not code.startswith(IVA_PREFIXES):
+        return None
+    if code[:6] in IVA_BASE and set(code[6:]) <= {'0'}:
+        return None                       # es la propia base
+    for b in sorted(IVA_BASE):
+        if code[:3] == b[:3] and (code[:3] != '475' or code[:4] == b[:4]):
+            return b
+    return None
 
 
 def padded_root(code, length):
@@ -135,6 +156,11 @@ def process(company, cia, rows):
         typ = classify(code)
         if TERC == 'common' and code[:3] in COMMON:
             cnt['tercero'] += 1
+            continue
+        base_iva = iva_agregada(code)
+        if base_iva:
+            cnt['iva_agregada_base'] += 1
+            log(cia, 'AGREGADA_BASE', code, base_iva, typ, name, 'IVA a la manera de Odoo: saldo agregado a la cuenta base en B7')
             continue
         if code[0] in '89' and not r['saldo']:
             cnt['grupo89_sin_saldo'] += 1
@@ -226,6 +252,10 @@ def map_only(rows, label):
         if code[:3] in COMMON:
             agg[code[:3]]['tercero'] += 1
             log(label, 'TERCERO', code, COMMON[code[:3]], typ, r['name'])
+            continue
+        if iva_agregada(code):
+            agg[code[:3]]['agregada_base'] += 1
+            log(label, 'AGREGADA_BASE', code, iva_agregada(code), typ, r['name'])
             continue
         root = padded_root(code, L)
         if code[0] in '89' and not r['saldo']:

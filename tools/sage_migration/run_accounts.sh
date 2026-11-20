@@ -10,7 +10,7 @@ docker cp "$CSV" "$CT:$D/plan.csv"
 docker cp "$HERE/mapping/account_types.csv" "$CT:$D/account_types.csv"
 docker exec -i -e SAGE_CSV=$D/plan.csv -e SAGE_MAPPING=$D/account_types.csv -e SAGE_COMPANIES="$COMP" \
   -e SAGE_REPORT=$D/report.csv -e APPLY="${APPLY:-0}" -e SAGE_CODE_MODE="${SAGE_CODE_MODE:-sage}" \
-  -e SAGE_TERCEROS="${SAGE_TERCEROS:-common}" -e SAGE_NAMES="${SAGE_NAMES:-sage}" \
+  -e SAGE_TERCEROS="${SAGE_TERCEROS:-common}" -e SAGE_NAMES="${SAGE_NAMES:-sage}" -e SAGE_IVA="${SAGE_IVA:-base}" \
   -e PYTHONPATH="${ODOO_EXTRA_PYTHONPATH:-}" -e SAGE_MAP_ONLY="${SAGE_MAP_ONLY:-0}" -e SAGE_LABEL="${SAGE_LABEL:-x}" \
   "$CT" odoo shell -d "$DB" --no-http < "$HERE/accounts.py" 2>&1 | grep -E '^(RESULT|MAP|COMMITTED|ROLLBACK|DETAIL|Traceback|.*Error)|^  File|^\w+Error' || true
 docker cp "$CT:$D/report.csv" "$OUT" 2>/dev/null || echo "sin informe"
