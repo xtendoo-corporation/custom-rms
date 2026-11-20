@@ -1,0 +1,86 @@
+prefix,account_type,common_code,note
+1,equity,,Grupo 1 por defecto
+10,equity,,Capital
+11,equity,,Reservas
+12,equity,,Resultados pendientes de aplicación
+129,equity,,Resultado del ejercicio: Sage 129000001 y similares → equity. La 129000 de l10n_es (equity_unaffected) es la única permitida por Odoo y se empareja con Sage 129000000
+13,equity,,Subvenciones
+14,liability_non_current,,Provisiones LP
+15,liability_non_current,,Deudas LP transformables
+16,liability_non_current,,Deudas LP con partes vinculadas
+17,liability_non_current,,Deudas LP por préstamos
+18,liability_non_current,,Pasivos por fianzas LP
+19,equity,,Situaciones transitorias de financiación
+2,asset_fixed,,"Grupo 2 por defecto (l10n_es usa asset_fixed en todo el grupo 2, también 28x amortización)"
+3,asset_current,,Existencias
+400,liability_payable,400000,TERCERO: una subcuenta Sage por proveedor → partner (B2/B4) + cuenta común
+401,liability_payable,401000,TERCERO: proveedores efectos a pagar
+403,liability_payable,,"Proveedores empresas del grupo (sin NIF, se migra como cuenta)"
+406,liability_current,,Envases a devolver a proveedores
+407,liability_payable,407000,TERCERO: anticipos a proveedores (por proveedor)
+410,liability_payable,410000,TERCERO: acreedores
+411,liability_current,411000,TERCERO: acreedores efectos a pagar
+414,liability_current,,Vales / otros
+419,liability_payable,419000,TERCERO: acreedores operaciones en común
+430,asset_receivable,430000,TERCERO: una subcuenta Sage por cliente → partner + cuenta común
+431,asset_receivable,431000,TERCERO: efectos comerciales en cartera (por cliente)
+433,asset_receivable,433000,TERCERO: efectos descontados / empresas grupo (por cliente)
+436,asset_receivable,436000,TERCERO: clientes dudoso cobro
+437,asset_current,,Envases a devolver por clientes
+438,liability_current,438000,TERCERO: anticipos de clientes (por cliente)
+440,asset_receivable,440000,TERCERO: deudores
+46,asset_current,,Personal (460 anticipos: asset_current; evita receivable sin partner)
+465,liability_current,,Remuneraciones pendientes de pago
+47,asset_current,,Hacienda Pública / SS por defecto
+470,asset_current,,HP deudora por IVA / devoluciones
+474,asset_non_current,,Activos por impuesto diferido
+475,liability_current,,"HP acreedora (IVA, retenciones, IS)"
+476,liability_current,,Organismos SS acreedores
+477,liability_current,,HP IVA repercutido (y variantes por tipo)
+478,liability_non_current,,Impuestos s/Bº diferidos
+479,liability_non_current,,Pasivos por impuesto diferido
+48,asset_current,,"Ajustes por periodificación (480 gastos anticipados, 485 ingresos anticipados→liability_current)"
+485,liability_current,,Ingresos anticipados
+49,liability_current,,Deterioro de créditos comerciales
+5,liability_current,,Grupo 5 por defecto
+50,liability_current,,Empréstitos y deudas CP
+514,liability_current,,Deudas CP con partes vinculadas
+52,liability_current,,Deudas CP con entidades de crédito / dispuesto
+523,liability_payable,,Proveedores de inmovilizado CP
+53,asset_current,,Inversiones financieras CP en partes vinculadas
+54,asset_current,,Otras inversiones financieras CP
+55,asset_current,,"Cuentas corrientes: 551/552 (socios, grupo: asset_current), 555 partidas pendientes"
+553,liability_current,,Socios sociedad disuelta
+555,liability_current,,Partidas pendientes de aplicación
+56,liability_current,,Fianzas CP (565/566 son asset_current)
+565,asset_current,,Fianzas constituidas CP
+566,asset_current,,Depósitos constituidos CP
+57,asset_current,,Tesorería por defecto
+570,asset_cash,,Caja
+572,asset_cash,,"Bancos c/c: las cuentas nuevas de Sage son banco real → asset_cash (las 572002/003/991/998 de l10n_es, que no son banco, se conservan con su tipo)"
+573,asset_cash,,"Bancos c/c vista, otros"
+574,asset_cash,,"Bancos, ahorro"
+575,asset_cash,,"Bancos, ahorro"
+576,asset_current,,Inversiones de gran liquidez
+6,expense,,Grupo 6 por defecto
+60,expense,,Compras
+606,expense_other,,Descuentos sobre compras por pronto pago
+61,expense_other,,Variación de existencias
+62,expense,,Servicios exteriores
+63,expense,,Tributos
+634,expense_other,,Ajustes negativos en IVA/imposición indirecta
+639,expense_other,,Ajustes positivos en tributos
+64,expense,,Gastos de personal
+65,expense_other,,Otros gastos de gestión
+66,expense_other,,Gastos financieros
+67,expense_other,,Pérdidas procedentes de activos / excepcionales
+68,expense_depreciation,,Dotaciones para amortizaciones
+69,expense_other,,Pérdidas por deterioro
+7,income,,Grupo 7 por defecto
+76,income,,Ingresos financieros
+768,income_other,,Diferencias positivas de cambio
+769,income,,Otros ingresos financieros
+77,income,,Beneficios procedentes de activos / excepcionales
+79,income,,Excesos y aplicaciones de provisiones
+8,off_balance,,Grupos 8 y 9: Odoo no los usa; solo se migran si tienen saldo (tipo off_balance)
+9,off_balance,,Grupos 8 y 9: Odoo no los usa; solo se migran si tienen saldo (tipo off_balance)
