@@ -136,12 +136,12 @@ DB = sys.argv[4] if len(sys.argv) > 4 else ''
 if DB:
     import subprocess, re
     q = "select distinct regexp_replace(upper(vat),'[^A-Z0-9]','','g') from res_partner where vat is not null"
-    out = subprocess.run(['docker', 'exec', 'odoo_19-db-1', 'psql', '-U', 'odoo', '-d', DB, '-At', '-c', q],
+    out = subprocess.run(['docker', 'exec', os.environ.get('DB_CT', 'odoo_19-db-1'), 'psql', '-U', 'odoo', '-d', DB, '-At', '-c', q],
                          check=True, capture_output=True, text=True).stdout.split()
     vats = set(out) | {v[2:] for v in out if v.startswith('ES')}
     keep = []
     xq = "select name from ir_model_data where module='sage_mig' and model='res.partner' and name ~ '^rmsetrjb_(proveedor|acreedor)_'"
-    xids = set(subprocess.run(['docker', 'exec', 'odoo_19-db-1', 'psql', '-U', 'odoo', '-d', DB, '-At', '-c', xq],
+    xids = set(subprocess.run(['docker', 'exec', os.environ.get('DB_CT', 'odoo_19-db-1'), 'psql', '-U', 'odoo', '-d', DB, '-At', '-c', xq],
                               check=True, capture_output=True, text=True).stdout.split())
     for c in cartera:
         if not c['nif'] and c['codigo']:

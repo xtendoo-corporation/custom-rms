@@ -9,9 +9,13 @@ COMPANIES ("1,2,3" o nombres; def. todas las compañías).
 
 D9 (pendiente) = qué hacer con la serie R (rectificativas). Se resuelve SOLO editando el CSV:
   - R con crear=N (por defecto): las rectificativas salen con la secuencia de rectificativas
-    (refund_sequence=S) de cada diario A/D/E/F/GR.
+    (refund_sequence=S) de cada diario A/D/E/F.
   - R con crear=S: además se crea un diario de venta propio "R".
 Nunca borra ni archiva los diarios existentes (INV...). xmlid sage_mig.<cia>_journal_<serie>.
+
+Serie GR (Garantías): decisión de Dani, NO se crea (EXCLUDED_SERIES). `build` no la escribe y `run`
+retira el diario GR si una carga anterior lo creó (solo si tiene xmlid sage_mig: sin apuntes se borra;
+con apuntes se archiva). Es idempotente.
 """
 import csv
 import os
@@ -21,6 +25,7 @@ from collections import Counter
 
 MODULE = "sage_mig"
 MAP_FILE = "mapeo_series.csv"
+EXCLUDED_SERIES = ("GR",)        # no se crea nunca; si ya existe (xmlid sage_mig) se retira
 COLS = ["serie", "nombre_sage", "codigo_diario", "nombre_diario", "tipo", "refund_sequence",
         "crear", "nota"]
 
@@ -37,17 +42,17 @@ def build(src, out):
     with open(os.path.join(out, MAP_FILE), "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, COLS, delimiter=";")
         w.writeheader()
-        for code, name in ((r[0].strip(), clean(r[1])) for r in rows):
+        for code, name in ((r[0].strip(), clean(r[1])) for r in rows if r[0].strip().upper() not in EXCLUDED_SERIES):
             is_r = code.upper() == "R"
             w.writerow({
                 "serie": code, "nombre_sage": name, "codigo_diario": code[:5],
                 "nombre_diario": name, "tipo": "sale", "refund_sequence": "S",
                 "crear": "N" if is_r else "S",
                 "nota": ("D9 pendiente: rectificativas. N = usan la secuencia de rectificativas de los "
-                         "diarios A/D/E/F/GR; S = crea diario propio R") if is_r else
+                         "diarios A/D/E/F; S = crea diario propio R") if is_r else
                         "Sin dato de uso en el export: se propone crear todas",
             })
-    print(f"series={len(rows)} -> {os.path.join(out, MAP_FILE)}")
+    print(f"series={len([r for r in rows if r[0].strip().upper() not in EXCLUDED_SERIES])} -> {os.path.join(out, MAP_FILE)}")
 
 
 def _xid(env, name, model, res_id=None):
@@ -81,8 +86,22 @@ def run(env):
     for co in companies:
         cslug = re.sub(r"[^a-z0-9]+", "_", co.name.lower())[:20]
         base = Journal.search([("company_id", "=", co.id), ("type", "=", "sale")], order="id", limit=1)
+        for ex in EXCLUDED_SERIES:   # retirar el diario de una serie excluida creado por una carga anterior
+            xex = f"{cslug}_journal_{re.sub(r'[^a-z0-9]+', '_', ex.lower())}"
+            jx = _xid(env, xex, "account.journal")
+            if jx:
+                if env["account.move.line"].search_count([("journal_id", "=", jx.id)]) or \
+                        env["account.move"].search_count([("journal_id", "=", jx.id)]):
+                    if jx.active:
+                        jx.active = False
+                        note("archivado", f"{co.name}: diario {ex} con apuntes")
+                    else:
+                        note("sin_cambios", f"{co.name}: diario {ex} ya archivado")
+                else:
+                    jx.unlink()
+                    note("retirado", f"{co.name}: diario {ex} borrado (serie excluida)")
         for r in rows:
-            if r["crear"].strip().upper() != "S":
+            if r["crear"].strip().upper() != "S" or r["serie"].strip().upper() in EXCLUDED_SERIES:
                 continue
             xname = f"{cslug}_journal_{re.sub(r'[^a-z0-9]+', '_', r['serie'].lower())}"
             want_refund = r["refund_sequence"].strip().upper() == "S"

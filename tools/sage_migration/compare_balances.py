@@ -80,8 +80,21 @@ for cid, cia in COMPANIES:
 
     # 2 · por cuenta (Sage: balance; grupos de cartera a su cuenta de Odoo)
     sage_acc = {k: v[0] for k, v in T['por_cuenta'].items()}
+    # pólizas/financiación: cada disposición va a la cuenta de su banco (520007000, 520009000...), no a la genérica 520100000
+    fin = defaultdict(lambda: oc.ZERO)
+    for l in T['lines']:
+        if 'cod_b4' in l and l['account'].startswith('5200') and l['account'] != oc.GROUPS['cob_desc_deuda'][0]:
+            fin[l['account']] += l['balance']
+    fin_accts = set(fin)
     for grp, net in T['grupos'].items():
         c = oc.GROUPS[grp][0]
+        if grp == 'financiacion' and fin:
+            for a, v in fin.items():
+                sage_acc[a] = sage_acc.get(a, oc.ZERO) + v
+            resto = net - sum(fin.values(), oc.ZERO)      # lo que el balance dice y la cartera no cubre
+            if resto:
+                sage_acc[c] = sage_acc.get(c, oc.ZERO) + resto
+            continue
         sage_acc[c] = sage_acc.get(c, oc.ZERO) + net
     odoo_acc, odoo_cur = {}, {}
     for acc, bal, amt in MoveLine._read_group(dom, ['account_id'], ['balance:sum', 'amount_currency:sum']):
@@ -102,11 +115,15 @@ for cid, cia in COMPANIES:
         elif l['nif']:
             pid = pidx.find(l['nif'])
             sage_p[(l['account'], pid)] += l['balance']
+        elif l.get('cod_b4'):                      # proveedor/acreedor sin NIF: contacto de A2/B4 por código Sage
+            pid = oc.partner_by_b4_code(env, l['cod_b4'])
+            if pid:
+                sage_p[(l['account'], pid)] += l['balance']
     odoo_p = {}
     for acc, partner, bal in MoveLine._read_group(dom + [('partner_id', '!=', False)], ['account_id', 'partner_id'],
                                                   ['balance:sum']):
         if bal and (acc.account_type in ('asset_receivable', 'liability_payable')
-                    or code_of(acc) in ('438000000', '520800000')):
+                    or code_of(acc) in ('438000000', '520800000') or code_of(acc) in fin_accts):
             odoo_p[(code_of(acc), partner.id)] = oc.q2(bal or 0)
     odoo_p = {k: v for k, v in odoo_p.items() if v}
     compare_dicts(SECTIONS[2], cia, {'%s | contacto %s' % k: v for k, v in sage_p.items() if v},

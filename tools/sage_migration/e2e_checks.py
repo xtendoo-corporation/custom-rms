@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Ensayo general Sage -> Odoo 19: fotos de la BD, detección de cambios y resumen único de cuadres (OK/KO por bloque).
+
+Se ejecuta en el host con `python3 -I` y habla con PostgreSQL por `docker exec $DB_CT psql` (solo lectura).
+  source-snapshot SRC_DB OUT.tsv      contactos de la BD origen: id, active, name, vat (para «no se toca nada»)
+  snapshot DB OUT.json                recuentos de las tablas que toca la migración
+  changes DB T_START OUT.tsv          filas creadas/modificadas desde T_START (UTC) por tabla
+  summary DB SRC_DB OUT RUNS          lee los logs de OUT/run1..runN y escribe el resumen; código 0 solo si todo OK
+
+Sin dependencias externas. No imprime NIF, IBAN ni otros datos del cliente (solo recuentos).
+"""
+import csv, glob, json, os, re, subprocess, sys
+
+DB_CT = os.environ.get('DB_CT', 'odoo_19-db-1')
+TABLES = ['res_company', 'res_partner', 'res_partner_bank', 'account_account', 'account_journal', 'account_payment_term',
+          'account_payment_term_line', 'account_move', 'account_move_line', 'account_tax', 'account_fiscal_position',
+          'account_asset', 'account_asset_profile', 'account_asset_line', 'account_payment_mode', 'ir_sequence']
+
+
+def q(sql, db):
+    r = subprocess.run(['docker', 'exec', DB_CT, 'psql', '-U', 'odoo', '-d', db, '-At', '-F', '\t', '-c', sql],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit('psql: ' + r.stderr.strip()[:300])
+    return [l.split('\t') for l in r.stdout.split('\n') if l != '']
+
+
+def tables(db):
+    have = {r[0] for r in q("select table_name from information_schema.tables where table_schema='public'", db)}
+    return [t for t in TABLES if t in have]
+
+
+def cols(db, t):
+    return {r[0] for r in q("select column_name from information_schema.columns where table_name='%s'" % t, db)}
+
+
+def source_snapshot(db, out):
+    rows = q("select id, active, coalesce(name,''), coalesce(regexp_replace(upper(vat),'[^A-Z0-9]','','g'),''), customer_rank "
+             "from res_partner order by id", db)
+    with open(out, 'w', encoding='utf-8') as f:
+        for r in rows:
+            f.write('\t'.join(r) + '\n')
+    print('source_partners=%d' % len(rows))
+
+
+def snapshot(db, out):
+    snap = {t: int(q('select count(*) from %s' % t, db)[0][0]) for t in tables(db)}
+    snap['xmlids_sage_mig'] = int(q("select count(*) from ir_model_data where module='sage_mig'", db)[0][0])
+    json.dump(snap, open(out, 'w'), indent=1, sort_keys=True)
+
+
+def changes(db, t0, out):
+    res = []
+    for t in tables(db):
+        c = cols(db, t)
+        w = int(q("select count(*) from %s where write_date > '%s'" % (t, t0), db)[0][0]) if 'write_date' in c else 0
+        cr = int(q("select count(*) from %s where create_date > '%s'" % (t, t0), db)[0][0]) if 'create_date' in c else 0
+        res.append((t, cr, w))
+    xm = int(q("select count(*) from ir_model_data where module='sage_mig' and create_date > '%s'" % t0, db)[0][0])
+    res.append(('ir_model_data(sage_mig)', xm, 0))
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write('tabla\tcreadas\tmodificadas\n')
+        for r in res:
+            f.write('%s\t%d\t%d\n' % r)
+    print('cambios creadas=%d modificadas=%d' % (sum(r[1] for r in res), sum(r[2] for r in res)))
+
+
+# ------------------------------------------------------------------ resumen
+def rd(path):
+    try:
+        return open(path, encoding='utf-8', errors='replace').read()
+    except OSError:
+        return ''
+
+
+def csvrows(path):
+    try:
+        return list(csv.DictReader(open(path, encoding='utf-8', newline='')))
+    except OSError:
+        return []
+
+
+class Rep:
+    def __init__(self):
+        self.lines, self.ko = [], 0
+
+    def add(self, bloque, ok, detalle):
+        self.lines.append('%-4s %-34s %s' % ('OK' if ok else 'KO', bloque, detalle))
+        self.ko += 0 if ok else 1
+
+
+def steps(run):
+    d = {}
+    for l in rd(os.path.join(run, 'steps.tsv')).splitlines():
+        p = l.split('\t')
+        if len(p) >= 3:
+            d[p[0]] = (p[1], p[2])
+    return d
+
+
+def log(run, name):
+    fs = sorted(glob.glob(os.path.join(run, '[0-9][0-9]_%s.log' % name)))
+    return rd(fs[0]) if fs else ''
+
+
+def summary(db, src, out, runs):
+    rep = Rep()
+    r1 = os.path.join(out, 'run1')
+    st1 = steps(r1)
+    last = os.path.join(out, 'run%d' % runs)
+    order = ['companies', 'accounts_meyer', 'accounts_echeck', 'accounts_esama', 'accounts_ata', 'accounts_pyme',
+             'accounts_rmsetrjb', 'payment_terms', 'journals', 'banks', 'partners', 'customers', 'assets_convert',
+             'assets', 'cartera_convert', 'opening', 'loan', 'compare']
+    for i in range(1, runs + 1):
+        st = steps(os.path.join(out, 'run%d' % i))
+        bad = [n for n in order if n in st and st[n][0] != 'OK']
+        rep.add('pasos pasada %d' % i, bool(st) and not bad, '%d pasos, KO: %s' % (len(st), ', '.join(bad) or 'ninguno'))
+
+    # 1 compañías
+    cos = {r[0]: r[1] for r in q("select name, res_id from ir_model_data where module='sage_mig' and model='res.company' "
+                                 "and name like 'company\\_%'", db)}
+    n = int(q('select count(*) from res_company', db)[0][0])
+    rep.add('1 compañías', n == 8 and len(cos) == 5, '%d compañías (3 operativas + %d solo contabilidad)' % (n, len(cos)))
+
+    # 2 planes de cuentas: cada cuenta del informe de la 1.ª pasada existe en Odoo con ese código
+    keys = {'meyer': None, 'echeck': None, 'esama': None, 'ata': None, 'pyme': None, 'rmsetrjb': None}
+    tot_miss, tot_exp, det = 0, 0, []
+    for key in keys:
+        rows = csvrows(os.path.join(r1, 'accounts_%s.csv' % key))
+        for cia in sorted({r['cia'] for r in rows}):
+            cid = {'rms': 1, 'et': 2, 'rjb': 3}.get(cia)
+            if cid is None:
+                cid = int(cos.get('company_' + cia, 0) or 0)
+            want = {(r['codigo_odoo'].split('>')[-1] if r['accion'] == 'RECODE' else r['codigo_sage']) for r in rows
+                    if r['cia'] == cia and r['accion'] not in ('AGREGADA_BASE', 'SKIP') and r['codigo_sage']}
+            have = {r[0] for r in q("select code_store->>'%d' from account_account where code_store ? '%d'" % (cid, cid), db)} \
+                if cid else set()
+            miss = want - have
+            tot_miss += len(miss); tot_exp += len(want)
+            det.append('%s %d/%d' % (cia, len(want) - len(miss), len(want)))
+    rep.add('2 planes de cuentas (8 soc.)', tot_exp > 0 and tot_miss == 0, '%s; faltan %d' % (', '.join(det), tot_miss))
+
+    # 3 formas de pago / 4 diarios / 5 bancos
+    n_pt = int(q("select count(*) from ir_model_data where module='sage_mig' and model='account.payment.term'", db)[0][0])
+    rep.add('3 formas de pago', n_pt > 0 and st1.get('payment_terms', ('KO',))[0] == 'OK', '%d plazos con xmlid sage_mig' % n_pt)
+    jr = {(r[0], r[1]) for r in q("select company_id, code from account_journal where active and company_id in (1,2,3) "
+                                 "and code in ('A','D','E','F')", db)}
+    miss = [(c, k) for c in '123' for k in 'ADEF' if (c, k) not in jr]
+    gr = int(q("select count(*) from account_journal where code='GR' or id in (select res_id from ir_model_data "
+               "where module='sage_mig' and model='account.journal' and name like '%\\_journal\\_gr')", db)[0][0])
+    rep.add('4 diarios A,D,E,F sin GR', not miss and gr == 0, '12 diarios %s; diarios GR: %d' % ('presentes' if not miss else 'faltan %s' % miss, gr))
+    rep.add('5 bancos propios', st1.get('banks', ('KO',))[0] == 'OK',
+            'bancos de EUROPE CHECK ignorados (la herramienta no tiene su compañía)')
+
+    # 6 proveedores/acreedores y «no se toca nada»
+    pv = int(q("select count(*) from ir_model_data where module='sage_mig' and model='res.partner' and name ~ '_(proveedor|acreedor)_'", db)[0][0])
+    src = {}
+    for l in rd(os.path.join(out, 'source_partners.tsv')).splitlines():
+        p = l.split('\t')
+        src[p[0]] = p
+    now = {r[0]: r for r in q("select id, active, coalesce(name,''), coalesce(regexp_replace(upper(vat),'[^A-Z0-9]','','g'),'') "
+                              "from res_partner", db)}
+    gone = [i for i in src if i not in now]
+    react = [i for i in src if i in now and src[i][1] == 'f' and now[i][1] == 't']
+    deact = [i for i in src if i in now and src[i][1] == 't' and now[i][1] == 'f']
+    renamed = [i for i in src if i in now and src[i][2] != now[i][2]]
+    vatchg = [i for i in src if i in now and src[i][3] and src[i][3] != now[i][3]]
+    dup = q("select count(*) from (select regexp_replace(upper(vat),'[^A-Z0-9]','','g') v from res_partner where active and vat is not null "
+            "group by 1 having count(*)>1) x", db)[0][0]
+    rep.add('6 proveedores y acreedores', pv > 0 and st1.get('partners', ('KO',))[0] == 'OK', '%d contactos con xmlid proveedor/acreedor' % pv)
+    rep.add('6b contactos previos intactos', not gone and not react and not deact and not renamed and not vatchg,
+            '%d previos; desaparecidos %d, reactivados %d, archivados nuevos %d, nombre cambiado %d, NIF cambiado %d (clientes ya importados no se tocan)'
+            % (len(src), len(gone), len(react), len(deact), len(renamed), len(vatchg)))
+    srcdup = int(src_dups(src, out))
+    rep.add('6c NIF duplicados activos', int(dup) <= srcdup, '%s ahora, %d ya en el origen (preexistentes)' % (dup, srcdup))
+    cu = int(q("select count(*) from ir_model_data where module='sage_mig' and name='rmsetrjb_cliente_430003213'", db)[0][0])
+    rep.add('7 clientes de cartera', cu == 1 and st1.get('customers', ('KO',))[0] == 'OK', 'cliente 430003213 con xmlid: %d' % cu)
+
+    # 8 activos
+    a = log(r1, 'assets')
+    ctrl = re.findall(r'^CTRL_(?:ACC|SALDO) .* (OK|DIF|KO\w*)\s*$', a, re.M)
+    m = re.search(r'RESULT filas=(\d+) migradas=(\d+) descartadas=(\d+)', a)
+    rep.add('8 activos (4 sociedades)', 'CONTROL OK' in a and ctrl and all(c == 'OK' for c in ctrl),
+            '%s; %d controles cuenta/saldo OK de %d' % (m.group(0) if m else 'sin RESULT', sum(c == 'OK' for c in ctrl), len(ctrl)))
+
+    # 9 cartera, pool, hipoteca, apertura
+    pool = csvrows(os.path.join(r1, 'cartera', 'cuadre_pool.csv'))
+    if pool:
+        bad = [p for p in pool if abs(float(p['diferencia'] or 0)) > 0.005]
+        rep.add('9a pool bancario', not bad, '%d controles, diferencias: %d' % (len(pool), len(bad)))
+    op = log(r1, 'opening')
+    cont = re.findall(r'^RESULT cia=(\w+).* controles_ok=(\d+)', op, re.M)
+    rep.add('9b apertura (controles B7)', st1.get('opening', ('KO',))[0] == 'OK' and bool(cont) and all(int(c[1]) >= 9 for c in cont),
+            ', '.join('%s %s/9' % c for c in cont) or 'sin RESULT')
+    lo = log(r1, 'loan')
+    if lo:
+        rep.add('9c hipoteca ET', 'CTRL' in lo and ' OK' in lo and 'COMMITTED' in lo, (re.search(r'^RESULT .*$', lo, re.M) or [''])[0] if re.search(r'^RESULT .*$', lo, re.M) else 'sin RESULT')
+    co = log(r1, 'compare')
+    secs = re.findall(r'^SECTION (.*)$', co, re.M)
+    m = re.search(r'^RESULT diferencia_total=(\S+)', co, re.M)
+    rep.add('9d comparador Sage vs Odoo', bool(m) and float(m.group(1)) == 0 and 'OK' in co, '%d secciones, diferencia total %s' % (len(secs), m.group(1) if m else '?'))
+
+    # 10 idempotencia (2.ª pasada y siguientes)
+    for i in range(2, runs + 1):
+        d = os.path.join(out, 'run%d' % i)
+        rows = [l.split('\t') for l in rd(os.path.join(d, 'cambios.tsv')).splitlines()[1:]]
+        nc = sum(int(r[1]) for r in rows); nm = sum(int(r[2]) for r in rows)
+        s0 = json.load(open(os.path.join(d, 'snapshot_before.json'))) if os.path.exists(os.path.join(d, 'snapshot_before.json')) else {}
+        s1 = json.load(open(os.path.join(d, 'snapshot_after.json'))) if os.path.exists(os.path.join(d, 'snapshot_after.json')) else {}
+        diff = {k: s1.get(k, 0) - s0.get(k, 0) for k in s1 if s1.get(k, 0) != s0.get(k, 0)}
+        det = '; '.join('%s: +%d/~%d' % (r[0], int(r[1]), int(r[2])) for r in rows if int(r[1]) or int(r[2]))
+        rep.add('10 pasada %d = 0 cambios' % i, nc == 0 and nm == 0 and not diff and s0 != {},
+                'filas creadas %d, modificadas %d%s%s' % (nc, nm, (' [' + det + ']') if det else '', (' recuentos %s' % diff) if diff else ''))
+    print('ENSAYO GENERAL %s  (BD %s)' % ('OK' if not rep.ko else 'KO (%d bloques)' % rep.ko, db))
+    print('\n'.join(rep.lines))
+    return 0 if not rep.ko else 1
+
+
+def src_dups(src, out):
+    """NIF activos duplicados en la BD origen (se calcula de la foto, sin tocar la BD)."""
+    from collections import Counter
+    c = Counter(p[3] for p in src.values() if p[1] == 't' and p[3])
+    return sum(1 for v in c.values() if v > 1)
+
+
+if __name__ == '__main__':
+    cmd = sys.argv[1]
+    if cmd == 'source-snapshot':
+        source_snapshot(sys.argv[2], sys.argv[3])
+    elif cmd == 'snapshot':
+        snapshot(sys.argv[2], sys.argv[3])
+    elif cmd == 'changes':
+        changes(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == 'summary':
+        sys.exit(summary(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])))
+    else:
+        raise SystemExit('uso: %s' % __doc__)

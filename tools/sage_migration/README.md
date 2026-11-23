@@ -5,6 +5,12 @@ Todos son **idempotentes**, **nunca borran** (crean / actualizan / archivan), us
 y **sin `APPLY=1` simulan** (rollback). La 2.ª ejecución con `APPLY=1` debe dar 0 cambios.
 Los datos del cliente (CSV, xlsx, informes) viven fuera de git.
 
+## Ensayo general (todo de una vez)
+
+`FRESH=1 ./run_all.sh` clona la BD de producción local (`rms_elocal_20261120`) a `rms_elocal_e2e_<fecha>`, carga todo lo de la tabla de abajo en orden,
+repite una 2.ª pasada (debe dar 0 cambios) y escribe un resumen único OK/KO por bloque en `$SAGE_DIR/e2e/<BD>/RESUMEN.txt` (`e2e_checks.py`).
+Variables y detalles en la cabecera de `run_all.sh`. Serie GR: no se crea (`journals.py` la retira si existe). `schwifty` debe ir en los requirements de la imagen (`requirements.txt`).
+
 ## Orden de ejecución
 
 | # | Paso | Script | Entradas |

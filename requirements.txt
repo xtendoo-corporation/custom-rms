@@ -1,0 +1,4 @@
+# Dependencias Python que la imagen de producción (rms-odoo) debe traer.
+# schwifty: validación de IBAN; lo importa base_bank_from_iban (OCA). Sin él NO arranca ningún `odoo shell` ni la BD
+# con ese módulo instalado. Doodba: añadir la misma línea a odoo/custom/dependencies/pip.txt del proyecto RMS al construir la imagen.
+schwifty
