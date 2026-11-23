@@ -32,6 +32,7 @@ CENT = 0.005
 report = []          # (cia, acción, objeto, código, detalle)
 stats = collections.Counter()
 discarded = []       # (cia, código, motivo)
+atipicas = []        # (cia, código, activo, amortización, gasto) con cuentas fuera de 20x-22x/28x/68x, cargadas como en Sage
 
 
 def log(cia, action, obj, code, detail=''):
@@ -108,7 +109,12 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
                 raise ValueError('%s %s no existe en la sociedad o está archivada (NO USAR)' % (label, d[k]))
             d[k + '_rec'] = a
         if not d['acc'].startswith(('20', '21', '22')) or not d['acc_dep'].startswith('28') or not d['acc_exp'].startswith('68'):
-            raise ValueError('cuentas fuera de 20x-22x/28x/68x')
+            # Decisión de Dani: las cuentas se cargan tal como vienen en Sage (no se corrigen). Se avisa y se lista.
+            if os.environ.get('ASSETS_STRICT_ACCOUNTS') == '1':
+                raise ValueError('cuentas fuera de 20x-22x/28x/68x')
+            log(cia, 'WARN', 'asset', code, 'cuentas atípicas cargadas como en Sage: activo %s, amortización %s, gasto %s' % (
+                d['acc'], d['acc_dep'], d['acc_exp']))
+            atipicas.append((cia, code, d['acc'], d['acc_dep'], d['acc_exp']))
         rows.append(d)
     except (ValueError, KeyError) as e:
         discarded.append((cia, code, 'fila %d: %s' % (i, e)))
@@ -360,6 +366,8 @@ print('RESULT filas=%d migradas=%d descartadas=%d cambios=%d %s' % (
     dict(('%s_%s' % k, v) for k, v in stats.items())))
 for c, k, m in discarded:
     print('DISCARDED %s/%s %s' % (c, k, m))
+for t in atipicas:
+    print('ATIPICA %s/%s activo=%s amort=%s gasto=%s' % t)
 print('CONTROL %s' % ('OK' if not problems else 'FAIL'))
 for p in problems:
     print('PROBLEM %s' % p)

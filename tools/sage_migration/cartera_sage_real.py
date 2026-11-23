@@ -61,10 +61,13 @@ res = collections.defaultdict(lambda: [0, Decimal(0)])
 
 def add(cia, code, nombre, factura, fecha, venc, imp, divisa, imp_eur, tipo, cuenta='', nif=None, fuente=''):
     nif = nif if nif is not None else plan.get(code, ('', ''))[1]
-    if not nif:
+    codigo = ''
+    if not nif and code[:3] in ('400', '410'):
+        codigo = code          # proveedor/acreedor sin NIF: A2 lo importó sin NIF; se empareja por xmlid B4 (código Sage)
+    elif not nif:
         descartadas.append((cia, fuente, code, factura, 'subcuenta sin NIF en el plan de Sage'))
         return
-    cartera.append(dict(compania=cia, nif=nif, tercero=nombre, factura=factura, fecha=fecha.isoformat() if fecha else '',
+    cartera.append(dict(compania=cia, nif=nif, codigo=codigo, tercero=nombre, factura=factura, fecha=fecha.isoformat() if fecha else '',
                         vencimiento=venc.isoformat() if venc else '', importe=str(Q(imp)), divisa=divisa,
                         importe_eur=str(Q(imp_eur)), tipo=tipo, descontado='n', cuenta=cuenta, _code=code))
     k = (cia, tipo, divisa)
@@ -137,7 +140,17 @@ if DB:
                          check=True, capture_output=True, text=True).stdout.split()
     vats = set(out) | {v[2:] for v in out if v.startswith('ES')}
     keep = []
+    xq = "select name from ir_model_data where module='sage_mig' and model='res.partner' and name ~ '^rmsetrjb_(proveedor|acreedor)_'"
+    xids = set(subprocess.run(['docker', 'exec', 'odoo_19-db-1', 'psql', '-U', 'odoo', '-d', DB, '-At', '-c', xq],
+                              check=True, capture_output=True, text=True).stdout.split())
     for c in cartera:
+        if not c['nif'] and c['codigo']:
+            if any('rmsetrjb_%s_%s' % (r, c['codigo']) in xids for r in ('proveedor', 'acreedor')):
+                keep.append(c)
+            else:
+                descartadas.append((c['compania'], 'sin contacto B4', c['_code'], c['factura'], 'sin NIF y sin contacto B4 por código'))
+                k = (c['compania'], c['tipo'], c['divisa']); res[k][0] -= 1; res[k][1] -= Decimal(c['importe'])
+            continue
         n = re.sub(r'[^A-Z0-9]', '', c['nif'].upper())
         if n in vats or n[2:] in vats and n.startswith('ES'):
             keep.append(c)
@@ -210,7 +223,7 @@ for cia in ('rms', 'et', 'rjb'):
 with open(os.path.join(OUT, 'balance.csv'), 'w', newline='', encoding='utf-8') as f:
     w = csv.writer(f); w.writerow(cols); w.writerows(bal)
 with open(os.path.join(OUT, 'cartera.csv'), 'w', newline='', encoding='utf-8') as f:
-    w = csv.DictWriter(f, ['compania', 'nif', 'tercero', 'factura', 'fecha', 'vencimiento', 'importe', 'divisa', 'importe_eur',
+    w = csv.DictWriter(f, ['compania', 'nif', 'codigo', 'tercero', 'factura', 'fecha', 'vencimiento', 'importe', 'divisa', 'importe_eur',
                            'tipo', 'descontado', 'cuenta'], extrasaction='ignore')
     w.writeheader(); w.writerows(cartera)
 with open(os.path.join(OUT, 'descartadas.csv'), 'w', newline='', encoding='utf-8') as f:

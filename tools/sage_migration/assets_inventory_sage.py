@@ -17,7 +17,7 @@ from datetime import date
 SRC, OUT = sys.argv[1], sys.argv[2]
 CUT = date.fromisoformat(sys.argv[3]) if len(sys.argv) > 3 else date(2026, 12, 31)
 FILES = {'rms': 'RMS', 'et': 'ET', 'rjb': 'RJB', 'europe_check': 'EUROPE CHECK'}
-NOCIA = {'europe_check'}          # sociedad sin compañía en Odoo (D1 pendiente)
+NOCIA = set()                     # EUROPE CHECK ya tiene compañía (sociedad solo contable, rama a2)
 
 
 def num(s):
@@ -36,14 +36,16 @@ def dt(s, short=False):
     return date(y, int(m), int(d))
 
 
-# Correcciones propuestas a cuentas que el propio Sage tiene mal en la ficha (a confirmar con Jorge). Se aplican y se informan.
+# Correcciones PROPUESTAS a cuentas que el propio Sage tiene mal en la ficha. Desactivadas por defecto (ver abajo).
 CORRECCIONES = {
     ('rms', '206000002-0000000144'): {'cuenta_amortizacion': ('280600000', 'la ficha usa como amortización acumulada la propia 206000002; las otras fichas de la 206000002 usan 280600000'),
                                       'cuenta_gasto': ('680000000', 'la ficha usa 681000000 (inmov. material); las otras 206 usan 680000000')},
     ('rms', '219000000-0000000148'): {'cuenta_gasto': ('681000000', 'la ficha usa 691000001 (pérdidas por deterioro, no amortización); el resto de fichas 21x usa 681000000')},
 }
-SIN_CORRECCIONES = os.environ.get('SIN_CORRECCIONES') == '1'
+# Decisión de Dani: NO se tocan cuentas; se carga tal como viene en Sage. Solo con APLICAR_CORRECCIONES=1 se aplican las propuestas.
+SIN_CORRECCIONES = os.environ.get('APLICAR_CORRECCIONES') != '1'
 corrected = []
+atipicas = []
 inv, excl, summ = [], [], collections.defaultdict(lambda: collections.Counter())
 saldos = collections.defaultdict(float)
 for cia, fn in FILES.items():
@@ -127,10 +129,12 @@ for cia, fn in FILES.items():
             excl.append(base)
         else:
             inv.append(base)
-        if cia not in NOCIA and not (baja and baja <= CUT):
+        if cia not in NOCIA and not (baja and baja <= CUT) and not (why and why.startswith('no amortizable')):
             saldos[(cia, g('Cuenta'), 'A')] += cost
-            if base['cuenta_amortizacion']:
-                saldos[(cia, base['cuenta_amortizacion'], 'D')] += acc_cut
+            if base['cuenta_amortizacion'].startswith('28'):
+                saldos[(cia, base['cuenta_amortizacion'], 'D')] += acc_cut      # una amortización atípica (no 28x) no se mezcla con la 21x
+        if base['cuenta_amortizacion'] and not (base['cuenta_amortizacion'].startswith('28') and base['cuenta_gasto'].startswith('68')):
+            atipicas.append((cia, code, g('Cuenta'), base['cuenta_amortizacion'], base['cuenta_gasto'], '%.2f' % cost, '%.2f' % acc_cut))
 
 os.makedirs(OUT, exist_ok=True)
 cols = ['cia', 'codigo', 'descripcion', 'cuenta_activo', 'fecha_adquisicion', 'valor_adquisicion', 'amortizacion_acumulada',
@@ -151,5 +155,7 @@ with open(os.path.join(OUT, 'resumen.csv'), 'w', newline='', encoding='utf-8') a
                     '%.2f' % (s['acum_cut_cents'] / 100)])
 with open(os.path.join(OUT, 'correcciones.csv'), 'w', newline='', encoding='utf-8') as f:
     w = csv.writer(f); w.writerow(['cia', 'codigo', 'campo', 'valor_sage', 'valor_aplicado', 'motivo']); w.writerows(corrected)
+with open(os.path.join(OUT, 'atipicas.csv'), 'w', newline='', encoding='utf-8') as f:
+    w = csv.writer(f); w.writerow(['cia', 'codigo', 'cuenta_activo', 'cuenta_amortizacion', 'cuenta_gasto', 'coste', 'acumulada_al_corte']); w.writerows(atipicas)
 tot = collections.Counter(c for c in (e['cia'] for e in inv))
 print('fichas a migrar', dict(tot), '| excluidas', dict(collections.Counter((e['cia'], e['_why'][:25]) for e in excl)))

@@ -182,6 +182,11 @@ for cid, cia in COMPANIES:
             else:
                 st_['motivo_' + via] = st_.get('motivo_' + via, 0) + 1
                 unmatched.append(['tercero', l['sage_code'], l['tname'], via])
+        elif not l['nif'] and l.get('cod_b4'):
+            pid = oc.partner_by_b4_code(env, l['cod_b4'])
+            if not pid:
+                errors.append((0, 'tercero', 'sin contacto B4 para %s (cuenta %s, %s)' % (l['cod_b4'], l['account'], l['name'])))
+                continue
         elif l['nif']:
             pid = pidx.find(l['nif'])
             if not pid:

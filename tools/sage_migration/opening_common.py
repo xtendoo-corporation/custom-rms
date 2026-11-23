@@ -207,7 +207,7 @@ def parse_cartera(rows):
         problems = []
         if tipo not in TIPOS:
             problems.append('tipo desconocido %r' % tipo)
-        if not norm_nif(r.get('nif')):
+        if not norm_nif(r.get('nif')) and not (r.get('codigo') or '').strip()[:3] in ('400', '410'):
             problems.append('sin NIF')
         if not r.get('factura'):
             problems.append('sin nº de factura')
@@ -235,7 +235,8 @@ def parse_cartera(rows):
         grupo, sign = TIPOS[tipo]
         out.append({'row': r['_row'], 'nif': r['nif'], 'factura': r['factura'], 'fecha': fecha, 'venc': venc,
                     'divisa': divisa, 'imp': sign * imp, 'imp_eur': sign * imp_eur, 'grupo': grupo,
-                    'descontado': desc, 'tercero': r.get('tercero', ''), 'cuenta': (r.get('cuenta') or '').strip()})
+                    'descontado': desc, 'tercero': r.get('tercero', ''), 'cuenta': (r.get('cuenta') or '').strip(),
+                    'codigo': (r.get('codigo') or '').strip()})
         st['migradas'] += 1
         if desc:
             st['descontadas'] += 1
@@ -260,7 +261,8 @@ def build_target(bal_rows, cart_rows):
         g = 'cob_desc' if c['descontado'] else c['grupo']
         cur = c['divisa']
         name = '%s · fra %s' % (c['factura'], c['fecha'].isoformat())
-        lines.append({'account': c.get('cuenta') or GROUPS[g][0], 'nif': c['nif'], 'name': name, 'venc': c['venc'], 'divisa': cur,
+        lines.append({'account': c.get('cuenta') or GROUPS[g][0], 'nif': c['nif'], 'cod_b4': c.get('codigo', ''), 'name': name,
+                      'venc': c['venc'], 'divisa': cur,
                       'amount_currency': c['imp'] if cur != 'EUR' else c['imp_eur'], 'balance': c['imp_eur']})
         csum[g] += c['imp_eur']
         if c['descontado']:
@@ -432,6 +434,15 @@ def build_target_asiento(asiento, plan, odate):
         controls.append(('total_fichero_haber', q2(sh), asiento['tot_haber'], q2(sh - asiento['tot_haber'])))
     return {'lines': lines, 'stats': {'balance': dict(st), 'cartera': {}}, 'errors': errs, 'controls': controls,
             'total': total, 'grupos': {}, 'por_cuenta': por_cuenta}
+
+
+def partner_by_b4_code(env, code):
+    """Proveedor/acreedor sin NIF -> contacto de B4/A2 por xmlid sage_mig.rmsetrjb_<rol>_<código>."""
+    rol = B4_ROL.get((code or '')[:3])
+    imd = env['ir.model.data'].sudo().search([('module', '=', 'sage_mig'), ('model', '=', 'res.partner'),
+                                               ('name', '=', 'rmsetrjb_%s_%s' % (rol, code))], limit=1) if rol else None
+    p = env['res.partner'].with_context(active_test=False).browse(imd.res_id).exists() if imd else None
+    return p.id if p else None
 
 
 def partner_for_line(env, pidx, line):
