@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 # Uso: [APPLY=1] [SAGE_BLOCK=...] ./run_partners.sh BD DIR_NORMALIZADO CALIDAD.xlsx MAPEO_FORMAS_PAGO.csv DIR_SALIDA
 # SAGE_REACTIVATE=1 reactiva contactos archivados emparejados (defecto 0: se enlazan y siguen archivados).
+# Otros orígenes (sociedades solo contabilidad): SAGE_ORIGIN='MEYER SOUND ESPAÑA' SAGE_CIA=meyer SAGE_PLAN_FILE=<plan.csv>
+#   [SAGE_PROV_FILE=<proveedores.csv>] SAGE_COMPANIES="" (sin propiedades comerciales; defecto 1,2,3) y CALIDAD='-' (calidad propia, builtin).
 # Sin APPLY=1 simula y hace rollback. Requiere ODOO_EXTRA_PYTHONPATH=/tmp/b5libs (schwifty) si el contenedor no lo trae.
 set -euo pipefail
 DB=$1; NORM=$2; CAL=$3; TERMS=$4; OUTDIR=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
 CT=${ODOO_CT:-odoo_19-odoo-1}; D=/tmp/b4_$$
+PLANF=${SAGE_PLAN_FILE:-$NORM/uid234_Plan de cuentas RMS-ET-RJB 19.11.26-INFORME.csv}
+PROVF=${SAGE_PROV_FILE-$NORM/uid235_Proveedores RMS-ET-RJB.csv}
 docker exec "$CT" mkdir -p $D/out
-docker cp "$NORM/uid234_Plan de cuentas RMS-ET-RJB 19.11.26-INFORME.csv" "$CT:$D/plan.csv"
-docker cp "$NORM/uid235_Proveedores RMS-ET-RJB.csv" "$CT:$D/prov.csv"
-docker cp "$CAL" "$CT:$D/calidad.xlsx"
-docker cp "$TERMS" "$CT:$D/terms.csv"
-docker exec -i -e SAGE_PLAN=$D/plan.csv -e SAGE_PROV=$D/prov.csv -e SAGE_CALIDAD=$D/calidad.xlsx -e SAGE_TERMS=$D/terms.csv \
-  -e SAGE_OUT=$D/out -e APPLY="${APPLY:-0}" -e SAGE_COMPANIES="${SAGE_COMPANIES:-1,2,3}" \
+docker cp "$PLANF" "$CT:$D/plan.csv"
+[ -n "$PROVF" ] && docker cp "$PROVF" "$CT:$D/prov.csv"
+[ "$CAL" != "-" ] && docker cp "$CAL" "$CT:$D/calidad.xlsx"
+[ -n "$TERMS" ] && [ "$TERMS" != "-" ] && docker cp "$TERMS" "$CT:$D/terms.csv"
+docker exec -i -e SAGE_PLAN=$D/plan.csv -e SAGE_PROV=$([ -n "$PROVF" ] && echo $D/prov.csv) \
+  -e SAGE_CALIDAD=$([ "$CAL" != "-" ] && echo $D/calidad.xlsx) -e SAGE_TERMS=$([ -n "$TERMS" ] && [ "$TERMS" != "-" ] && echo $D/terms.csv) \
+  -e SAGE_OUT=$D/out -e APPLY="${APPLY:-0}" -e SAGE_COMPANIES="${SAGE_COMPANIES-1,2,3}" \
+  -e SAGE_ORIGIN="${SAGE_ORIGIN:-RMS-ET-RJB}" -e SAGE_CIA="${SAGE_CIA:-rmsetrjb}" \
   -e SAGE_REACTIVATE="${SAGE_REACTIVATE:-0}" -e SAGE_REF_FIELD="${SAGE_REF_FIELD-ref}" -e SAGE_REF_MODE="${SAGE_REF_MODE:-principal}" \
   ${SAGE_BLOCK+-e SAGE_BLOCK="$SAGE_BLOCK"} \
   -e PYTHONPATH="${ODOO_EXTRA_PYTHONPATH:-}" \

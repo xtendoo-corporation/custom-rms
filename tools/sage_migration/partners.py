@@ -21,8 +21,12 @@ Qué hace
 
 Variables de entorno
   SAGE_PLAN      CSV normalizado del plan de cuentas (obligatoria)
-  SAGE_PROV      CSV normalizado de proveedores RMS-ET-RJB (obligatoria)
-  SAGE_CALIDAD   calidad_terceros.xlsx de B2 (obligatoria)
+  SAGE_PROV      CSV normalizado de proveedores (ficha: IBAN, forma de pago…); opcional salvo en RMS-ET-RJB
+  SAGE_ORIGIN    etiqueta del origen (defecto 'RMS-ET-RJB'; p.ej. 'MEYER SOUND ESPAÑA'): filtra B2 y rotula los informes
+  SAGE_CIA       clave del xmlid sage_mig.<CIA>_<rol>_<código> (defecto 'rmsetrjb'; sociedades solo contabilidad: meyer, echeck, esama, ata, pyme)
+  SAGE_QUALITY   b2 (defecto para RMS-ET-RJB: usa SAGE_CALIDAD) | builtin (defecto para el resto: calcula las dudas aquí: sin NIF,
+                 placeholder, dígito de control, formato, mismo NIF/nombre distinto, mismo nombre/NIF distinto)
+  SAGE_CALIDAD   calidad_terceros.xlsx de B2 (obligatoria solo con SAGE_QUALITY=b2)
   SAGE_TERMS     mapeo_formas_pago.csv de B5 (obligatoria para plazos)
   SAGE_COMPANIES ids de compañía para las propiedades, p.ej. '1,2,3' (defecto)
   SAGE_REF_FIELD campo donde va el código Sage principal (defecto 'ref'; '' = no guardarlo)
@@ -42,8 +46,12 @@ import unicodedata
 
 APPLY = os.environ.get('APPLY') == '1'
 PLAN = os.environ['SAGE_PLAN']
-PROV = os.environ['SAGE_PROV']
-CALIDAD = os.environ['SAGE_CALIDAD']
+PROV = os.environ.get('SAGE_PROV', '')
+ORIGIN = os.environ.get('SAGE_ORIGIN', 'RMS-ET-RJB')      # etiqueta del origen en B2 y en los informes
+CIA = os.environ.get('SAGE_CIA', 'rmsetrjb')               # clave del xmlid sage_mig.<CIA>_<rol>_<código>
+QUALITY = os.environ.get('SAGE_QUALITY', 'b2' if ORIGIN == 'RMS-ET-RJB' else 'builtin')
+CALIDAD = os.environ.get('SAGE_CALIDAD', '')
+assert QUALITY in ('b2', 'builtin') and (QUALITY == 'builtin' or CALIDAD)
 TERMS = os.environ.get('SAGE_TERMS', '')
 COMP_IDS = [int(x) for x in os.environ.get('SAGE_COMPANIES', '1,2,3').split(',') if x]
 REF_FIELD = os.environ.get('SAGE_REF_FIELD', 'ref')
@@ -57,7 +65,6 @@ assert REF_MODE in ('principal', 'all')
 os.makedirs(OUT, exist_ok=True)
 
 MOD = 'sage_mig'
-CIA = 'rmsetrjb'
 ROLES = {'400': 'proveedor', '410': 'acreedor'}
 RORD = {'proveedor': 0, 'acreedor': 1}
 TAG_PREFIX = 'Sage retención'
@@ -124,7 +131,7 @@ def num(s):
 
 # ------------------------------------------------------------------ lectura de entradas
 plan_rows = list(csv.DictReader(open(PLAN, encoding='utf-8')))
-ph = [r for r in csv.reader(open(PROV, encoding='utf-8', newline=''), delimiter=';') if r]
+ph = [r for r in csv.reader(open(PROV, encoding='utf-8', newline=''), delimiter=';') if r] if PROV and os.path.exists(PROV) else [[]]
 PH = {c: i for i, c in enumerate(ph[0])}
 ficha = {r[0].strip(): r for r in ph[1:] if len(r) == len(ph[0])}
 # columnas duplicadas por nombre en la ficha (Nombre, Dirección, Email...): se usan índices fijos
@@ -139,17 +146,18 @@ def fv(r, k):
 
 import openpyxl  # noqa: E402  (disponible en el contenedor de Odoo)
 
-wb = openpyxl.load_workbook(CALIDAD, read_only=True)
 excluir = set()
-for r in list(wb['excluir'].iter_rows(values_only=True))[1:]:
-    if r[0] == 'RMS-ET-RJB':
-        excluir.add(str(r[1]).strip())
 dudas = collections.defaultdict(set)       # código -> tipos de duda
 dudas_rows = []
-for r in list(wb['dudas'].iter_rows(values_only=True))[1:]:
-    dudas_rows.append(r)
-    if r[2] == 'RMS-ET-RJB':
-        dudas[str(r[3]).strip()].add(r[0])
+if QUALITY == 'b2':
+    wb = openpyxl.load_workbook(CALIDAD, read_only=True)
+    for r in list(wb['excluir'].iter_rows(values_only=True))[1:]:
+        if r[0] == ORIGIN:
+            excluir.add(str(r[1]).strip())
+    for r in list(wb['dudas'].iter_rows(values_only=True))[1:]:
+        dudas_rows.append(r)
+        if r[2] == ORIGIN:
+            dudas[str(r[3]).strip()].add(r[0])
 
 # ------------------------------------------------------------------ terceros
 recs = []
@@ -186,6 +194,57 @@ for r in plan_rows:
     recs.append(rec)
 cnt['terceros_plan'] = len(recs)
 cnt.update({'terceros_' + k: v for k, v in collections.Counter(x['rol'] for x in recs).items()})
+
+def check_es(n):       # mismo criterio que B2: True/False si es patrón español, None si no lo es
+    L = 'TRWAGMYFPDXBNJZSQVHLCKE'
+    if re.fullmatch(r'\d{8}[A-Z]', n):
+        return L[int(n[:8]) % 23] == n[8]
+    if re.fullmatch(r'[XYZ]\d{7}[A-Z]', n):
+        return L[int(str('XYZ'.index(n[0])) + n[1:8]) % 23] == n[8]
+    if re.fullmatch(r'[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]', n):
+        d = n[1:8]
+        a = sum(int(d[i]) for i in (1, 3, 5))
+        b = sum(sum(divmod(2 * int(d[i]), 10)) for i in (0, 2, 4, 6))
+        c = (10 - (a + b) % 10) % 10
+        return n[8] in (str(c), 'JABCDEFGHI'[c])
+    return None
+
+
+if QUALITY == 'builtin':      # calidad propia para orígenes que B2 no cubre (sociedades solo contabilidad)
+    PLACE = re.compile(r'^(0+|9+|1+|X+|0*1?2?3?4?5?6?7?8?9?)$')
+    usables = [x for x in recs if not x['nousar']]
+    for x in usables:
+        t = None
+        if not x['nif']:
+            t, q = 'Sin NIF', 'Pedir NIF a Jorge o decidir si es genérico/varios'
+        elif PLACE.match(x['nif']):
+            t, q = 'NIF placeholder', 'NIF no real (relleno)'
+        else:
+            ok = check_es(x['nif'])
+            if ok is False:
+                t, q = 'NIF con dígito de control incorrecto', 'Formato español pero la letra/dígito de control no cuadra'
+            elif ok is None and not re.match(r'^[A-Z]{2}', x['nif']):
+                t, q = 'NIF formato no reconocido', 'Ni NIF/CIF/NIE español ni VAT UE con prefijo'
+        if t:
+            dudas[x['codigo']].add(t)
+            dudas_rows.append([t, x['nif'], ORIGIN, x['codigo'], x['rol'], x['nombre'], q])
+    by_nif = collections.defaultdict(list)
+    by_nom = collections.defaultdict(list)
+    for x in usables:
+        if x['nif'] and not PLACE.match(x['nif']):
+            by_nif[x['nif']].append(x)
+        if nkey(x['nombre']):
+            by_nom[nkey(x['nombre'])].append(x)
+    for g in by_nif.values():
+        if len({nkey(x['nombre']) for x in g}) > 1 and min(sim(a['nombre'], b['nombre']) for a in g for b in g) < 0.5:
+            for x in g:
+                dudas[x['codigo']].add('Mismo NIF, nombre distinto')
+                dudas_rows.append(['Mismo NIF, nombre distinto', x['nif'], ORIGIN, x['codigo'], x['rol'], x['nombre'], ''])
+    for g in by_nom.values():
+        if len({x['nif'] for x in g if x['nif']}) > 1:
+            for x in g:
+                dudas[x['codigo']].add('Mismo nombre, NIF distinto')
+                dudas_rows.append(['Mismo nombre, NIF distinto', x['nif'], ORIGIN, x['codigo'], x['rol'], x['nombre'], ''])
 
 migrar = []
 for x in recs:
@@ -347,7 +406,7 @@ env.cr.execute("select distinct commercial_partner_id from account_move where mo
                "and commercial_partner_id is not null")
 con_facturas = {r[0] for r in env.cr.fetchall()}
 creados_mig = {d.res_id for d in Data.search([('module', '=', MOD), ('model', '=', 'res.partner'),
-                                              ('name', '=like', f'{CIA}_creado_%')])}
+                                              ('name', '=like', '%_creado_%')])}
 
 
 def es_cliente(p):
@@ -679,7 +738,7 @@ rows_by_sheet = {}
 for sname, types in SHEETS.items():
     rr = []
     for r in dudas_rows:
-        if r[0] in types and r[2] == 'RMS-ET-RJB' and str(r[3]).strip() in rol_by_code:
+        if r[0] in types and r[2] == ORIGIN and str(r[3]).strip() in rol_by_code:
             c = str(r[3]).strip()
             rr.append([r[0], c, rol_by_code.get(c, r[4]), name_by_code.get(c, r[5]), nif_by_code.get(c, r[1]),
                        'No migrado (pendiente de su respuesta)' if c not in mig_codes else 'Migrado',
@@ -689,7 +748,7 @@ inv = [d for d in detail if d[3] == 'iban_invalido']
 rows_by_sheet['IBAN inválidos'] = [['IBAN inválido', d[2], d[1], name_by_code.get(d[2], ''), nif_by_code.get(d[2], ''),
                                     'Contacto migrado sin ese IBAN', 'IBAN no válido: facilitar el correcto'] for d in inv]
 HEAD = ['Tipo de duda', 'Código Sage', 'Rol', 'Nombre', 'NIF', 'Estado en la prueba de importación', 'Qué hay que decidir']
-resumen = [['Dudas de proveedores y acreedores para Jorge (RMS-ET-RJB, Sage 19/11/2026)', ''],
+resumen = [['Dudas de proveedores y acreedores para Jorge (%s, Sage 19/11/2026)' % ORIGIN, ''],
            ['Proveedores y acreedores (400/410) en el plan, sin "NO USAR"', cnt['terceros_plan'] - cnt['excluidos_no_usar']],
            ['Bloqueados por dudas (no se migran hasta que se resuelvan)', cnt['bloqueados_dudas']],
            ['Cuentas a migrar', cnt['a_migrar']]]
