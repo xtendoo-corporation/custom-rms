@@ -32,6 +32,8 @@ GROUPS = {
     'acreedor': ('410000000', ('410', '411')),
     'ant_prov': ('407000000', ('407',)),
     'ant_cli': ('438000000', ('438',)),
+    # disposiciones de pólizas/financiación de importación: una línea por disposición con el banco como tercero y su vencimiento
+    'financiacion': ('520100000', ('520009', '520007', '520100')),
 }
 PREFIX_GROUP = {p: g for g, (_a, ps) in GROUPS.items() for p in ps}
 # prefijos que NUNCA van como línea normal (tercero / cartera): si tienen saldo y no hay grupo -> error
@@ -40,6 +42,7 @@ TERCERO_PREFIXES = ('400', '401', '407', '410', '411', '419', '430', '431', '433
 TIPOS = {
     'cobro': ('cobro', 1), 'impagado': ('impagado', 1), 'ant_prov': ('ant_prov', 1),
     'pago': ('pago', -1), 'acreedor': ('acreedor', -1), 'ant_cli': ('ant_cli', -1),
+    'financiacion': ('financiacion', -1),
 }
 TIPO_ALIAS = {'anticipo_proveedor': 'ant_prov', 'anticipo_cliente': 'ant_cli', 'cobros': 'cobro', 'pagos': 'pago'}
 
@@ -232,7 +235,7 @@ def parse_cartera(rows):
         grupo, sign = TIPOS[tipo]
         out.append({'row': r['_row'], 'nif': r['nif'], 'factura': r['factura'], 'fecha': fecha, 'venc': venc,
                     'divisa': divisa, 'imp': sign * imp, 'imp_eur': sign * imp_eur, 'grupo': grupo,
-                    'descontado': desc, 'tercero': r.get('tercero', '')})
+                    'descontado': desc, 'tercero': r.get('tercero', ''), 'cuenta': (r.get('cuenta') or '').strip()})
         st['migradas'] += 1
         if desc:
             st['descontadas'] += 1
@@ -257,7 +260,7 @@ def build_target(bal_rows, cart_rows):
         g = 'cob_desc' if c['descontado'] else c['grupo']
         cur = c['divisa']
         name = '%s · fra %s' % (c['factura'], c['fecha'].isoformat())
-        lines.append({'account': GROUPS[g][0], 'nif': c['nif'], 'name': name, 'venc': c['venc'], 'divisa': cur,
+        lines.append({'account': c.get('cuenta') or GROUPS[g][0], 'nif': c['nif'], 'name': name, 'venc': c['venc'], 'divisa': cur,
                       'amount_currency': c['imp'] if cur != 'EUR' else c['imp_eur'], 'balance': c['imp_eur']})
         csum[g] += c['imp_eur']
         if c['descontado']:

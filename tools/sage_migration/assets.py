@@ -12,6 +12,7 @@ Variables de entorno:
   ASSETS_CUTOFF     fecha de corte de la amortización acumulada (defecto 2026-12-31)
   ASSETS_SALDOS     CSV opcional cia,cuenta,saldo (21x y 281x de la apertura) para el control contra B7
   ASSETS_REPORT     CSV de detalle (defecto /tmp/sage_assets_report.csv)
+  ASSETS_USE_ARCHIVED 1 -> admite cuentas archivadas ('NO USAR'); defecto 0 (la ficha se descarta y se informa)
   APPLY             1 -> commit
 """
 import csv
@@ -54,12 +55,22 @@ def num(s):
     return float(s.replace(',', '.')) if s else 0.0
 
 
+USE_ARCHIVED = os.environ.get('ASSETS_USE_ARCHIVED') == '1'
+
+
 def account(cid, code):
-    return env['account.account'].with_company(cid).search([('code', '=', code)], limit=1)
+    """Cuenta activa; una cuenta archivada (p. ej. 'NO USAR' en Sage, B3) no se usa salvo ASSETS_USE_ARCHIVED=1."""
+    a = env['account.account'].with_company(cid).with_context(active_test=False).search([('code', '=', code)], limit=1)
+    if a and not a.active:
+        if not USE_ARCHIVED:
+            return env['account.account'].browse()
+        log(str(cid), 'WARN', 'account', code, 'cuenta archivada (NO USAR) usada por el inventario')
+    return a
 
 
 # ---------------------------------------------------------------- lectura y validación
 rows, seen = [], set()
+raw = {}   # (cia, código) -> (cuenta 21x, cuenta 28x, coste, acumulada) para cuadrar también lo descartado
 for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2):
     r = {k.strip(): (v or '').strip() for k, v in r.items() if k}
     cia, code = r.get('cia', '').lower(), r.get('codigo', '')
@@ -70,13 +81,17 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
             raise ValueError('código vacío o duplicado')
         seen.add((cia, code))
         cid = COMPANIES[cia]
+        raw[(cia, code)] = (r.get('cuenta_activo', ''), r.get('cuenta_amortizacion', ''), round(num(r.get('valor_adquisicion')), 2), round(num(r.get('amortizacion_acumulada')), 2))
         d = dict(cia=cia, cid=cid, code=code, name=r['descripcion'] or code, row=i,
                  acc=r['cuenta_activo'], acc_dep=r['cuenta_amortizacion'], acc_exp=r['cuenta_gasto'],
                  start=date.fromisoformat(r['fecha_adquisicion']),
                  value=round(num(r['valor_adquisicion']), 2),
                  depr=round(num(r['amortizacion_acumulada']), 2),
                  salvage=round(num(r.get('valor_residual')), 2),
-                 years=int(num(r.get('vida_util_anios'))), pct=num(r.get('porcentaje_anual')))
+                 years=int(num(r.get('vida_util_anios'))), pct=num(r.get('porcentaje_anual')),
+                 cuadro=[(date.fromisoformat(x.split(':')[0]), float(x.split(':')[1])) for x in r.get('cuadro', '').split(';') if x],
+                 fin=date.fromisoformat(r['fecha_fin']) if r.get('fecha_fin') else None,
+                 period='month' if r.get('periodicidad', '').lower().startswith('mes') else 'year')
         if r.get('metodo', 'lineal').lower() not in ('', 'lineal'):
             raise ValueError('método no soportado: %s' % r['metodo'])
         if d['value'] <= 0 or d['depr'] < 0 or d['salvage'] < 0:
@@ -90,10 +105,10 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
         for k, label in (('acc', 'cuenta_activo'), ('acc_dep', 'cuenta_amortizacion'), ('acc_exp', 'cuenta_gasto')):
             a = account(cid, d[k])
             if not a:
-                raise ValueError('%s %s no existe en la sociedad' % (label, d[k]))
+                raise ValueError('%s %s no existe en la sociedad o está archivada (NO USAR)' % (label, d[k]))
             d[k + '_rec'] = a
-        if not d['acc'].startswith('21') or not d['acc_dep'].startswith('281') or not d['acc_exp'].startswith('681'):
-            raise ValueError('cuentas fuera de 21x/281x/681x')
+        if not d['acc'].startswith(('20', '21', '22')) or not d['acc_dep'].startswith('28') or not d['acc_exp'].startswith('68'):
+            raise ValueError('cuentas fuera de 20x-22x/28x/68x')
         rows.append(d)
     except (ValueError, KeyError) as e:
         discarded.append((cia, code, 'fila %d: %s' % (i, e)))
@@ -103,19 +118,17 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
 profiles = collections.OrderedDict()
 good = []
 for d in rows:
-    key = (d['cia'], d['acc'])
+    # Sage lleva una subcuenta 28x por elemento: un perfil por terna de cuentas conserva cada saldo
+    key = (d['cia'], d['acc'], d['acc_dep'], d['acc_exp'])
     p = profiles.setdefault(key, dict(dep=d['acc_dep'], exp=d['acc_exp'], rows=[]))
-    if (p['dep'], p['exp']) != (d['acc_dep'], d['acc_exp']):
-        discarded.append((d['cia'], d['code'], 'cuentas 281/681 distintas dentro de la cuenta %s' % d['acc']))
-        log(d['cia'], 'DISCARD', 'asset', d['code'], 'cuentas 281/681 distintas dentro de la cuenta')
-        continue
+    d['pkey'] = key
     p['rows'].append(d)
     good.append(d)
 
 # ---------------------------------------------------------------- perfiles
 Profile = env['account.asset.profile']
 prof_rec = {}
-for (cia, acc), p in profiles.items():
+for (cia, acc, _dep, _exp), p in profiles.items():
     if not p['rows']:
         continue
     cid = COMPANIES[cia]
@@ -124,7 +137,7 @@ for (cia, acc), p in profiles.items():
     journal = journal.filtered(lambda j: j.code in ('Vario', 'MISC'))[:1] or journal[:1]
     use_pct = sum(1 for d in p['rows'] if d['pct']) >= len(p['rows']) / 2.0
     vals = {
-        'name': 'Sage %s %s' % (acc, first['acc_rec'].name[:40]),
+        'name': 'Sage %s/%s %s' % (acc, _dep[-4:], first['acc_rec'].name[:40]),
         'company_id': cid,
         'account_asset_id': first['acc_rec'].id,
         'account_depreciation_id': first['acc_dep_rec'].id,
@@ -132,23 +145,23 @@ for (cia, acc), p in profiles.items():
         'journal_id': journal.id,
         'method': 'linear',
         'method_time': 'percentage' if use_pct else 'year',
-        'method_period': 'year',
+        'method_period': 'month' if sum(1 for d in p['rows'] if d['period'] == 'month') > len(p['rows']) / 2.0 else 'year',
         'prorata': use_pct,  # el módulo fuerza prorata si el método no es 'year'
     }
-    name, rec = xid('account.asset.profile', cia, 'assetprof', acc)
+    name, rec = xid('account.asset.profile', cia, 'assetprof', '%s_%s_%s' % (acc, _dep, _exp))
     if rec:
         diff = {k: v for k, v in vals.items() if (rec[k].id if hasattr(rec[k], 'id') else rec[k]) != v}
         diff.pop('company_id', None)
         if diff:
             rec.with_company(cid).write(diff)
-            log(cia, 'UPDATE', 'profile', acc, ','.join(sorted(diff)))
+            log(cia, 'UPDATE', 'profile', '%s/%s' % (acc, _dep), ','.join(sorted(diff)))
         else:
-            log(cia, 'UNCHANGED', 'profile', acc)
+            log(cia, 'UNCHANGED', 'profile', '%s/%s' % (acc, _dep))
     else:
         rec = Profile.with_company(cid).create(vals)
         set_xid('account.asset.profile', name, rec)
-        log(cia, 'CREATE', 'profile', acc, 'perfil %s' % rec.name)
-    prof_rec[(cia, acc)] = rec
+        log(cia, 'CREATE', 'profile', '%s/%s' % (acc, _dep), 'perfil %s' % rec.name)
+    prof_rec[(cia, acc, _dep, _exp)] = rec
 
 # ---------------------------------------------------------------- fichas
 Asset = env['account.asset']
@@ -156,14 +169,16 @@ Line = env['account.asset.line']
 
 
 def desired(d):
-    pr = prof_rec[(d['cia'], d['acc'])]
+    pr = prof_rec[d['pkey']]
     v = {'name': d['name'], 'code': d['code'], 'profile_id': pr.id, 'date_start': d['start'],
          'purchase_value': d['value'], 'salvage_value': d['salvage'], 'company_id': d['cid'],
-         'method': 'linear', 'method_period': 'year', 'prorata': bool(d['pct'])}
+         'method': 'linear', 'method_period': d['period'], 'prorata': bool(d['pct'])}
     if d['pct']:
         v.update(method_time='percentage', annual_percentage=d['pct'])
     else:
         v.update(method_time='year', method_number=d['years'])
+    if d['period'] == 'month':
+        v['prorata'] = True  # el módulo exige prorata con periodicidad distinta de anual
     return v
 
 
@@ -184,6 +199,27 @@ def differs(a, v):
     return None
 
 
+def board_lines(d):
+    """[(fecha, importe)] del cuadro de Sage. Periodicidad mensual: el importe del ejercicio en cuotas a fin de mes."""
+    import calendar
+    out = []
+    for ld, amt in d['cuadro']:
+        if d['period'] != 'month':
+            out.append((ld, round(amt, 2)))
+            continue
+        n = d['fin'].month if (d['fin'] and d['fin'].year == ld.year) else 12
+        part = round(amt / n, 2)
+        for m in range(1, n + 1):
+            out.append((date(ld.year, m, calendar.monthrange(ld.year, m)[1]),
+                        part if m < n else round(amt - part * (n - 1), 2)))
+    return out
+
+
+def board_sig(a):
+    ls = a.depreciation_line_ids.filtered(lambda l: l.type == 'depreciate' and not l.init_entry)
+    return sorted((l.line_date, round(l.amount, 2)) for l in ls)
+
+
 def build(a, d):
     """Línea inicial con la amortización previa (sin asiento) + cuadro futuro desde el corte."""
     create_line = a.depreciation_line_ids.filtered(lambda l: l.type == 'create')[:1]
@@ -191,14 +227,22 @@ def build(a, d):
                  'line_date': CUTOFF, 'init_entry': True, 'previous_id': create_line.id,
                  'line_days': 0})
     a = a.with_company(a.company_id.id)
-    try:
-        with env.cr.savepoint():
-            a.compute_depreciation_board()
-    except Exception as e:  # noqa: BLE001 - cuadro teórico terminado antes del corte con residual pendiente
-        if 'conflicts' not in str(e):
-            raise
-        log(d['cia'], 'WARN', 'asset', d['code'], 'el cuadro teórico acaba en/antes del corte con valor pendiente: '
-            'ficha abierta sin cuotas futuras (revisar vida útil con Jorge)')
+    if d['cuadro']:
+        # cuadro futuro tal como figura en el Excel de Sage (importes por ejercicio; mensual = 12 cuotas)
+        prev = Line.search([('asset_id', '=', a.id), ('init_entry', '=', True)], limit=1)
+        for ld, amt in board_lines(d):
+            prev = Line.with_company(a.company_id.id).create({
+                'asset_id': a.id, 'type': 'depreciate', 'amount': amt, 'name': 'Cuota según cuadro Sage',
+                'line_date': ld, 'previous_id': prev.id, 'line_days': 0})
+    else:
+        try:
+            with env.cr.savepoint():
+                a.compute_depreciation_board()
+        except Exception as e:  # noqa: BLE001 - cuadro teórico terminado antes del corte con residual pendiente
+            if 'conflicts' not in str(e):
+                raise
+            log(d['cia'], 'WARN', 'asset', d['code'], 'el cuadro teórico acaba en/antes del corte con valor pendiente: '
+                'ficha abierta sin cuotas futuras (revisar vida útil con Jorge)')
     a.validate()
 
 
@@ -217,6 +261,8 @@ for d in good:
             k = differs(a, v)
             if k is None and abs(init_amount(a) - d['depr']) > CENT:
                 k = 'amortizacion_acumulada'
+            if k is None and d['cuadro'] and board_sig(a) != sorted(board_lines(d)):
+                k = 'cuadro'
             if k is None:
                 log(cia, 'UNCHANGED', 'asset', d['code'])
                 continue
@@ -283,13 +329,20 @@ for k in sorted(net_exp):
         problems.append('valor neto cuenta %s/%s: %.2f vs %.2f' % (k[0], k[1], net_exp[k], net_got[k]))
 # contra saldos de la apertura (B7), si se facilitan: 21x = coste, 281x = acumulada
 if SALDOS:
+    disc = collections.defaultdict(float)   # importes de fichas descartadas, por cuenta (se informan aparte)
+    for c, k, _m in discarded:
+        if (c, k) in raw:
+            ac, ad, v, dp = raw[(c, k)]
+            disc[('A', c, ac)] += v
+            disc[('D', c, ad)] += dp
     for r in csv.DictReader(open(SALDOS, encoding='utf-8')):
-        key = ('A' if r['cuenta'].startswith('21') else 'D', r['cia'].lower(), r['cuenta'])
+        key = ('A' if r['cuenta'].startswith(('20', '21', '22')) else 'D', r['cia'].lower(), r['cuenta'])
         got = round(odoo_acc.get(key, 0.0), 2)
-        ok = abs(got - num(r['saldo'])) <= CENT
-        print('CTRL_SALDO %s %s saldo=%s odoo=%.2f %s' % (key[1], key[2], r['saldo'], got, 'OK' if ok else 'DIF'))
+        dsc = round(disc.get(key, 0.0), 2)
+        ok = abs(got + dsc - num(r['saldo'])) <= CENT
+        print('CTRL_SALDO %s %s saldo=%s odoo=%.2f descartado=%.2f %s' % (key[1], key[2], r['saldo'], got, dsc, 'OK' if ok else 'DIF'))
         if not ok:
-            problems.append('saldo apertura %s/%s: %s vs Odoo %.2f' % (key[1], key[2], r['saldo'], got))
+            problems.append('saldo apertura %s/%s: %s vs Odoo %.2f + descartado %.2f' % (key[1], key[2], r['saldo'], got, dsc))
 mig_ids = env['ir.model.data'].search([('module', '=', MOD), ('model', '=', 'account.asset')]).mapped('res_id')
 moves = Line.search_count([('asset_id', 'in', mig_ids), ('move_id', '!=', False), ('type', '=', 'depreciate')])
 if moves:
