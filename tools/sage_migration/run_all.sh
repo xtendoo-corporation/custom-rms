@@ -15,6 +15,7 @@
 #   DATA_DATE     fecha de los datos de cartera       (2026-11-20; también la fecha del asiento de apertura: OPEN_DATE)
 #   ASSETS_CUTOFF corte de amortización               (2026-12-31)
 #   ODOO_CT / DB_CT   contenedores Odoo y PostgreSQL  (odoo_19-odoo-1 / odoo_19-db-1)
+#   D_SRC_DIR     entradas de D (Niveles analiticos, Calendario, Bancos) (se buscan bajo $SAGE/entrada)
 #   OPENING       derivada (defecto: balance derivado de la cartera con PLUG en 129, SOLO para BDs de prueba)
 #                 real    (asiento real de Sage: $SAGE_DIR/normalizado/Asiento apertura-Asientos contables.csv)
 # Sale con código 0 solo si todos los bloques están OK y la 2.ª pasada tiene 0 cambios.
@@ -76,6 +77,30 @@ if [ -n "$need" ]; then
     > "$OUT/install_modules.log" 2>&1 || die "falló la instalación de módulos (ver $OUT/install_modules.log)"
 fi
 
+# módulos de D (pagos/SEPA/SII). El core l10n_es_edi_sii no convive con el SII OCA: se desinstala solo si no tiene documentos EDI.
+if [ "$(psqlc "select state from ir_module_module where name='l10n_es_edi_sii'")" = installed ]; then
+  [ "$(psqlc "select count(*) from account_edi_document" 2>/dev/null || echo 0)" = 0 ] || die "l10n_es_edi_sii tiene documentos EDI: no se desinstala"
+  echo "-- desinstalando l10n_es_edi_sii (0 documentos EDI; incompatible con el SII OCA)"
+  echo "env['ir.module.module'].search([('name','=','l10n_es_edi_sii')]).button_immediate_uninstall()" \
+    | docker exec -i -e PYTHONPATH="$ODOO_EXTRA_PYTHONPATH" "$ODOO_CT" odoo shell -d "$DB" --no-http > "$OUT/uninstall_edi_sii.log" 2>&1
+  [ "$(psqlc "select state from ir_module_module where name='l10n_es_edi_sii'")" != installed ] || die "no se desinstaló l10n_es_edi_sii (ver $OUT/uninstall_edi_sii.log)"
+fi
+needd=""
+for m in account_payment_order account_banking_mandate account_banking_sepa_credit_transfer account_banking_sepa_direct_debit l10n_es_aeat_sii_oca; do
+  [ "$(psqlc "select state from ir_module_module where name='$m'")" = installed ] || needd="$needd,$m"
+done
+if [ -n "$needd" ]; then
+  echo "-- instalando módulos de D: ${needd#,}"
+  docker exec -e PYTHONPATH="$ODOO_EXTRA_PYTHONPATH" "$ODOO_CT" odoo -d "$DB" -i "${needd#,}" --stop-after-init --no-http \
+    > "$OUT/install_modules_d.log" 2>&1 || die "falló la instalación de módulos de D (ver $OUT/install_modules_d.log)"
+fi
+# entradas de D reunidas en una carpeta (solo lectura sobre los originales)
+D_IN=$OUT/d_in; mkdir -p "$D_IN"
+for f in "Niveles analiticos.xlsx" "Calendario procesos fiscal contable.xlsx" "uid235_Bancos propios Lineas de credito.xlsx"; do
+  src=$(find "$SAGE/entrada" -name "$f" -print -quit); [ -n "$src" ] || die "falta $f bajo $SAGE/entrada"
+  cp -f "$src" "$D_IN/$f"
+done
+
 # fotos de la BD origen para los cuadres de «no se toca nada» (contactos previos)
 python3 -I "$H/e2e_checks.py" source-snapshot "$SRC_DB" "$OUT/source_partners.tsv" || die "no se pudo leer $SRC_DB"
 
@@ -130,6 +155,13 @@ run_pass() {  # $1 = n.º de pasada
     step loan 'COMMITTED' -- "$H/run_loan.sh" "$DB" "$R/cartera/hipoteca_cuadro.csv" 2 "${cap:-0}" "$R/loan.csv"
     step compare 'RESULT diferencia_total=0(\.0+)? OK' -- env OPEN_DATE="${OPEN_DATE:-$DATA_DATE}" "$H/run_compare.sh" "$DB" "$R/cartera/balance.csv" "$R/cartera/cartera.csv" "$R/compare"
   fi
+  # 7) configuración D: analítica (15 de Sage + aplicabilidad), calendario fiscal, SEPA (solo informa/carga lo que tenga datos), SII OCA sin certificado.
+  # Usuarios: no se ejecuta (los 17 ya existen; no se crea ni modifica ninguno).
+  mkdir -p "$R/d"
+  local s
+  for s in analytic calendar sepa sii; do
+    step "d_$s" '"apply": true' -- env OUT="$R/d" D_INPUTS="$D_IN" "$H/d/run_d.sh" "$DB" "$s"
+  done
   python3 -I "$H/e2e_checks.py" snapshot "$DB" "$R/snapshot_after.json"
   python3 -I "$H/e2e_checks.py" changes "$DB" "$t_start" "$R/cambios.tsv"
 }

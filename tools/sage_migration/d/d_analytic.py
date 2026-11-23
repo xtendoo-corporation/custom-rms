@@ -1,6 +1,6 @@
 # D1 · Analítica: solo en compras, nunca en ventas; todas las cuentas de los grupos 6 y 7 pueden llevarla.
 # Se configura la APLICABILIDAD del plan analítico (account.analytic.applicability). Sin reglas de reparto (distribution models).
-# Las 15 cuentas analíticas de Sage NO se importan (ya existen en producción, regla de Dani); solo se contrasta por nombre.
+# Las 15 cuentas analíticas de Sage se crean nuevas (code 1..15, compartidas, plan 'Project'); ver más abajo.
 plans = env['account.analytic.plan'].search([('parent_id', '=', False)])
 rep['plans'] = plans.mapped('name')
 # (dominio, prefijos de cuenta, aplicabilidad)
@@ -47,11 +47,29 @@ for dom in ('bill', 'invoice', 'general', 'purchase_order', 'sale_order'):
 rep['aplicabilidad_efectiva'] = chk
 # cuentas 6/7 en total por compañía (cualquier cuenta 6xx/7xx queda cubierta por prefijo)
 rep['cuentas_6_7'] = {'grupo6': accs.search_count([('code', '=like', '6%')]), 'grupo7': accs.search_count([('code', '=like', '7%')])}
-# --- contraste de las 15 analíticas de Sage con las existentes
+# --- las 15 cuentas analíticas de Sage (Niveles analiticos.xlsx): TODAS nuevas, compartidas (sin compañía), en el plan existente
+# 'Project', con code = nº de nivel Sage. Idempotente por code+nombre (+xmlid). No se toca, renombra ni archiva ninguna existente
+# (hay nombres parecidos —Escuela Cursos, Equipo DEMO, Sala Inn— que NO se reutilizan).
 ws = sheet('Niveles analiticos.xlsx')
-sage = [(r[0], r[1]) for r in ws.iter_rows(min_row=2, values_only=True) if r[0] is not None]
-existing = {norm(a.name): a for a in env['account.analytic.account'].with_context(active_test=False).search([])}
-rep['sage_niveles'] = {'total': len(sage), 'ya_en_bd_por_nombre': [n for c, n in sage if norm(n) in existing],
-                       'no_en_bd_local': [n for c, n in sage if norm(n) not in existing],
-                       'nota': 'No se importan (regla de Dani: ya existen en producción).'}
+sage = [(str(int(r[0])), str(r[1]).strip()) for r in ws.iter_rows(min_row=2, values_only=True) if r[0] is not None and r[1]]
+proj_plan = env['account.analytic.plan'].search([('name', '=', 'Project'), ('parent_id', '=', False)], limit=1)
+assert proj_plan, "no existe el plan analítico 'Project'"
+AA = env['account.analytic.account'].with_context(active_test=False)
+before = set(AA.search([]).ids)
+rep['sage_analiticas'] = {'plan': proj_plan.name, 'origen': len(sage), 'creadas': [], 'sin_cambios': [], 'descartadas': []}
+for code, name in sage:
+    key = 'analytic_sage_%s' % code
+    acc = xid_get(key, 'account.analytic.account')
+    if not acc:
+        acc = AA.search([('code', '=', code), ('name', '=', name), ('plan_id', '=', proj_plan.id), ('company_id', '=', False)], limit=1)
+        if acc:
+            xid_set(key, acc)
+    if acc:
+        rep['sage_analiticas']['sin_cambios'].append(code)
+        continue
+    acc = AA.create({'name': name, 'code': code, 'plan_id': proj_plan.id, 'company_id': False})
+    xid_set(key, acc)
+    rep['sage_analiticas']['creadas'].append('%s %s' % (code, name))
+rep['sage_analiticas']['existentes_intactas'] = len(before)
+rep['sage_analiticas']['total_con_xmlid_sage'] = IMD.search_count([('module', '=', MOD), ('name', '=like', 'analytic\\_sage\\_%')])
 finish()

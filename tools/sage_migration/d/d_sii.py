@@ -35,7 +35,7 @@ for cid in (1, 2):
             n_ok += 1
 rep['posiciones_fiscales'] = {'actualizadas': n_set, 'ya_correctas': n_ok, 'no_encontradas': n_miss}
 rep['certificados'] = {'l10n.es.aeat.certificate': env['l10n.es.aeat.certificate'].search_count([]) if 'l10n.es.aeat.certificate' in env else 'n/a'}
-crons = env['ir.cron'].with_context(active_test=False).search([('active', '=', True)])
+crons = env['ir.cron'].with_context(active_test=False).search([('active', '=', True), '|', '|', ('cron_name', 'ilike', 'sii'), ('cron_name', 'ilike', 'aeat'), ('cron_name', 'ilike', 'l10n_es')])
 if crons:
     rep['crons_desactivados'] = crons.mapped('cron_name')
     crons.write({'active': False})   # local: nada se envía a la AEAT

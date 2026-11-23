@@ -14,7 +14,8 @@ import csv, glob, json, os, re, subprocess, sys
 DB_CT = os.environ.get('DB_CT', 'odoo_19-db-1')
 TABLES = ['res_company', 'res_partner', 'res_partner_bank', 'account_account', 'account_journal', 'account_payment_term',
           'account_payment_term_line', 'account_move', 'account_move_line', 'account_tax', 'account_fiscal_position',
-          'account_asset', 'account_asset_profile', 'account_asset_line', 'account_payment_mode', 'ir_sequence']
+          'account_asset', 'account_asset_profile', 'account_asset_line', 'account_payment_mode', 'ir_sequence', 'account_analytic_account',
+          'account_analytic_applicability', 'project_project', 'project_task']
 
 
 def q(sql, db):
@@ -110,7 +111,7 @@ def summary(db, src, out, runs):
     last = os.path.join(out, 'run%d' % runs)
     order = ['companies', 'accounts_meyer', 'accounts_echeck', 'accounts_esama', 'accounts_ata', 'accounts_pyme',
              'accounts_rmsetrjb', 'payment_terms', 'journals', 'banks', 'partners', 'customers', 'assets_convert',
-             'assets', 'cartera_convert', 'opening', 'loan', 'compare']
+             'assets', 'cartera_convert', 'opening', 'loan', 'compare', 'd_analytic', 'd_calendar', 'd_sepa', 'd_sii']
     for i in range(1, runs + 1):
         st = steps(os.path.join(out, 'run%d' % i))
         bad = [n for n in order if n in st and st[n][0] != 'OK']
@@ -199,6 +200,38 @@ def summary(db, src, out, runs):
     secs = re.findall(r'^SECTION (.*)$', co, re.M)
     m = re.search(r'^RESULT diferencia_total=(\S+)', co, re.M)
     rep.add('9d comparador Sage vs Odoo', bool(m) and float(m.group(1)) == 0 and 'OK' in co, '%d secciones, diferencia total %s' % (len(secs), m.group(1) if m else '?'))
+
+    # 11 D: analítica Sage, aplicabilidad, calendario, SEPA, SII
+    def djson(run, name):
+        try:
+            return json.loads(rd(os.path.join(run, 'd', name + '.json')).strip().splitlines()[-1])
+        except Exception:
+            return {}
+    aa = q("select code, name->>'en_US', plan_id, company_id, active from account_analytic_account where code ~ '^[0-9]+$' "
+           "and id in (select res_id from ir_model_data where module='sage_mig' and model='account.analytic.account') order by code::int", db)
+    plan = q("select id from account_analytic_plan where name->>'en_US'='Project'", db)
+    ok_aa = len(aa) == 15 and [a[0] for a in aa] == [str(i) for i in range(1, 16)] and all(a[3] == '' and a[4] == 't' and a[2] == plan[0][0] for a in aa)
+    rep.add('11a analíticas Sage (15)', ok_aa, '%d con code 1..15, sin compañía, plan Project; creadas en pasada 1: %d' % (
+        len(aa), len(djson(r1, 'analytic').get('sage_analiticas', {}).get('creadas', []))))
+    ef = (djson(r1, 'analytic').get('aplicabilidad_efectiva') or {})
+    want = {'bill/6xx': 'optional', 'bill/7xx': 'optional', 'general/6xx': 'optional', 'general/7xx': 'optional',
+            'purchase_order/6xx': 'optional', 'invoice/6xx': 'unavailable', 'invoice/7xx': 'unavailable', 'sale_order/6xx': 'unavailable'}
+    bad = {k: ef.get(k) for k, v in want.items() if ef.get(k) != v}
+    rep.add('11b aplicabilidad analítica', bool(ef) and not bad, 'compras/asientos 6-7 optativa, ventas no disponible%s' % ((' KO %s' % bad) if bad else ''))
+    cal = djson(r1, 'calendar')
+    ntask = int(q("select count(*) from ir_model_data where module='sage_mig' and model='project.task' and name like 'task\\_calfiscal\\_%'", db)[0][0])
+    rep.add('11c calendario fiscal', ntask > 0 and not cal.get('sin_interpretar', ['x']), '%d tareas con xmlid, 0 sin interpretar' % ntask)
+    sepa = djson(r1, 'sepa')
+    rep.add('11d SEPA (solo con datos)', bool(sepa.get('modulos')) and all(v == 'installed' for v in sepa['modulos'].values()),
+            'módulos instalados; pendientes (sin datos, no se inventan): sufijo acreedor %d sociedades, subcuentas 572 %d' % (
+                len(sepa.get('acreedor', {}).get('pendiente', [])), len(sepa.get('cuentas_572', {}).get('pendientes', []))))
+    sii = q("select id, sii_enabled from res_company order by id", db)
+    certs = q("select count(*) from l10n_es_aeat_certificate", db) if 'l10n_es_aeat_certificate' in {r[0] for r in q("select table_name from information_schema.tables where table_schema='public'", db)} else [['0']]
+    cr = int(q("select count(*) from ir_cron where active and (cron_name ilike '%sii%' or cron_name ilike '%aeat%')", db)[0][0])
+    edi = q("select state from ir_module_module where name in ('l10n_es_edi_sii','l10n_es_aeat_sii_oca') order by name", db)
+    rep.add('11e SII OCA (sin certificado)', [r[1] for r in sii if r[0] in ('1', '2')] == ['t', 't'] and all(r[1] != 't' for r in sii if r[0] not in ('1', '2'))
+            and int(certs[0][0]) == 0 and cr == 0 and edi and [e[0] for e in edi] == ['installed', 'uninstalled'],
+            'SII solo en RMS y ET; certificados %s; crons SII/AEAT activos %d; core EDI desinstalado, OCA instalado' % (certs[0][0], cr))
 
     # 10 idempotencia (2.ª pasada y siguientes)
     for i in range(2, runs + 1):
