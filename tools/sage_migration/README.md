@@ -14,6 +14,7 @@ Los datos del cliente (CSV, xlsx, informes) viven fuera de git.
 | 3 | Series → diarios de venta (B5) | `run_journals.sh BD DIR_MAPEO` | `mapeo_series.csv` |
 | 4 | Bancos propios (B6) | `run_banks.sh BD BANCOS.csv [SUBCUENTAS.csv]` | `normalizado/uid235_Bancos propios Lineas de credito-Hoja1.csv` |
 | 5 | Proveedores (400) y acreedores (410) (B4; los clientes 430/431 NO se tocan, ya están en Odoo; las demás 40x/41x tampoco) | `run_partners.sh BD DIR_NORMALIZADO CALIDAD.xlsx MAPEO_FORMAS_PAGO.csv DIR_SALIDA` | `normalizado/` (plan + `uid235_Proveedores RMS-ET-RJB.csv`), `calidad_terceros.xlsx` (B2, solo proveedores y acreedores), `mapeo_formas_pago.csv` |
+| 5a | Los 6 orígenes de golpe (nada bloquea) | `run_partners_all.sh BD NORM CALIDAD.xlsx MAPEO_FP.csv DIR_SALIDA` | ver script |
 | 5b | Sociedades de solo contabilidad (Meyer, Europe Check, ESAMA, ATA, Pyme Coaching) | `run_companies.sh BD [mapeo/sociedades_solo_contabilidad.csv] [DETALLE]` y luego, por sociedad, `run_accounts.sh BD PLAN_8_DIG.csv "<id>:<clave>"` y `SAGE_COMPANIES="" SAGE_ORIGIN=… SAGE_CIA=<clave> SAGE_PLAN_FILE=… [SAGE_PROV_FILE=…] run_partners.sh BD NORM - - SALIDA` | planes `uid234_Plan de cuentas <SOCIEDAD>…`; ficha de proveedor solo la de Europe Check. Sin ventas ni compras (diarios venta/compra y almacén archivados), sin NIF de sociedad |
 | 6 | Activos (B8) | `run_assets.sh BD INVENTARIO.csv "1:rms,2:et,3:rjb" [INFORME.csv] [SALDOS.csv]` | inventario de inmovilizado (ver `b8/formato_entrada.md`) |
 | 7 | Apertura 01/01/2027 (B7) | `run_opening.sh BD BALANCE.csv CARTERA.csv [INFORME.csv]` | balance de sumas y saldos + cartera (ver `b7/formato_entrada.md`) |
@@ -36,7 +37,7 @@ Los pasos 2–3 y 4 solo dependen de las compañías; el 5 necesita 1–2 (plazo
 | `SAGE_TERCEROS`, `SAGE_NAMES`, `SAGE_MAP_ONLY`, `SAGE_LABEL` | accounts | subcuentas de tercero (`common`/`accounts`), nombre Sage o l10n_es, solo informe de mapeo de otras sociedades |
 | `COMPANIES` | payment_terms, journals | ids o nombres, defecto todas |
 | `SAGE_REACTIVATE` | partners | `0` (defecto): un contacto archivado que empareja por NIF se **enlaza y sigue archivado** · `1` lo reactiva. El emparejado por NIF encuentra cualquier contacto existente (cliente o no, activo o archivado) y nunca crea otro |
-| `SAGE_BLOCK` | partners | tipos de duda de B2 que bloquean la migración, separados por `\|` (`''` = ninguno; defecto: sin NIF, NIF placeholder/incorrecto, mismo NIF/nombre distinto…) |
+| `SAGE_BLOCK` | partners | tipos de duda que bloquean la migración, separados por `\|` (defecto `""` = ninguno: se importa todo; las dudas salen en `avisos.csv` y como nota en el contacto) |
 | `SAGE_COMPANIES`, `SAGE_REF_FIELD`, `SAGE_REF_MODE` | partners | compañías para propiedades, campo del código Sage (`ref`), código principal o todos |
 | `ASSETS_CUTOFF` | assets | fecha de corte de amortización (defecto 2026-12-31) |
 | `OPEN_MODE` | opening | `provisional` (defecto, balance pre-cierre) · `ajuste` (balance definitivo) |
