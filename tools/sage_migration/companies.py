@@ -35,7 +35,8 @@ for r in csv.DictReader(open(SRC, encoding='utf-8'), delimiter=';'):
             Data.create({'module': 'sage_mig', 'name': 'company_' + key, 'model': 'res.company', 'res_id': c.id, 'noupdate': True})
             cnt['enlazada'] += 1
     if not c:
-        c = env['res.company'].create({'name': name, 'country_id': es.id, 'currency_id': eur.id})
+        # chart_template_load: evita que Odoo cargue por su cuenta (al confirmar) la plantilla «adivinada» (es_pymes) y pise la elegida
+        c = env['res.company'].with_context(chart_template_load=True).create({'name': name, 'country_id': es.id, 'currency_id': eur.id})
         Data.create({'module': 'sage_mig', 'name': 'company_' + key, 'model': 'res.company', 'res_id': c.id, 'noupdate': True})
         cnt['creada'] += 1
         rows.append([key, c.id, 'CREATE', name, ''])

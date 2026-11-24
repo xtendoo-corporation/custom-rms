@@ -172,7 +172,9 @@ def summary(db, src, out, runs):
     react = [i for i in src if i in now and src[i][1] == 'f' and now[i][1] == 't']
     deact = [i for i in src if i in now and src[i][1] == 't' and now[i][1] == 'f']
     renamed = [i for i in src if i in now and src[i][2] != now[i][2]]
-    vatchg = [i for i in src if i in now and src[i][3] and src[i][3] != now[i][3]]
+    # los contactos de las propias compañías cambian de NIF a propósito (mapeo/datos_sociedades.csv): se excluyen
+    own = {str(r[0]) for r in q("select partner_id from res_company", db)}
+    vatchg = [i for i in src if i in now and i not in own and src[i][3] and src[i][3] != now[i][3]]
     # duplicados dentro de la misma compañía (las sociedades tienen contactos propios); se excluyen los grupos en los que todos los
     # contactos son cuentas Sage mantenidas separadas a propósito (decisión de Jorge: mismo NIF, nombre distinto)
     hay_av = os.path.isfile(os.path.join(out, 'run1', 'partners', 'rmsetrjb', 'avisos_cambios.csv'))

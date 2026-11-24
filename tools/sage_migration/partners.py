@@ -40,6 +40,9 @@ Variables de entorno
                  mapeo (sin validar en la carga; los que Odoo rechazaría van a avisos_fallos_nif.csv) · en avisos de «mismo NIF/nombre» con
                  cif_ok o consulta (los dos son correctos / no veo el duplicado) las cuentas se mantienen SEPARADAS aunque compartan NIF.
                  Sale avisos_cambios.csv (simulado con APPLY!=1 = cambios previstos). Las cuentas resueltas no vuelven a salir en avisos.csv.
+  SAGE_PAISES_NIF mapeo/paises_por_nif.csv (nif;pais;nota): país FORZADO para todos los terceros con ese NIF (también los que ya existen
+                 en Odoo con ese NIF). Se aplica antes que el país de la ficha o el prefijo del NIF. Los NIF que Odoo rechaza con ese país
+                 se cargan igualmente y salen en avisos_fallos_nif.csv.
   SAGE_OUT       carpeta de salida (defecto /tmp/b4_out): detalle.csv y dudas_jorge.xlsx
   APPLY          1 -> commit
 """
@@ -67,6 +70,7 @@ DEFAULT_BLOCK = ''      # regla de Dani: se importa todo lo que pasa el cliente;
 BLOCK = {x for x in os.environ.get('SAGE_BLOCK', DEFAULT_BLOCK).split('|') if x}
 REACTIVATE = os.environ.get('SAGE_REACTIVATE', '0') == '1'
 AVISOS = os.environ.get('SAGE_AVISOS', '')
+PAISES_NIF = os.environ.get('SAGE_PAISES_NIF', '')
 assert REF_MODE in ('principal', 'all')
 os.makedirs(OUT, exist_ok=True)
 
@@ -365,7 +369,17 @@ def find_state(name):
     return None
 
 
+PAIS_NIF = {}        # vat_key(nif) -> res.country (país forzado por NIF)
+if PAISES_NIF and os.path.exists(PAISES_NIF):
+    for r in csv.DictReader(open(PAISES_NIF, encoding='utf-8-sig'), delimiter=';'):
+        c = countries.get(r['pais'].strip().lower())
+        assert c, 'país desconocido en paises_por_nif: %s' % r['pais']
+        PAIS_NIF[vat_key(r['nif'])] = c
+
+
 def find_country(x):
+    if x['nif'] and vat_key(x['nif']) in PAIS_NIF:
+        return PAIS_NIF[vat_key(x['nif'])]
     if x['pais']:
         c = countries.get(flat(x['pais']))
         if c:
@@ -668,6 +682,11 @@ for key, group in groups.items():
                             nota=f'partner {p.id} ({via})')
                 conflicts(p, maestro, group, codes)
                 w = fill(p, vals, codes, maestro['rol'])
+                if nif and vat_key(nif) in PAIS_NIF and p.country_id != PAIS_NIF[vat_key(nif)]:
+                    p.write({'country_id': PAIS_NIF[vat_key(nif)].id})      # país forzado por NIF (mapeo/paises_por_nif.csv)
+                    chg()
+                    cnt['pais_forzado_por_nif'] += 1
+                    log('pais_forzado', maestro['rol'], codes, 'country_id', sage=PAIS_NIF[vat_key(nif)].code, nota=f'partner {p.id}')
                 if not p.vat and vat:
                     try:
                         with env.cr.savepoint():
