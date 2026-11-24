@@ -157,8 +157,20 @@ def summary(db, src, out, runs):
     gr = int(q("select count(*) from account_journal where code='GR' or id in (select res_id from ir_model_data "
                "where module='sage_mig' and model='account.journal' and name like '%\\_journal\\_gr')", db)[0][0])
     rep.add('4 diarios A,D,E,F sin GR', not miss and gr == 0, '12 diarios %s; diarios GR: %d' % ('presentes' if not miss else 'faltan %s' % miss, gr))
-    rep.add('5 bancos propios', st1.get('banks', ('KO',))[0] == 'OK',
-            'bancos de EUROPE CHECK ignorados (la herramienta no tiene su compañía)')
+    bj = q("select j.company_id, pb.acc_number, a.code_store->>(j.company_id::text) from account_journal j "
+           "join account_account a on a.id=j.default_account_id left join res_partner_bank pb on pb.id=j.bank_account_id "
+           "where j.type='bank' and j.id in (select res_id from ir_model_data where module='sage_mig' and model='account.journal' "
+           "and name like '%\\_journal\\_%\\_%')", db)
+    suf = lambda r: (r[0], (r[1] or '')[-4:])
+    f573 = {suf(r): r[2] for r in bj if r[2].startswith('573')}
+    bad573 = f573 != {('2', '5855'): '573000001', ('3', '0116'): '573000002'}
+    no_rjb_bkt = [r for r in bj if suf(r) in (('3', '5394'), ('3', '0293'))] + \
+        q("select id from res_partner_bank where right(regexp_replace(acc_number,'\\s','','g'),4) in ('5394','0293') "
+          "and partner_id=(select partner_id from res_company where id=3)", db)
+    rep.add('5 bancos propios', st1.get('banks', ('KO',))[0] == 'OK' and len(bj) == 18 and not bad573 and not no_rjb_bkt,
+            '%d diarios banco (EUROPE CHECK ignorado); cuentas 573: %s; RJB Bankinter EUR 5394/GBP 0293 sin cargar: %s' % (
+                len(bj), ', '.join('%s·%s→%s' % (k[0], k[1], v) for k, v in sorted(f573.items())) or 'ninguna',
+                'sí' if not no_rjb_bkt else 'NO (%d)' % len(no_rjb_bkt)))
 
     # 6 proveedores/acreedores y «no se toca nada»
     pv = int(q("select count(*) from ir_model_data where module='sage_mig' and model='res.partner' and name ~ '_(proveedor|acreedor)_'", db)[0][0])
@@ -174,7 +186,7 @@ def summary(db, src, out, runs):
     renamed = [i for i in src if i in now and src[i][2] != now[i][2]]
     # los contactos de las propias compañías cambian de NIF a propósito (mapeo/datos_sociedades.csv): se excluyen
     own = {str(r[0]) for r in q("select partner_id from res_company", db)}
-    vatchg = [i for i in src if i in now and i not in own and src[i][3] and src[i][3] != now[i][3]]
+    vatchg = [i for i in src if i in now and i not in own and src[i][3] and src[i][3] != now[i][3] and 'ES' + src[i][3] != now[i][3]]   # el prefijo ES del NIF de la compañía se propaga a sus contactos hijos (company_data): no es cambio real
     # duplicados dentro de la misma compañía (las sociedades tienen contactos propios); se excluyen los grupos en los que todos los
     # contactos son cuentas Sage mantenidas separadas a propósito (decisión de Jorge: mismo NIF, nombre distinto)
     hay_av = os.path.isfile(os.path.join(out, 'run1', 'partners', 'rmsetrjb', 'avisos_cambios.csv'))
@@ -209,6 +221,20 @@ def summary(db, src, out, runs):
     m = re.search(r'RESULT filas=(\d+) migradas=(\d+) descartadas=(\d+)', a)
     rep.add('8 activos (4 sociedades)', 'CONTROL OK' in a and ctrl and all(c == 'OK' for c in ctrl),
             '%s; %d controles cuenta/saldo OK de %d' % (m.group(0) if m else 'sin RESULT', sum(c == 'OK' for c in ctrl), len(ctrl)))
+
+    # 8b terrenos de Europe Check: ficha sin cuadro de amortización; la suma de la 21x cuadra con el inventario
+    ec = q("select a.id, a.purchase_value, a.state, d.name, (select count(*) from account_asset_line l where l.asset_id=a.id and l.type='depreciate') "
+           "from account_asset a join ir_model_data d on d.model='account.asset' and d.res_id=a.id and d.module='sage_mig' "
+           "and d.name like 'europe\\_check\\_asset\\_%'", db)
+    terr = [r for r in ec if r[3].startswith('europe_check_asset_21000000-')]
+    tot21 = round(sum(float(r[1]) for r in ec), 2)
+    tterr = round(sum(float(r[1]) for r in terr), 2)
+    sal = sum(float(r['saldo']) for r in csvrows(os.path.join(r1, 'assets', 'saldos.csv'))
+              if r['cia'] == 'europe_check' and r['cuenta'].startswith('21'))
+    rep.add('8b terrenos EUROPE CHECK', len(ec) == 20 and len(terr) == 3 and all(r[4] == '0' and r[2] == 'open' for r in terr)
+            and abs(tterr - 308125.43) < 0.005 and abs(tot21 - 537585.59) < 0.005 and abs(tot21 - round(sal, 2)) < 0.005,
+            '%d fichas (17 + %d terrenos); terrenos %.2f sin cuadro de amortización (%s líneas); suma fichas 21x %.2f = inventario %.2f' % (
+                len(ec), len(terr), tterr, ','.join(r[4] for r in terr), tot21, sal))
 
     # 9 cartera, pool, hipoteca, apertura
     pool = csvrows(os.path.join(r1, 'cartera', 'cuadre_pool.csv'))
@@ -248,9 +274,15 @@ def summary(db, src, out, runs):
     ntask = int(q("select count(*) from ir_model_data where module='sage_mig' and model='project.task' and name like 'task\\_calfiscal\\_%'", db)[0][0])
     rep.add('11c calendario fiscal', ntask > 0 and not cal.get('sin_interpretar', ['x']), '%d tareas con xmlid, 0 sin interpretar' % ntask)
     sepa = djson(r1, 'sepa')
-    rep.add('11d SEPA (solo con datos)', bool(sepa.get('modulos')) and all(v == 'installed' for v in sepa['modulos'].values()),
-            'módulos instalados; pendientes (sin datos, no se inventan): sufijo acreedor %d sociedades, subcuentas 572 %d' % (
-                len(sepa.get('acreedor', {}).get('pendiente', [])), len(sepa.get('cuentas_572', {}).get('pendientes', []))))
+    if 'd_sepa' in st1:
+        rep.add('11d SEPA (solo con datos)', bool(sepa.get('modulos')) and all(v == 'installed' for v in sepa['modulos'].values()),
+                'módulos instalados; pendientes (sin datos, no se inventan): sufijo acreedor %d sociedades, subcuentas 572/573 %d' % (
+                    len(sepa.get('acreedor', {}).get('pendiente', [])), len(sepa.get('cuentas_572', {}).get('pendientes', []))))
+    else:
+        nid = q("select count(*) from res_company where coalesce(sepa_creditor_identifier,'')<>''", db)[0][0]
+        nman = q("select count(*) from account_banking_mandate", db)[0][0]
+        rep.add('11d SEPA desactivado (Jorge: sin recibos domiciliados)', nid == '0' and nman == '0',
+                'paso d_sepa no ejecutado (D_SEPA=1 lo activa); sufijo/identificador de acreedor cargados: %s, mandatos: %s' % (nid, nman))
     sii = q("select id, sii_enabled from res_company order by id", db)
     certs = q("select count(*) from l10n_es_aeat_certificate", db) if 'l10n_es_aeat_certificate' in {r[0] for r in q("select table_name from information_schema.tables where table_schema='public'", db)} else [['0']]
     cr = int(q("select count(*) from ir_cron where active and (cron_name ilike '%sii%' or cron_name ilike '%aeat%')", db)[0][0])

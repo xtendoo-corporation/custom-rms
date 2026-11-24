@@ -120,26 +120,32 @@ for cia, fn in FILES.items():
         elif cost <= 0:
             why = 'valor de adquisición 0'
         elif not (years or pct):
-            why = 'no amortizable (terreno/sin vida útil ni %%): sin ficha, solo saldo en la 21x'
+            if g('Cuenta').startswith('210'):
+                # Terrenos (decisión de Jorge 24-nov): ficha de activo SIN amortización (perfil 'Terrenos (no amortizables)')
+                base['amortizable'] = 'N'
+                base['metodo'] = 'sin_amortizacion'
+            else:
+                why = 'no amortizable (sin vida útil ni %%) fuera de la 210x: sin ficha, solo saldo en la 21x'
         base['_why'] = why
         s = summ[(cia, g('Cuenta'))]
         s['n'] += 1; s['coste_cents'] += int(round(cost * 100)); s['acum_cut_cents'] += int(round(acc_cut * 100))
         s['acum_prev_cents'] += int(round(acc_prev * 100))
+        base.setdefault('amortizable', 'S')
         if why:
             excl.append(base)
         else:
             inv.append(base)
         if cia not in NOCIA and not (baja and baja <= CUT) and not (why and why.startswith('no amortizable')):
             saldos[(cia, g('Cuenta'), 'A')] += cost
-            if base['cuenta_amortizacion'].startswith('28'):
+            if base['cuenta_amortizacion'].startswith('28') and base.get('amortizable') != 'N':
                 saldos[(cia, base['cuenta_amortizacion'], 'D')] += acc_cut      # una amortización atípica (no 28x) no se mezcla con la 21x
-        if base['cuenta_amortizacion'] and not (base['cuenta_amortizacion'].startswith('28') and base['cuenta_gasto'].startswith('68')):
+        if base.get('amortizable') != 'N' and base['cuenta_amortizacion'] and not (base['cuenta_amortizacion'].startswith('28') and base['cuenta_gasto'].startswith('68')):
             atipicas.append((cia, code, g('Cuenta'), base['cuenta_amortizacion'], base['cuenta_gasto'], '%.2f' % cost, '%.2f' % acc_cut))
 
 os.makedirs(OUT, exist_ok=True)
 cols = ['cia', 'codigo', 'descripcion', 'cuenta_activo', 'fecha_adquisicion', 'valor_adquisicion', 'amortizacion_acumulada',
         'valor_residual', 'metodo', 'vida_util_anios', 'porcentaje_anual', 'cuenta_amortizacion', 'cuenta_gasto',
-        'periodicidad', 'ultimo_periodo', 'fecha_fin', 'acumulada_ejercicio_anterior', 'acumulada_estimada', 'cuadro']
+        'periodicidad', 'ultimo_periodo', 'fecha_fin', 'acumulada_ejercicio_anterior', 'acumulada_estimada', 'cuadro', 'amortizable']
 with open(os.path.join(OUT, 'inventario.csv'), 'w', newline='', encoding='utf-8') as f:
     w = csv.DictWriter(f, cols, extrasaction='ignore'); w.writeheader(); w.writerows(inv)
 with open(os.path.join(OUT, 'excluidas.csv'), 'w', newline='', encoding='utf-8') as f:

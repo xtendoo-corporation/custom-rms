@@ -83,7 +83,8 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
         seen.add((cia, code))
         cid = COMPANIES[cia]
         raw[(cia, code)] = (r.get('cuenta_activo', ''), r.get('cuenta_amortizacion', ''), round(num(r.get('valor_adquisicion')), 2), round(num(r.get('amortizacion_acumulada')), 2))
-        d = dict(cia=cia, cid=cid, code=code, name=r['descripcion'] or code, row=i,
+        noamort = r.get('amortizable', 'S').upper() == 'N'   # terreno: ficha sin amortización (perfil linear-limit, residual = coste)
+        d = dict(noamort=noamort, cia=cia, cid=cid, code=code, name=r['descripcion'] or code, row=i,
                  acc=r['cuenta_activo'], acc_dep=r['cuenta_amortizacion'], acc_exp=r['cuenta_gasto'],
                  start=date.fromisoformat(r['fecha_adquisicion']),
                  value=round(num(r['valor_adquisicion']), 2),
@@ -93,7 +94,11 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
                  cuadro=[(date.fromisoformat(x.split(':')[0]), float(x.split(':')[1])) for x in r.get('cuadro', '').split(';') if x],
                  fin=date.fromisoformat(r['fecha_fin']) if r.get('fecha_fin') else None,
                  period='month' if r.get('periodicidad', '').lower().startswith('mes') else 'year')
-        if r.get('metodo', 'lineal').lower() not in ('', 'lineal'):
+        if noamort:
+            d['salvage'] = d['value']
+            if d['depr']:
+                raise ValueError('terreno con amortización acumulada')
+        if r.get('metodo', 'lineal').lower() not in ('', 'lineal', 'sin_amortizacion'):
             raise ValueError('método no soportado: %s' % r['metodo'])
         if d['value'] <= 0 or d['depr'] < 0 or d['salvage'] < 0:
             raise ValueError('importes no válidos')
@@ -101,14 +106,14 @@ for i, r in enumerate(csv.DictReader(open(CSV_PATH, encoding='utf-8')), start=2)
             raise ValueError('amortización acumulada mayor que valor - residual')
         if d['start'] > CUTOFF:
             raise ValueError('fecha de adquisición posterior al corte')
-        if not (d['years'] > 0 or 0 < d['pct'] <= 100):
+        if not noamort and not (d['years'] > 0 or 0 < d['pct'] <= 100):
             raise ValueError('falta vida útil o porcentaje anual')
         for k, label in (('acc', 'cuenta_activo'), ('acc_dep', 'cuenta_amortizacion'), ('acc_exp', 'cuenta_gasto')):
             a = account(cid, d[k])
             if not a:
                 raise ValueError('%s %s no existe en la sociedad o está archivada (NO USAR)' % (label, d[k]))
             d[k + '_rec'] = a
-        if not d['acc'].startswith(('20', '21', '22')) or not d['acc_dep'].startswith('28') or not d['acc_exp'].startswith('68'):
+        if not noamort and (not d['acc'].startswith(('20', '21', '22')) or not d['acc_dep'].startswith('28') or not d['acc_exp'].startswith('68')):
             # Decisión de Dani: las cuentas se cargan tal como vienen en Sage (no se corrigen). Se avisa y se lista.
             if os.environ.get('ASSETS_STRICT_ACCOUNTS') == '1':
                 raise ValueError('cuentas fuera de 20x-22x/28x/68x')
@@ -125,7 +130,7 @@ profiles = collections.OrderedDict()
 good = []
 for d in rows:
     # Sage lleva una subcuenta 28x por elemento: un perfil por terna de cuentas conserva cada saldo
-    key = (d['cia'], d['acc'], d['acc_dep'], d['acc_exp'])
+    key = (d['cia'], d['acc'], d['acc_dep'], d['acc_exp']) if not d['noamort'] else (d['cia'], d['acc'], 'terrenos', d['acc_exp'])
     p = profiles.setdefault(key, dict(dep=d['acc_dep'], exp=d['acc_exp'], rows=[]))
     d['pkey'] = key
     p['rows'].append(d)
@@ -142,7 +147,15 @@ for (cia, acc, _dep, _exp), p in profiles.items():
     journal = env['account.journal'].search([('company_id', '=', cid), ('type', '=', 'general')], order='id')
     journal = journal.filtered(lambda j: j.code in ('Vario', 'MISC'))[:1] or journal[:1]
     use_pct = sum(1 for d in p['rows'] if d['pct']) >= len(p['rows']) / 2.0
-    vals = {
+    if first['noamort']:
+        # Terrenos: perfil que NO genera cuadro (linear-limit con residual = 100 % del coste => cuota 0). Las cuentas 281/681 son
+        # obligatorias en el perfil de OCA; se usan las de la ficha de Sage y nunca reciben apuntes.
+        vals = {'name': 'Terrenos (no amortizables)', 'company_id': cid, 'account_asset_id': first['acc_rec'].id,
+                'account_depreciation_id': first['acc_dep_rec'].id, 'account_expense_depreciation_id': first['acc_exp_rec'].id,
+                'journal_id': journal.id, 'method': 'linear-limit', 'method_time': 'year', 'method_number': 1,
+                'method_period': 'year', 'prorata': False, 'salvage_type': 'percent', 'salvage_value': 100.0}
+    else:
+      vals = {
         'name': 'Sage %s/%s %s' % (acc, _dep[-4:], first['acc_rec'].name[:40]),
         'company_id': cid,
         'account_asset_id': first['acc_rec'].id,
@@ -153,7 +166,7 @@ for (cia, acc, _dep, _exp), p in profiles.items():
         'method_time': 'percentage' if use_pct else 'year',
         'method_period': 'month' if sum(1 for d in p['rows'] if d['period'] == 'month') > len(p['rows']) / 2.0 else 'year',
         'prorata': use_pct,  # el módulo fuerza prorata si el método no es 'year'
-    }
+      }
     name, rec = xid('account.asset.profile', cia, 'assetprof', '%s_%s_%s' % (acc, _dep, _exp))
     if rec:
         diff = {k: v for k, v in vals.items() if (rec[k].id if hasattr(rec[k], 'id') else rec[k]) != v}
@@ -179,7 +192,9 @@ def desired(d):
     v = {'name': d['name'], 'code': d['code'], 'profile_id': pr.id, 'date_start': d['start'],
          'purchase_value': d['value'], 'salvage_value': d['salvage'], 'company_id': d['cid'],
          'method': 'linear', 'method_period': d['period'], 'prorata': bool(d['pct'])}
-    if d['pct']:
+    if d['noamort']:   # terreno: sin cuadro (linear-limit, residual = coste)
+        v.update(method='linear-limit', method_period='year', prorata=False, method_time='year', method_number=1)
+    elif d['pct']:
         v.update(method_time='percentage', annual_percentage=d['pct'])
     else:
         v.update(method_time='year', method_number=d['years'])
@@ -229,6 +244,11 @@ def board_sig(a):
 def build(a, d):
     """Línea inicial con la amortización previa (sin asiento) + cuadro futuro desde el corte."""
     create_line = a.depreciation_line_ids.filtered(lambda l: l.type == 'create')[:1]
+    if d['noamort']:
+        # terreno: ficha abierta con la línea de alta y 0 líneas de amortización (ni inicial ni cuadro)
+        a.depreciation_line_ids.filtered(lambda l: l.type == 'depreciate').with_context(allow_asset_line_update=True).unlink()
+        a.with_company(a.company_id.id).validate()
+        return
     Line.with_company(a.company_id.id).create({'asset_id': a.id, 'type': 'depreciate', 'amount': d['depr'], 'name': 'Amortización acumulada Sage',
                  'line_date': CUTOFF, 'init_entry': True, 'previous_id': create_line.id,
                  'line_days': 0})
@@ -305,6 +325,11 @@ for d in ctrl_rows:
         problems.append('ficha %s/%s: tiene asiento de amortización' % (d['cia'], d['code']))
     if a.depreciation_line_ids.filtered(lambda l: l.type == 'depreciate' and not l.init_entry and l.line_date <= CUTOFF):
         problems.append('ficha %s/%s: cuota no inicial con fecha <= corte' % (d['cia'], d['code']))
+    if d['noamort']:
+        n_dep = len(a.depreciation_line_ids.filtered(lambda l: l.type == 'depreciate'))
+        if n_dep or a.state != 'open' or abs(a.value_residual - d['value']) > CENT:
+            problems.append('terreno %s/%s: %d líneas de amortización, estado %s, residual %.2f' % (d['cia'], d['code'], n_dep, a.state, a.value_residual))
+        print('CTRL_TERRENO %s %s coste=%.2f lineas_amortizacion=%d %s' % (d['cia'], d['code'], d['value'], n_dep, 'OK' if not n_dep else 'DIF'))
     for key, ev, ea in ((('A', d['cia'], d['acc']), d['value'], 0.0), (('D', d['cia'], d['acc_dep']), 0.0, d['depr'])):
         t = by_acc[key]
         t[0] += ev; t[1] += ea
