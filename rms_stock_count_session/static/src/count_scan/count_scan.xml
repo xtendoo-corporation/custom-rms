@@ -330,6 +330,8 @@
                                 <span t-if="rec.tracking === 'lot'" class="badge text-bg-light border ms-1">lote</span>
                             </li>
                         </ul>
+                        <!-- No existe en Odoo: buscarlo en el catálogo de Sage y crearlo. -->
+                        <t t-if="state.panel === 'product'" t-call="rms_stock_count_session.ScanCatalog"/>
                     </div>
                 </t>
 
@@ -377,7 +379,27 @@
                                 <span>Toca la pantalla para activar el sonido</span>
                             </button>
                         </div>
-                        <section class="o_rms_cs_readings" aria-label="Equipos leídos">
+                        <!-- Debajo de la casilla: "Lecturas" (lo que llevas, la de siempre)
+                             o "Lista" (todo lo que Sage dice que hay en la nave). La
+                             pistola lee igual en las dos. -->
+                        <div class="o_rms_cs_content">
+                        <div class="o_rms_cs_views o_rms_cs_keep_focus">
+                            <div class="o_rms_cs_tabs" role="tablist" aria-label="Qué se ve debajo">
+                                <button class="btn o_rms_cs_tab_scans" role="tab" t-att-class="state.view !== 'list' ? 'active' : ''"
+                                        t-att-aria-selected="state.view !== 'list' ? 'true' : 'false'"
+                                        title="Lo que llevas leído" t-on-click="() => this.setView('scans')">
+                                    <i class="fa fa-barcode"/> Lecturas
+                                </button>
+                                <button class="btn o_rms_cs_tab_list" role="tab" t-att-class="state.view === 'list' ? 'active' : ''"
+                                        t-att-aria-selected="state.view === 'list' ? 'true' : 'false'"
+                                        title="Todo lo que Sage dice que hay en esta nave, y lo que falta" t-on-click="() => this.setView('list')">
+                                    <i class="fa fa-list-ul"/> Lista
+                                </button>
+                            </div>
+                            <t t-if="state.view === 'list'" t-call="rms_stock_count_session.ScanListToolbar"/>
+                        </div>
+                        <t t-if="state.view === 'list'" t-call="rms_stock_count_session.ScanList"/>
+                        <section t-else="" class="o_rms_cs_readings" aria-label="Equipos leídos">
                             <div class="o_rms_cs_readings_scroll" t-ref="readingsScroll">
                                 <!-- Lecturas que el servidor rechaza: a la vista hasta reintentar o descartar. -->
                                 <div t-if="state.failed.length" class="o_rms_cs_failed o_rms_cs_keep_focus" role="alert">
@@ -434,6 +456,8 @@
                                                 </select>
                                                 <span t-else="" class="o_rms_cs_row_state_text" t-esc="scan.product_state_name"/>
                                             </div>
+                                            <!-- Coincidencia probable con Sage: "¿Es este?" siempre a la vista. -->
+                                            <t t-if="kind === 'prob'" t-call="rms_stock_count_session.ScanMatchAsk"/>
                                             <div t-if="state.expandedId === scan.id" class="o_rms_cs_row_detail o_rms_cs_keep_focus">
                                                 <t t-set="full" t-value="verdictFor({scan: scan})"/>
                                                 <div t-if="scan.product_name"><span class="text-muted">Odoo:</span> <b t-esc="scan.product_name"/></div>
@@ -453,6 +477,9 @@
                                                     <button t-if="scan.type === 'product'"
                                                             class="btn btn-sm btn-outline-primary" title="Corregir la cantidad apuntada"
                                                             t-on-click="() => this.openQtyEdit(scan)"><i class="fa fa-pencil"/> Cambiar cantidad</button>
+                                                    <button t-if="scan.type === 'unknown' and kind !== 'prob'"
+                                                            class="btn btn-sm btn-outline-primary o_rms_cs_pick_product" title="Elegir el producto de este equipo (después vuelve a leerlo)"
+                                                            t-on-click="() => this.openPanel('product')"><i class="fa fa-cube"/> Elegir producto</button>
                                                     <button class="btn btn-sm btn-outline-danger" title="Borrar lectura"
                                                             t-on-click="() => this.deleteScan(scan.id)"><i class="fa fa-trash"/> Borrar</button>
                                                 </div>
@@ -462,6 +489,7 @@
                                 </ul>
                             </div>
                         </section>
+                        </div>
                     </div>
                     <div class="o_rms_cs_footer o_rms_cs_keep_focus">
                         <button class="btn btn-secondary" t-on-click="backToSession">Salir</button>
