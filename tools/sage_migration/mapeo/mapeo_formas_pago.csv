@@ -38,8 +38,8 @@ CR;50% CONTADO, RESTO 30 ,60,90;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_cr
 DI;25% ENVÍO+40% A 60 DÍA+35% 90D;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_di;[DI] 25% ENVÍO+40% A 60 DÍA+35% 90D;Reparto por porcentajes / meses / calendario: definirlo a mano
 DP;Material en Condicional;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_dp;[DP] Material en Condicional;Sin plazo deducible del nombre
 G9;GIRO 90 DÍAS F.F.;0;1;1;S;recibo;recibo;100@90;auto;S;sage_mig.rmsetrjb_payterm_g9;[G9] GIRO 90 DÍAS F.F.;
-JN;-;1014;123;123;S;;;;pendiente_Jorge;N;sage_mig.rmsetrjb_payterm_jn;[JN] -;Nombre vacío en Sage ('-'): no se puede deducir el plazo
-JP;-P-PAGARE;11;0;0;S;pagare;pagare;;manual;N;sage_mig.rmsetrjb_payterm_jp;[JP] -P-PAGARE;Sin plazo deducible del nombre
+JN;-;1014;123;123;S;transferencia;transferencia;100@0;sustituido_transferencia;S;sage_mig.rmsetrjb_payterm_transferencia;Transferencia;Jorge 24-nov: JN, JP y RE se sustituyen por Transferencia (de contado, vencimiento = fecha de factura)
+JP;-P-PAGARE;11;0;0;S;transferencia;transferencia;100@0;sustituido_transferencia;S;sage_mig.rmsetrjb_payterm_transferencia;Transferencia;Jorge 24-nov: JN, JP y RE se sustituyen por Transferencia (de contado, vencimiento = fecha de factura)
 P0;Pagare 30/60/90/120/150;0;0;0;N;pagare;pagare;20@30|20@60|20@90|20@120|20@150;auto;N;sage_mig.rmsetrjb_payterm_p0;[P0] Pagare 30/60/90/120/150;5 vencimientos iguales
 P1;Pagare 90-120 DIAS F.F.;0;0;0;N;pagare;pagare;50@90|50@120;auto;N;sage_mig.rmsetrjb_payterm_p1;[P1] Pagare 90-120 DIAS F.F.;2 vencimientos iguales
 P2;Pagare 120 DÍAS F.F.;0;0;0;N;pagare;pagare;100@120;auto;N;sage_mig.rmsetrjb_payterm_p2;[P2] Pagare 120 DÍAS F.F.;
@@ -68,7 +68,7 @@ RA;Recibo A 45 DIAS F.F.;0;0;0;N;recibo;recibo;100@45;auto;N;sage_mig.rmsetrjb_p
 RB;Recibo A 120 DIAS F.F.;0;0;0;N;recibo;recibo;100@120;auto;N;sage_mig.rmsetrjb_payterm_rb;[RB] Recibo A 120 DIAS F.F.;
 RC;Recibo A 105 DIAS F.F;0;0;0;N;recibo;recibo;100@105;auto;N;sage_mig.rmsetrjb_payterm_rc;[RC] Recibo A 105 DIAS F.F;
 RD;Recibo 60-90 DIAS F.F.;0;0;0;N;recibo;recibo;50@60|50@90;auto;N;sage_mig.rmsetrjb_payterm_rd;[RD] Recibo 60-90 DIAS F.F.;2 vencimientos iguales
-RE;Reposicion;131;2;2;S;;;;manual;N;sage_mig.rmsetrjb_payterm_re;[RE] Reposicion;Sin plazo deducible del nombre
+RE;Reposicion;131;2;2;S;transferencia;transferencia;100@0;sustituido_transferencia;S;sage_mig.rmsetrjb_payterm_transferencia;Transferencia;Jorge 24-nov: JN, JP y RE se sustituyen por Transferencia (de contado, vencimiento = fecha de factura)
 RP;Reparacion;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_rp;[RP] Reparacion;Sin plazo deducible del nombre
 RR;Recibo 90 DÍAS F.F.;1;0;0;S;recibo;recibo;100@90;auto;S;sage_mig.rmsetrjb_payterm_rr;[RR] Recibo 90 DÍAS F.F.;
 RT;Renting;0;0;0;N;;;;manual;N;sage_mig.rmsetrjb_payterm_rt;[RT] Renting;Sin plazo deducible del nombre

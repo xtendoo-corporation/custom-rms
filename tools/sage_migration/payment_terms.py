@@ -56,6 +56,11 @@ OVERRIDES = {
     "01": ("25@0|25@30|25@60|25@90", "25% contado y resto a 30-60-90 (75% en tres tramos iguales)"),
 }
 
+# Jorge 24-nov: JN ('-'), JP ('-P-PAGARE') y RE ('Reposicion') se sustituyen por UN solo plazo 'Transferencia' de contado
+# (100 % a 0 días = vencimiento en la fecha de factura) y modo de pago transferencia. Los tres códigos comparten xmlid.
+SUSTITUIDOS_POR_TRANSFERENCIA = ("JN", "JP", "RE")
+XMLID_TRANSFERENCIA = f"{MODULE}.{CIA_SHARED}_payterm_transferencia"
+
 IMMEDIATE_WORDS = ("transferencia", "trasnferencia", "recibo", "contado", "prepago",
                    "anticipado", "contrareembolso", "tarjeta", "cheque", "compensacion",
                    "compensación")
@@ -161,13 +166,17 @@ def build(src, out):
             lin = ""
         mk = mode_for(name)
         crear = "S" if (used and lin) else "N"
+        sustituido = c in SUSTITUIDOS_POR_TRANSFERENCIA
+        if sustituido:
+            lin, est, mk, crear = "100@0", "sustituido_transferencia", "transferencia", "S"
+            nota = "Jorge 24-nov: JN, JP y RE se sustituyen por Transferencia (de contado, vencimiento = fecha de factura)"
         trows.append({
             "codigo": c, "nombre_sage": name, "usos_clientes_plan": cli[c],
             "usos_proveedores_plan": prov[c], "usos_ficha_proveedor": ficha[c],
             "usado": "S" if used else "N", "familia_modo": mk, "modo": mk if used else mk,
             "lineas": lin, "estado_plazo": est, "crear": crear,
-            "xmlid": f"{MODULE}.{CIA_SHARED}_payterm_{slug(c)}",
-            "nombre_odoo": f"[{c}] {name}" if name else f"[{c}]", "nota": nota,
+            "xmlid": XMLID_TRANSFERENCIA if sustituido else f"{MODULE}.{CIA_SHARED}_payterm_{slug(c)}",
+            "nombre_odoo": "Transferencia" if sustituido else (f"[{c}] {name}" if name else f"[{c}]"), "nota": nota,
         })
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, MAP_TERMS), "w", encoding="utf-8-sig", newline="") as f:
