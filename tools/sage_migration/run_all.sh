@@ -41,7 +41,7 @@ die() { echo "ERROR: $*" >&2; exit 2; }
 psqlc() { docker exec "$DB_CT" psql -U odoo -d "${2:-$DB}" -At -c "$1"; }
 
 # ---------------------------------------------------------------- seguridad
-case "$DB" in rms_elocal_*|rms_e2e_*|rms_avisos_*|rms_soc_*|rms_jorge_*) ;; *) die "DB '$DB' no es una BD de ensayo (rms_elocal_* / rms_e2e_* / rms_avisos_* / rms_soc_* / rms_jorge_*)";; esac
+case "$DB" in rms_elocal_*|rms_e2e_*|rms_avisos_*|rms_soc_*|rms_jorge_*|rms_jorge2_*) ;; *) die "DB '$DB' no es una BD de ensayo (rms_elocal_* / rms_e2e_* / rms_avisos_* / rms_soc_* / rms_jorge_* / rms_jorge2_*)";; esac
 [ "$DB" != "$SRC_DB" ] || die "DB y SRC_DB no pueden ser la misma"
 [ "$DB" != "rms" ] || die "nunca sobre la BD rms"
 for c in "$ODOO_CT" "$DB_CT"; do
@@ -60,7 +60,7 @@ docker exec "$ODOO_CT" test -d "$ODOO_EXTRA_PYTHONPATH/schwifty" || {
 }
 EXISTS=$(psqlc "select 1 from pg_database where datname='$DB'" postgres)
 if [ -n "$EXISTS" ] && [ "${FRESH:-0}" = 1 ]; then
-  case "$DB" in *e2e*|rms_avisos_*|rms_soc_*|rms_jorge_*) ;; *) die "FRESH solo borra BDs *e2e* / rms_avisos_* / rms_soc_* / rms_jorge_*";; esac
+  case "$DB" in *e2e*|rms_avisos_*|rms_soc_*|rms_jorge_*|rms_jorge2_*) ;; *) die "FRESH solo borra BDs *e2e* / rms_avisos_* / rms_soc_* / rms_jorge_* / rms_jorge2_*";; esac
   docker exec "$DB_CT" dropdb -U odoo "$DB" || die "no se pudo borrar $DB (conexiones abiertas)"
   EXISTS=
 fi

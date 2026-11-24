@@ -3,3 +3,5 @@ et,5855,USD,573000001,cargar,Jorge 24-nov: cuenta de moneda extranjera = 573 (CA
 rjb,0116,GBP,573000002,cargar,Jorge 24-nov: cuenta de moneda extranjera = 573 (CAIXA DIVISA GBP 0116 RJB)
 rjb,5394,EUR,,no_cargar,Jorge 24-nov: Bankinter RJB EUR no existe en Sage ni tiene movimientos; se creará en Odoo tras migrar
 rjb,0293,GBP,,no_cargar,Jorge 24-nov: Bankinter RJB GBP no existe en Sage ni tiene movimientos; se creará en Odoo tras migrar
+rms,2025,USD,573000006,cargar,Jorge 24-nov: divisa = 573; plan Sage 573000006 "La Caixa Dolares 2025" (asiento de apertura)
+rms,1924,GBP,573000007,cargar,Jorge 24-nov: divisa = 573; plan Sage 573000007 "La Caixa Libras 1924 (RMS)" (asiento de apertura)
