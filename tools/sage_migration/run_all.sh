@@ -15,6 +15,7 @@
 #   DATA_DATE     fecha de los datos de cartera       (2026-11-20; también la fecha del asiento de apertura: OPEN_DATE)
 #   ASSETS_CUTOFF corte de amortización               (2026-12-31)
 #   ODOO_CT / DB_CT   contenedores Odoo y PostgreSQL  (odoo_19-odoo-1 / odoo_19-db-1)
+#   D_SEPA=1      ejecuta el paso d_sepa (sufijo de acreedor/mandatos); por defecto NO (Jorge no emite recibos domiciliados)
 #   D_SRC_DIR     entradas de D (Niveles analiticos, Calendario, Bancos) (se buscan bajo $SAGE/entrada)
 #   OPENING       derivada (defecto: balance derivado de la cartera con PLUG en 129, SOLO para BDs de prueba)
 #                 real    (asiento real de Sage: $SAGE_DIR/normalizado/Asiento apertura-Asientos contables.csv)
@@ -40,7 +41,7 @@ die() { echo "ERROR: $*" >&2; exit 2; }
 psqlc() { docker exec "$DB_CT" psql -U odoo -d "${2:-$DB}" -At -c "$1"; }
 
 # ---------------------------------------------------------------- seguridad
-case "$DB" in rms_elocal_*|rms_e2e_*|rms_avisos_*|rms_soc_*) ;; *) die "DB '$DB' no es una BD de ensayo (rms_elocal_* / rms_e2e_* / rms_avisos_*)";; esac
+case "$DB" in rms_elocal_*|rms_e2e_*|rms_avisos_*|rms_soc_*|rms_jorge_*) ;; *) die "DB '$DB' no es una BD de ensayo (rms_elocal_* / rms_e2e_* / rms_avisos_* / rms_soc_* / rms_jorge_*)";; esac
 [ "$DB" != "$SRC_DB" ] || die "DB y SRC_DB no pueden ser la misma"
 [ "$DB" != "rms" ] || die "nunca sobre la BD rms"
 for c in "$ODOO_CT" "$DB_CT"; do
@@ -59,7 +60,7 @@ docker exec "$ODOO_CT" test -d "$ODOO_EXTRA_PYTHONPATH/schwifty" || {
 }
 EXISTS=$(psqlc "select 1 from pg_database where datname='$DB'" postgres)
 if [ -n "$EXISTS" ] && [ "${FRESH:-0}" = 1 ]; then
-  case "$DB" in *e2e*|rms_avisos_*|rms_soc_*) ;; *) die "FRESH solo borra BDs *e2e* / rms_avisos_* / rms_soc_*";; esac
+  case "$DB" in *e2e*|rms_avisos_*|rms_soc_*|rms_jorge_*) ;; *) die "FRESH solo borra BDs *e2e* / rms_avisos_* / rms_soc_* / rms_jorge_*";; esac
   docker exec "$DB_CT" dropdb -U odoo "$DB" || die "no se pudo borrar $DB (conexiones abiertas)"
   EXISTS=
 fi
@@ -136,7 +137,7 @@ run_pass() {  # $1 = n.º de pasada
   # 3) formas/modos de pago, diarios (sin GR) y bancos
   step payment_terms 'APLICADO' -- env COMPANIES=1,2,3 "$H/run_payment_terms.sh" "$DB" "$SAGE"
   step journals 'APLICADO' -- env COMPANIES=1,2,3 "$H/run_journals.sh" "$DB" "$H/mapeo"
-  step banks 'COMMITTED' -- "$H/run_banks.sh" "$DB" "$NORM/uid235_Bancos propios Lineas de credito-Hoja1.csv"
+  step banks 'COMMITTED' -- "$H/run_banks.sh" "$DB" "$NORM/uid235_Bancos propios Lineas de credito-Hoja1.csv" "$H/mapeo/bancos_subcuentas.csv"
   # 4) proveedores y acreedores de los 6 orígenes; cliente de cartera que no estaba
   step partners 'COMMITTED' -- "$H/run_partners_all.sh" "$DB" "$NORM" "$SAGE/calidad_terceros.xlsx" "$SAGE/mapeo_formas_pago.csv" "$R/partners"
   step customers 'COMMITTED' -- "$H/run_customers.sh" "$DB" "$PLAN3" "430003213" "$R/customers.csv"
@@ -161,7 +162,8 @@ run_pass() {  # $1 = n.º de pasada
   # Usuarios: no se ejecuta (los 17 ya existen; no se crea ni modifica ninguno).
   mkdir -p "$R/d"
   local s
-  for s in analytic calendar sepa sii; do
+  local dsteps="analytic calendar sii"; [ "${D_SEPA:-0}" = 1 ] && dsteps="analytic calendar sepa sii"   # SEPA/mandatos: Jorge no emite recibos domiciliados
+  for s in $dsteps; do
     step "d_$s" '"apply": true' -- env OUT="$R/d" D_INPUTS="$D_IN" "$H/d/run_d.sh" "$DB" "$s"
   done
   python3 -I "$H/e2e_checks.py" snapshot "$DB" "$R/snapshot_after.json"

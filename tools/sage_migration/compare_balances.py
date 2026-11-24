@@ -147,7 +147,7 @@ for cid, cia in COMPANIES:
                   {'%s | %s' % k: v for k, v in odoo_m.items() if v})
 
     # 5 · bancos (572*): EUR y divisa; certificado opcional
-    for code in sorted({c for c in set(sage_acc) | set(odoo_acc) if c.startswith('572')}):
+    for code in sorted({c for c in set(sage_acc) | set(odoo_acc) if c.startswith(('572', '573'))}):
         add(SECTIONS[4], cia, '%s EUR' % code, sage_acc.get(code, oc.ZERO), odoo_acc.get(code, oc.ZERO))
         sd = T['por_cuenta'].get(code)
         if sd and sd[2]:

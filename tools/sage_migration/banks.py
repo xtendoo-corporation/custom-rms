@@ -12,7 +12,7 @@ MOD = 'sage_mig'
 CIA_CODES = {'rmsproaudio': 'rms', 'espaciotecnologicoaudiovisual': 'et', 'rjbproaudio': 'rjb'}
 ENT3 = {'CAIXABANK': 'CAI', 'SANTANDER': 'SAN', 'DEUTSCHE BANK': 'DEU', 'KUTXABANK': 'KUT',
         'BBVA': 'BBV', 'UNICAJA': 'UNI', 'BANKINTER': 'BKT'}
-PLACEHOLDER_ACCOUNT = '572000'   # genérica de l10n_es mientras Jorge no da la subcuenta de cada IBAN
+PLACEHOLDER_ACCOUNT = '572000'   # genérica de l10n_es mientras Jorge no da la subcuenta de cada IBAN (moneda extranjera: 573, ver mapeo/bancos_subcuentas.csv)
 
 def norm(s):
     s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode().lower()
@@ -50,11 +50,15 @@ for r in csv.reader(open(CSV_IN, encoding='utf-8')):
         continue
     (rows if section == 'banks' else credit).append(r)
 
-params = {}
+params, skip = {}, set()
 if os.path.exists(PARAMS):
+    # cia,iban4,divisa,subcuenta[,accion]: accion=no_cargar -> ni diario ni cuenta bancaria (p. ej. cuentas que no existen en Sage)
     for p in csv.DictReader(open(PARAMS, encoding='utf-8')):
-        if (p.get('subcuenta') or '').strip():
-            params[(p['cia'], p['iban4'], p['divisa'])] = p['subcuenta'].strip()
+        k = (p['cia'].strip(), p['iban4'].strip(), p['divisa'].strip().upper())
+        if (p.get('accion') or '').strip() == 'no_cargar':
+            skip.add(k)
+        elif (p.get('subcuenta') or '').strip():
+            params[k] = p['subcuenta'].strip()
 
 companies = {}
 for c in env['res.company'].search([]):
@@ -70,6 +74,8 @@ n_by_ent = {}
 for soc, ent, iban, bic, ccy in [r[:5] for r in rows]:
     iban = re.sub(r'\s', '', iban).upper(); ccy = ccy.upper(); item = '%s %s %s %s' % (soc, ent, ccy, mask(iban))
     cia = cia_of(soc)
+    if (cia, iban[-4:], ccy) in skip:
+        rep['ignored'].append({'item': item, 'motivo': 'no se carga (decisión de Jorge: no existe en Sage; se creará en Odoo)'}); continue
     if not cia or cia not in companies:
         rep['ignored'].append({'item': item, 'motivo': 'sociedad sin compañía en esta BD'}); continue
     if not iban_ok(iban):
@@ -104,7 +110,11 @@ for soc, ent, iban, bic, ccy in [r[:5] for r in rows]:
     xid_set('%s_partnerbank_%s' % (cia, key), pb)
     # subcuenta
     code = params.get((cia, iban[-4:], ccy))
-    acc = Account.with_company(company).search([('code', '=', code or PLACEHOLDER_ACCOUNT), ('company_ids', 'in', company.id)], limit=1)
+    acc = Account
+    for cand in ([code] if code else [PLACEHOLDER_ACCOUNT + '000', PLACEHOLDER_ACCOUNT]):   # plan Sage 9 dígitos (572000000) o l10n_es (572000)
+        acc = Account.with_company(company).search([('code', '=', cand), ('company_ids', 'in', company.id)], limit=1)
+        if acc:
+            break
     if not acc:
         rep['conflicts'].append({'item': item, 'motivo': 'cuenta %s no existe' % (code or PLACEHOLDER_ACCOUNT)}); continue
     if not code: rep['pending_subaccount'].append(item)

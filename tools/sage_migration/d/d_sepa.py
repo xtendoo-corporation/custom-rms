@@ -1,4 +1,4 @@
-# D4 · Bancos propios / SEPA. Módulos account_payment_order, account_banking_mandate (+ SEPA CT/DD) ya instalados en la BD.
+# D4 · Bancos propios / SEPA. DESACTIVADO por defecto en run_all.sh (D_SEPA=1): Jorge 24-nov no emite recibos domiciliados. Módulos account_payment_order, account_banking_mandate (+ SEPA CT/DD) ya instalados en la BD.
 # El Excel "Bancos propios Lineas de credito" NO trae sufijo ni identificador de acreedor: no se inventan. Si llega un CSV
 # opcional D_SEPA_CSV (cia,sufijo) se calcula el identificador ES+DD+sufijo+NIF (ISO 7064) y se carga en la compañía.
 # Las subcuentas 572 sin cuenta localizable por IBAN se listan como pendientes (no se crean).
@@ -19,7 +19,7 @@ for cname, ent, iban, cur in banks:
         rep['cuentas_572']['sin_compania'].append((cname, ent, mask(iban))); continue
     comp = env['res.company'].browse(cid)
     last4 = iban[-4:]
-    accs = env['account.account'].with_company(cid).search([('code', '=like', '572%'), ('company_ids', 'in', cid)]).filtered(lambda a: last4 in re.sub(r'\D', '', a.name or ''))
+    accs = env['account.account'].with_company(cid).search([('code', '=like', '57%'), ('company_ids', 'in', cid)]).filtered(lambda a: last4 in re.sub(r'\D', '', a.name or ''))
     item = (comp.name, ent, cur, mask(iban))
     if accs:
         rep['cuentas_572']['con_subcuenta'].append(item + (accs[0].with_company(cid).code,))

@@ -1,0 +1,5 @@
+cia,iban4,divisa,subcuenta,accion,nota
+et,5855,USD,573000001,cargar,Jorge 24-nov: cuenta de moneda extranjera = 573 (CAIXA DIVISA USD 5855)
+rjb,0116,GBP,573000002,cargar,Jorge 24-nov: cuenta de moneda extranjera = 573 (CAIXA DIVISA GBP 0116 RJB)
+rjb,5394,EUR,,no_cargar,Jorge 24-nov: Bankinter RJB EUR no existe en Sage ni tiene movimientos; se creará en Odoo tras migrar
+rjb,0293,GBP,,no_cargar,Jorge 24-nov: Bankinter RJB GBP no existe en Sage ni tiene movimientos; se creará en Odoo tras migrar
