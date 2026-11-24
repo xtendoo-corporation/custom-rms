@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Uso: [APPLY=1] [SAGE_BLOCK=...] ./run_partners.sh BD DIR_NORMALIZADO CALIDAD.xlsx MAPEO_FORMAS_PAGO.csv DIR_SALIDA
+# SAGE_AVISOS=ruta|'' mapeo de avisos de Jorge (defecto mapeo/mapeo_avisos_jorge.csv); sin APPLY=1 avisos_cambios.csv = cambios previstos (dry-run).
 # SAGE_REACTIVATE=1 reactiva contactos archivados emparejados (defecto 0: se enlazan y siguen archivados).
 # Otros orígenes (sociedades solo contabilidad): SAGE_ORIGIN='MEYER SOUND ESPAÑA' SAGE_CIA=meyer SAGE_PLAN_FILE=<plan.csv>
 #   [SAGE_PROV_FILE=<proveedores.csv>] SAGE_COMPANIES="" (sin propiedades comerciales; defecto 1,2,3) y CALIDAD='-' (calidad propia, builtin).
@@ -14,10 +15,12 @@ docker exec "$CT" mkdir -p $D/out
 docker cp "$PLANF" "$CT:$D/plan.csv"
 [ -n "$PROVF" ] && docker cp "$PROVF" "$CT:$D/prov.csv"
 [ "$CAL" != "-" ] && docker cp "$CAL" "$CT:$D/calidad.xlsx"
+AVF=${SAGE_AVISOS-$HERE/mapeo/mapeo_avisos_jorge.csv}   # decisiones de Jorge sobre los avisos; SAGE_AVISOS='' lo desactiva
+[ -n "$AVF" ] && [ -f "$AVF" ] && docker cp "$AVF" "$CT:$D/avisos.csv"
 [ -n "$TERMS" ] && [ "$TERMS" != "-" ] && docker cp "$TERMS" "$CT:$D/terms.csv"
 docker exec -i -e SAGE_PLAN=$D/plan.csv -e SAGE_PROV=$([ -n "$PROVF" ] && echo $D/prov.csv) \
   -e SAGE_CALIDAD=$([ "$CAL" != "-" ] && echo $D/calidad.xlsx) -e SAGE_TERMS=$([ -n "$TERMS" ] && [ "$TERMS" != "-" ] && echo $D/terms.csv) \
-  -e SAGE_OUT=$D/out -e APPLY="${APPLY:-0}" -e SAGE_COMPANIES="${SAGE_COMPANIES-1,2,3}" \
+  -e SAGE_AVISOS=$([ -n "$AVF" ] && [ -f "$AVF" ] && echo $D/avisos.csv) -e SAGE_OUT=$D/out -e APPLY="${APPLY:-0}" -e SAGE_COMPANIES="${SAGE_COMPANIES-1,2,3}" \
   -e SAGE_ORIGIN="${SAGE_ORIGIN:-RMS-ET-RJB}" -e SAGE_CIA="${SAGE_CIA:-rmsetrjb}" \
   -e SAGE_REACTIVATE="${SAGE_REACTIVATE:-0}" -e SAGE_REF_FIELD="${SAGE_REF_FIELD-ref}" -e SAGE_REF_MODE="${SAGE_REF_MODE:-principal}" \
   ${SAGE_BLOCK+-e SAGE_BLOCK="$SAGE_BLOCK"} \

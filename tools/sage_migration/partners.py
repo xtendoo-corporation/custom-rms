@@ -34,6 +34,12 @@ Variables de entorno
   SAGE_BLOCK     tipos de duda que bloquean la migración, separados por '|' (defecto '' = ninguno: las dudas NO bloquean,
                  se importan igualmente y salen en avisos.csv y como nota en el contacto)
   SAGE_REACTIVATE 0 (defecto): un contacto archivado que empareja por NIF con un tercero de Sage se enlaza y SIGUE ARCHIVADO; 1 = se reactiva
+  SAGE_AVISOS    mapeo/mapeo_avisos_jorge.csv (decisiones de Jorge/Dani sobre los avisos; ver avisos_mapeo.py). Opcional: sin él no cambia nada.
+                 Por cuenta (origen, código, rol), con precedencia eliminar > dejar_sin_cif > cargar_sin_cif > volver_a_cargar > cif_ok:
+                 eliminar = no se importa · dejar_sin_cif = sin NIF y sin IBAN · cargar_sin_cif = sin NIF · volver_a_cargar / cif_ok = NIF del
+                 mapeo (sin validar en la carga; los que Odoo rechazaría van a avisos_fallos_nif.csv) · en avisos de «mismo NIF/nombre» con
+                 cif_ok o consulta (los dos son correctos / no veo el duplicado) las cuentas se mantienen SEPARADAS aunque compartan NIF.
+                 Sale avisos_cambios.csv (simulado con APPLY!=1 = cambios previstos). Las cuentas resueltas no vuelven a salir en avisos.csv.
   SAGE_OUT       carpeta de salida (defecto /tmp/b4_out): detalle.csv y dudas_jorge.xlsx
   APPLY          1 -> commit
 """
@@ -60,6 +66,7 @@ OUT = os.environ.get('SAGE_OUT', '/tmp/b4_out')
 DEFAULT_BLOCK = ''      # regla de Dani: se importa todo lo que pasa el cliente; las dudas son avisos informativos
 BLOCK = {x for x in os.environ.get('SAGE_BLOCK', DEFAULT_BLOCK).split('|') if x}
 REACTIVATE = os.environ.get('SAGE_REACTIVATE', '0') == '1'
+AVISOS = os.environ.get('SAGE_AVISOS', '')
 assert REF_MODE in ('principal', 'all')
 os.makedirs(OUT, exist_ok=True)
 
@@ -245,8 +252,61 @@ if QUALITY == 'builtin':      # calidad propia para orígenes que B2 no cubre (s
                 dudas[x['codigo']].add('Mismo nombre, NIF distinto')
                 dudas_rows.append(['Mismo nombre, NIF distinto', x['nif'], ORIGIN, x['codigo'], x['rol'], x['nombre'], ''])
 
+# ------------------------------------------------------------------ mapeo de avisos (decisiones de Jorge/Dani)
+AV_PREC = ['eliminar', 'dejar_sin_cif', 'cargar_sin_cif', 'volver_a_cargar', 'cif_ok', 'los_dos_correctos', 'no_veo_duplicado']
+AV_SEPARAR_TIPOS = ('Mismo NIF, nombre distinto', 'Mismo nombre, NIF distinto')
+av_rows = collections.defaultdict(list)
+if AVISOS and os.path.exists(AVISOS):
+    for r in csv.DictReader(open(AVISOS, encoding='utf-8-sig', newline=''), delimiter=';'):
+        if r['origen'] == ORIGIN:
+            av_rows[(r['codigo_sage'], r['rol'])].append(r)
+by_key = {(x['codigo'], x['rol']): x for x in recs}
+av_sin_cuenta = []
+for k, rows in av_rows.items():
+    x = by_key.get(k)
+    if not x:
+        av_sin_cuenta.append((k, rows))
+        continue
+    accs = sorted({r['accion'] for r in rows}, key=AV_PREC.index)
+    acc = accs[0]
+    win = next(r for r in rows if r['accion'] == acc)
+    notas = []
+    if len(accs) > 1:
+        notas.append('varios avisos con acciones distintas (%s): se aplica %s' % (', '.join(accs), acc))
+    x['av'] = dict(accion=acc, tipos=sorted({r['tipo_aviso'] for r in rows}), jorge=sorted({r['accion_jorge'] for r in rows}),
+                   nif_cargar=win['nif_a_cargar'], notas=notas,
+                   separar=any(r['accion'] in ('cif_ok', 'los_dos_correctos', 'no_veo_duplicado') and r['tipo_aviso'] in AV_SEPARAR_TIPOS
+                               for r in rows))
+    for r in rows:
+        if r['nota_normalizacion']:
+            notas.append(r['nota_normalizacion'])
+        if r['accion'] == 'eliminar' and r['nif_original'] != r['nif_revisado']:
+            notas.append('Jorge corrige el NIF (%s -> %s) pero pide eliminar: se sigue eliminar' % (r['nif_original'], r['nif_revisado']))
+    x['nif_sage'] = x['nif']
+    if acc in ('dejar_sin_cif', 'cargar_sin_cif'):
+        if acc == 'dejar_sin_cif' and x['nif']:
+            notas.append('Sage trae NIF pero la decisión es cargarlo sin NIF')
+        x['nif'] = ''
+        if acc == 'dejar_sin_cif':
+            if x['iban']:
+                cnt['iban_omitido_jorge'] += 1
+            x['iban'] = ''
+    elif acc in ('volver_a_cargar', 'cif_ok'):
+        x['nif'] = nn(win['nif_a_cargar'])
+        if not x['nif']:
+            notas.append('la acción pide cargar con NIF pero el mapeo no lo trae: sin NIF')
+    x['av']['resuelto'] = True
+    cnt['avisos_mapeados_cuentas'] += 1
+    cnt['avisos_accion_' + acc] += 1
+cnt['avisos_mapeados_sin_cuenta'] = len(av_sin_cuenta)
+
 migrar = []
 for x in recs:
+    if x.get('av', {}).get('accion') == 'eliminar':
+        cnt['omitidos_jorge'] += 1
+        log('omitido_jorge', x['rol'], x['codigo'], 'eliminar', nota='Jorge: «Eliminar, no importar»')
+        x['res'] = 'omitido'
+        continue
     if x['nousar'] or x['codigo'] in excluir:
         cnt['excluidos_no_usar'] += 1
         cnt['excluidos_no_usar_' + x['rol']] += 1
@@ -269,7 +329,7 @@ for x in migrar:
     if x['nif_falso']:       # NIF de relleno: no se une con otras cuentas ni se busca/carga como NIF real
         x['nif_raw_orig'] = x['nif']
         x['nif'] = ''
-    key = ('nif', x['nif']) if x['nif'] else ('cod', x['codigo'])
+    key = ('nif', x['nif']) if x['nif'] and not x.get('av', {}).get('separar') else ('cod', x['codigo'])
     groups.setdefault(key, []).append(x)
 cnt['grupos'] = len(groups)
 
@@ -390,19 +450,33 @@ def xid_set(name, rec):
 
 # ------------------------------------------------------------------ duplicados por NIF antes
 def dup_nif():
-    env.cr.execute("""select regexp_replace(regexp_replace(upper(vat),'[^A-Z0-9]','','g'),'^ES([0-9A-Z]{9})$','\\1') v, count(*)
+    env.cr.execute("""select regexp_replace(regexp_replace(upper(vat),'[^A-Z0-9]','','g'),'^ES([0-9A-Z]{9})$','\\1') v,
+                             coalesce(company_id, 0), count(*)
                       from res_partner where active and parent_id is null and vat is not null and vat<>''
-                      group by 1 having count(*)>1""")
-    return {v: n for v, n in env.cr.fetchall()}
+                      group by 1, 2 having count(*)>1""")
+    return {(v, co): n for v, co, n in env.cr.fetchall()}     # duplicados dentro de la misma compañía (o de los compartidos)
 
 
 dups_antes = dup_nif()
 cnt['dup_nif_activos_antes'] = len(dups_antes)
 
+# Sociedades de solo contabilidad: contactos PROPIOS de su compañía (no se unen por NIF con los compartidos del grupo ni con otras sociedades)
+SOC_CO = None
+if CIA != 'rmsetrjb':
+    _d = Data.search([('module', '=', MOD), ('name', '=', 'company_' + CIA), ('model', '=', 'res.company')], limit=1)
+    SOC_CO = _d.res_id if _d else None
+    if not SOC_CO:
+        raise Exception('no existe sage_mig.company_%s: ejecuta antes run_companies.sh' % CIA)
+
+# contactos ya reclamados por alguna cuenta Sage (para no unir las cuentas que Jorge mantiene separadas)
+claimed = {d.res_id for d in Data.search([('module', '=', MOD), ('model', '=', 'res.partner'), '|',
+                                          ('name', '=like', '%_proveedor_%'), ('name', '=like', '%_acreedor_%')])}
+
 # índice de contactos existentes por NIF (solo raíz)
 by_vat = collections.defaultdict(list)
 for p in env['res.partner'].with_context(active_test=False).search([('parent_id', '=', False), ('vat', '!=', False)]):
-    by_vat[vat_key(p.vat)].append(p)
+    if SOC_CO is None or p.company_id.id == SOC_CO:
+        by_vat[vat_key(p.vat)].append(p)
 
 # contactos que ya son cliente (customer_rank>0, facturas de cliente o NIF de un cliente 430/431 de Sage) y los creados por esta migración
 env.cr.execute("select distinct commercial_partner_id from account_move where move_type in ('out_invoice','out_refund') "
@@ -496,6 +570,8 @@ QUE = {
 }
 created_markers = []
 avisos = []
+vat_fallos = []
+sep_vats = set()
 for key, group in groups.items():
     group = sorted(group, key=lambda x: (RORD[x['rol']], x['codigo']))
     maestro = max(group, key=lambda x: (comp_score(x), -RORD[x['rol']]))
@@ -514,6 +590,8 @@ for key, group in groups.items():
                     break
             if not p and nif:
                 cands = by_vat.get(vat_key(nif), [])
+                if any(x.get('av', {}).get('separar') for x in group):
+                    cands = [c for c in cands if c.id not in claimed]
                 act = [c for c in cands if c.active]
                 if len(act) > 1:
                     cnt['conflictos'] += 1
@@ -563,7 +641,7 @@ for key, group in groups.items():
             creado = False
             if not p:
                 cv = {k: v for k, v in vals.items() if v}
-                cv.update(name=maestro['nombre'], company_id=False, is_company=es_cif or not nif,
+                cv.update(name=maestro['nombre'], company_id=SOC_CO or False, is_company=es_cif or not nif,
                           supplier_rank=1)
                 if vat:
                     cv['vat'] = vat
@@ -610,6 +688,21 @@ for key, group in groups.items():
             # ---- xmlid de cada cuenta Sage del grupo
             for x in group:
                 xid_set(xid_name(x['rol'], x['codigo']), p)
+                claimed.add(p.id)
+                x['res'] = 'creado' if creado else 'emparejado'
+                x['partner'] = p.id
+                x['vat_final'] = p.vat or ''
+                av = x.get('av')
+                if av and av['accion'] in ('volver_a_cargar', 'cif_ok') and x['nif']:
+                    try:
+                        with env.cr.savepoint():
+                            p.with_context(no_vat_validation=False)._run_vat_checks(pais or env['res.country'], x['nif'], p.name, validation='error')
+                    except Exception as e:
+                        cnt['nif_rechazado_por_odoo_' + av['accion']] += 1
+                        vat_fallos.append([ORIGIN, x['codigo'], x['rol'], x['nombre'], av['accion'], x['nif'],
+                                           pais.code if pais else '', str(e).replace('\n', ' ')[:160]])
+                if av and av['separar'] and x['nif']:
+                    sep_vats.add(vat_key(x['nif']))
             if creado:
                 Data.create({'module': MOD, 'name': f'{CIA}_creado_{maestro["codigo"]}', 'model': 'res.partner',
                              'res_id': p.id, 'noupdate': True})
@@ -692,6 +785,9 @@ for key, group in groups.items():
             # ---- avisos (informativos, no bloquean) y nota en el contacto
             lineas = []
             for x in group:
+                if x.get('av', {}).get('resuelto'):
+                    cnt['avisos_resueltos_jorge'] += 1
+                    continue
                 tp = sorted(dudas.get(x['codigo'], set()))
                 if x['codigo'] in iban_malos:
                     tp.append('IBAN inválido')
@@ -732,11 +828,12 @@ for d in Data.search([('module', '=', MOD), ('model', '=', 'res.partner'), ('nam
 
 # ------------------------------------------------------------------ comprobaciones
 dups_despues = dup_nif()
-nuevos = {k for k in dups_despues if k not in dups_antes or dups_despues[k] > dups_antes[k]}
+nuevos = {k for k in dups_despues if (k not in dups_antes or dups_despues[k] > dups_antes[k]) and k[0] not in sep_vats}
+cnt['dup_nif_separados_jorge'] = len({k for k in dups_despues if k[0] in sep_vats})
 cnt['dup_nif_activos_despues'] = len(dups_despues)
 cnt['dup_nif_activos_introducidos'] = len(nuevos)
 for k in sorted(nuevos):
-    log('error', '', '', 'dup_nif_introducido', nota=f'{k[:3]}… x{dups_despues[k]}')
+    log('error', '', '', 'dup_nif_introducido', nota=f'{k[0][:3]}… x{dups_despues[k]}')
 n_partners = env['res.partner'].with_context(active_test=False).search_count([])
 cnt['contactos_total_despues'] = n_partners
 
@@ -822,6 +919,32 @@ with open(os.path.join(OUT, 'terceros_sin_nif.csv'), 'w', newline='', encoding='
     w.writerow(['tipo', 'cuenta Sage', 'nombre', 'población', 'provincia', 'email'])
     w.writerows([[x['rol'], x['codigo'], x['nombre'], x['pob'], x['prov'], x['email']]
                  for x in sorted(sin_nif, key=lambda y: (y['rol'], y['codigo']))])
+
+# ------------------------------------------------------------------ mapeo de avisos: cambios previstos/aplicados y fallos de NIF
+if av_rows:
+    modo = 'aplicado' if APPLY else 'simulado (cambios previstos)'
+    with open(os.path.join(OUT, 'avisos_cambios.csv'), 'w', newline='', encoding='utf-8-sig') as fh:
+        w = csv.writer(fh, delimiter=';')
+        w.writerow(['modo', 'origen', 'codigo_sage', 'rol', 'nombre', 'tipos_aviso', 'acciones_jorge', 'accion', 'nif_sage',
+                    'nif_a_cargar', 'iban', 'separada', 'resultado', 'partner_id', 'nota'])
+        for x in sorted((y for y in recs if y.get('av')), key=lambda y: (y['rol'], y['codigo'])):
+            av = x['av']
+            if av['accion'] == 'eliminar':
+                res, iban = 'omitido (no se importa)', ''
+            else:
+                res = x.get('res') or 'no migrado (' + ('NO USAR/excluido B2' if x['nousar'] or x['codigo'] in excluir else 'bloqueado') + ')'
+                iban = 'omitido' if av['accion'] == 'dejar_sin_cif' else ('se carga si es válido' if x['iban'] else '')
+            w.writerow([modo, ORIGIN, x['codigo'], x['rol'], x['nombre'], ' | '.join(av['tipos']), ' | '.join(av['jorge']),
+                        av['accion'], x.get('nif_sage', ''), '' if av['accion'] == 'eliminar' else x['nif'], iban,
+                        'sí' if av['separar'] else '', res, x.get('partner', ''), '; '.join(dict.fromkeys(av['notas']))])
+        for k, rows in av_sin_cuenta:
+            w.writerow([modo, ORIGIN, k[0], k[1], '', ' | '.join(sorted({r['tipo_aviso'] for r in rows})),
+                        ' | '.join(sorted({r['accion_jorge'] for r in rows})), rows[0]['accion'], '', '', '', '',
+                        'sin cuenta en el origen', '', 'el mapeo trae una cuenta que no está en el plan de este origen'])
+    with open(os.path.join(OUT, 'avisos_fallos_nif.csv'), 'w', newline='', encoding='utf-8-sig') as fh:
+        w = csv.writer(fh, delimiter=';')
+        w.writerow(['origen', 'codigo_sage', 'rol', 'nombre', 'accion', 'nif_cargado', 'pais', 'motivo_validacion_odoo'])
+        w.writerows(vat_fallos)
 
 # ------------------------------------------------------------------ salida
 print('RESULT cambios=%d' % changes[0])

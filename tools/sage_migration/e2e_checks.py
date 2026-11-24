@@ -74,6 +74,13 @@ def rd(path):
         return ''
 
 
+def csvrows_bom(path):
+    try:
+        return list(csv.DictReader(open(path, encoding='utf-8-sig', newline=''), delimiter=';'))
+    except OSError:
+        return []
+
+
 def csvrows(path):
     try:
         return list(csv.DictReader(open(path, encoding='utf-8', newline='')))
@@ -166,14 +173,31 @@ def summary(db, src, out, runs):
     deact = [i for i in src if i in now and src[i][1] == 't' and now[i][1] == 'f']
     renamed = [i for i in src if i in now and src[i][2] != now[i][2]]
     vatchg = [i for i in src if i in now and src[i][3] and src[i][3] != now[i][3]]
-    dup = q("select count(*) from (select regexp_replace(upper(vat),'[^A-Z0-9]','','g') v from res_partner where active and vat is not null "
-            "group by 1 having count(*)>1) x", db)[0][0]
+    # duplicados dentro de la misma compañía (las sociedades tienen contactos propios); se excluyen los grupos en los que todos los
+    # contactos son cuentas Sage mantenidas separadas a propósito (decisión de Jorge: mismo NIF, nombre distinto)
+    hay_av = os.path.isfile(os.path.join(out, 'run1', 'partners', 'rmsetrjb', 'avisos_cambios.csv'))
+    xm = "(select res_id from ir_model_data where module='sage_mig' and model='res.partner' and (name ~ '_proveedor_' or name ~ '_acreedor_'))"
+    dup = q("select count(*) from (select regexp_replace(upper(vat),'[^A-Z0-9]','','g') v, coalesce(company_id,0) c, count(*) n, "
+            "count(*) filter (where id in " + xm + ") k from res_partner where active and parent_id is null "
+            "and vat is not null and vat<>'' group by 1,2 having count(*)>1) x where n<>k or " + ('false' if hay_av else 'true'), db)[0][0]
     rep.add('6 proveedores y acreedores', pv > 0 and st1.get('partners', ('KO',))[0] == 'OK', '%d contactos con xmlid proveedor/acreedor' % pv)
     rep.add('6b contactos previos intactos', not gone and not react and not deact and not renamed and not vatchg,
             '%d previos; desaparecidos %d, reactivados %d, archivados nuevos %d, nombre cambiado %d, NIF cambiado %d (clientes ya importados no se tocan)'
             % (len(src), len(gone), len(react), len(deact), len(renamed), len(vatchg)))
     srcdup = int(src_dups(src, out))
     rep.add('6c NIF duplicados activos', int(dup) <= srcdup, '%s ahora, %d ya en el origen (preexistentes)' % (dup, srcdup))
+    # 6d avisos de Jorge: cada cuenta mapeada tiene resultado (omitida / creada / emparejada); ninguna sin cuenta ni con error
+    av = []
+    for d in sorted(glob.glob(os.path.join(r1, 'partners', '*', 'avisos_cambios.csv'))):
+        av += csvrows_bom(d)
+    if av:
+        cnt = {}
+        for r in av:
+            k = r['resultado'].split(' ')[0]
+            cnt[k] = cnt.get(k, 0) + 1
+        bad = [r for r in av if r['resultado'].split(' ')[0] not in ('omitido', 'creado', 'emparejado')]
+        rep.add('6d avisos de Jorge (mapeo)', not bad, '%d cuentas mapeadas: %s; sin resultado/no migradas: %d'
+                % (len(av), ', '.join('%s %d' % kv for kv in sorted(cnt.items())), len(bad)))
     cu = int(q("select count(*) from ir_model_data where module='sage_mig' and name='rmsetrjb_cliente_430003213'", db)[0][0])
     rep.add('7 clientes de cartera', cu == 1 and st1.get('customers', ('KO',))[0] == 'OK', 'cliente 430003213 con xmlid: %d' % cu)
 

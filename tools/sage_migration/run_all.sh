@@ -2,7 +2,7 @@
 # ENSAYO GENERAL Sage -> Odoo 19 (RMS): carga TODO lo desarrollado en orden y resume los cuadres (OK/KO por bloque).
 #
 # Uso:   [VAR=...] ./run_all.sh            (BD nueva clonada de la copia de producción; 2 pasadas; la 2.ª debe dar 0 cambios)
-# Solo LOCAL (contenedores odoo_19-*). Rechaza BDs que no sean de ensayo (rms_elocal_* / rms_e2e_*) y la BD origen.
+# Solo LOCAL (contenedores odoo_19-*). Rechaza BDs que no sean de ensayo (rms_elocal_* / rms_e2e_* / rms_avisos_*) y la BD origen.
 #
 # Variables (todas opcionales):
 #   DB            BD de trabajo                       (rms_elocal_e2e_<AAAAMMDD>)
@@ -40,7 +40,7 @@ die() { echo "ERROR: $*" >&2; exit 2; }
 psqlc() { docker exec "$DB_CT" psql -U odoo -d "${2:-$DB}" -At -c "$1"; }
 
 # ---------------------------------------------------------------- seguridad
-case "$DB" in rms_elocal_*|rms_e2e_*) ;; *) die "DB '$DB' no es una BD de ensayo (rms_elocal_* / rms_e2e_*)";; esac
+case "$DB" in rms_elocal_*|rms_e2e_*|rms_avisos_*) ;; *) die "DB '$DB' no es una BD de ensayo (rms_elocal_* / rms_e2e_* / rms_avisos_*)";; esac
 [ "$DB" != "$SRC_DB" ] || die "DB y SRC_DB no pueden ser la misma"
 [ "$DB" != "rms" ] || die "nunca sobre la BD rms"
 for c in "$ODOO_CT" "$DB_CT"; do
@@ -59,7 +59,7 @@ docker exec "$ODOO_CT" test -d "$ODOO_EXTRA_PYTHONPATH/schwifty" || {
 }
 EXISTS=$(psqlc "select 1 from pg_database where datname='$DB'" postgres)
 if [ -n "$EXISTS" ] && [ "${FRESH:-0}" = 1 ]; then
-  case "$DB" in *e2e*) ;; *) die "FRESH solo borra BDs *e2e*";; esac
+  case "$DB" in *e2e*|rms_avisos_*) ;; *) die "FRESH solo borra BDs *e2e* / rms_avisos_*";; esac
   docker exec "$DB_CT" dropdb -U odoo "$DB" || die "no se pudo borrar $DB (conexiones abiertas)"
   EXISTS=
 fi
