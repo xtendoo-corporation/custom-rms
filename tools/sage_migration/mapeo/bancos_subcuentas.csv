@@ -5,3 +5,4 @@ rjb,5394,EUR,,no_cargar,Jorge 24-nov: Bankinter RJB EUR no existe en Sage ni tie
 rjb,0293,GBP,,no_cargar,Jorge 24-nov: Bankinter RJB GBP no existe en Sage ni tiene movimientos; se creará en Odoo tras migrar
 rms,2025,USD,573000006,cargar,Jorge 24-nov: divisa = 573; plan Sage 573000006 "La Caixa Dolares 2025" (asiento de apertura)
 rms,1924,GBP,573000007,cargar,Jorge 24-nov: divisa = 573; plan Sage 573000007 "La Caixa Libras 1924 (RMS)" (asiento de apertura)
+rms,2111,USD,573000008,cargar,Jorge 25-nov: Kutxabank USD RMS = 573.8 (573000008); Jorge la crea en Sage y traspasa el saldo

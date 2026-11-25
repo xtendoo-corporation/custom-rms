@@ -165,7 +165,7 @@ def summary(db, src, out, runs):
            "and name like '%\\_journal\\_%\\_%')", db)
     suf = lambda r: (r[0], (r[1] or '')[-4:])
     f573 = {suf(r): r[2] for r in bj if r[2].startswith('573')}
-    bad573 = f573 != {('2', '5855'): '573000001', ('3', '0116'): '573000002', ('1', '2025'): '573000006', ('1', '1924'): '573000007'}
+    bad573 = f573 != {('2', '5855'): '573000001', ('3', '0116'): '573000002', ('1', '2025'): '573000006', ('1', '1924'): '573000007', ('1', '2111'): '573000008'}
     no_rjb_bkt = [r for r in bj if suf(r) in (('3', '5394'), ('3', '0293'))] + \
         q("select id from res_partner_bank where right(regexp_replace(acc_number,'\\s','','g'),4) in ('5394','0293') "
           "and partner_id=(select partner_id from res_company where id=3)", db)

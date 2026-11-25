@@ -115,6 +115,11 @@ for soc, ent, iban, bic, ccy in [r[:5] for r in rows]:
         acc = Account.with_company(company).search([('code', '=', cand), ('company_ids', 'in', company.id)], limit=1)
         if acc:
             break
+    if not acc and code:
+        # subcuenta indicada por Jorge que aún no está en el plan (p. ej. 573000008 Kutxabank USD: la crea él en Sage): se crea vacía, sin saldo
+        acc = Account.with_company(company).create({'code': code, 'name': '%s %s ****%s' % (ent.title(), ccy, iban[-4:]),
+                                                    'account_type': 'asset_cash', 'company_ids': [(6, 0, [company.id])]})
+        rep['created'].append({'item': 'cuenta %s %s (no estaba en el plan)' % (cia, code)})
     if not acc:
         rep['conflicts'].append({'item': item, 'motivo': 'cuenta %s no existe' % (code or PLACEHOLDER_ACCOUNT)}); continue
     if not code: rep['pending_subaccount'].append(item)
