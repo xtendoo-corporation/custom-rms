@@ -1,36 +1,56 @@
 # -*- coding: utf-8 -*-
+from dateutil.relativedelta import relativedelta
+
 from odoo import Command, api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools import html_sanitize
 
 SAT_STAGES = [
-    ('received', 'Recibido'),
-    ('diagnosis', 'Diagnóstico'),
-    ('quoted', 'Presupuesto enviado'),
-    ('accepted', 'Aceptado'),
-    ('repair', 'En reparación'),
-    ('factory', 'En fábrica'),
-    ('ready', 'Listo'),
-    ('delivered', 'Entregado / Enviado'),
-    ('cancel', 'Cancelado'),
+    ('received', 'Recibido'), ('diagnosis', 'En diagnóstico'),
+    ('quoted', 'Presupuesto enviado'), ('waiting_part', 'Esperando pieza'),
+    ('factory', 'En fábrica'), ('repair', 'En reparación'),
+    ('ready', 'Listo para recoger'), ('delivered', 'Entregado'),
+    ('uncollected', 'Pendiente de recoger'),
 ]
-# Estado de Odoo (repair) -> fase del SAT cuando cambia.
-STATE_TO_STAGE = {'confirmed': 'accepted', 'under_repair': 'repair', 'done': 'ready', 'cancel': 'cancel',
-                  'draft': 'received'}
-LATE_DAYS_PARAM = 'rms_repair_sat.late_days'
+STATE_TO_STAGE = {'confirmed': 'repair', 'under_repair': 'repair', 'done': 'ready',
+                  'cancel': 'cancel', 'draft': 'received'}
 USED_FACTOR_PARAM = 'rms_repair_sat.used_price_factor'
 
 
 class RepairOrder(models.Model):
     _inherit = 'repair.order'
 
+    partner_id = fields.Many2one(required=False)
+    rms_owner_type = fields.Selection([('customer', 'Del cliente'), ('company', 'Nuestro')],
+                                      string='Propietario', required=True, default='customer', tracking=True)
+    rms_contact_id = fields.Many2one('res.partner', string='Contacto', domain="[('id', 'child_of', partner_id)]")
+    rms_contact_phone = fields.Char(related='rms_contact_id.phone', string='Teléfono')
+    rms_contact_email = fields.Char(related='rms_contact_id.email', string='Correo')
+    rms_tracking_ref = fields.Char(string='Nº de envío')
+    rms_delivery_way = fields.Selection([('hand', 'En mano'), ('courier', 'Transportista')],
+                                         string='Forma de entrega', default='hand')
+    rms_delivery_tracking_ref = fields.Char(string='Nº de envío de entrega')
+    rms_accessory_ids = fields.Many2many('rms.repair.accessory', string='Accesorios')
+    rms_intermittent = fields.Selection([('constant', 'Constante'), ('intermittent', 'Intermitente')], string='Avería')
+    rms_purchase_ref = fields.Char(string='Factura de compra')
+    rms_needed_by = fields.Date(string='Lo necesita para')
+    rms_backup_done = fields.Boolean(string='Cliente ha guardado copia de shows/configuración')
+    rms_currency_id = fields.Many2one('res.currency', related='company_id.currency_id')
+    rms_max_amount = fields.Monetary(string='Importe máximo sin consultar', currency_field='rms_currency_id')
+    rms_received_by = fields.Many2one('res.users', string='Recibido por', default=lambda self: self.env.user, readonly=True)
+    rms_photo_count = fields.Integer(string='Fotos', compute='_compute_rms_photo_count')
+    rms_sale_date = fields.Date(string='Fecha de venta', compute='_compute_rms_warranty', store=True)
+    rms_warranty_end = fields.Date(string='Fin de garantía', compute='_compute_rms_warranty', store=True)
+    rms_warranty_source = fields.Selection([('product', 'Producto'), ('brand', 'Marca'), ('default', 'Por defecto')],
+                                            string='Origen de garantía', compute='_compute_rms_warranty', store=True)
     rms_site = fields.Selection([('madrid', 'Madrid'), ('sevilla', 'Sevilla')], string='Sede', tracking=True)
-    rms_entry_way = fields.Selection([('hand', 'En mano'), ('shipping', 'Por envío')], string='Cómo llega',
+    rms_entry_way = fields.Selection([('hand', 'En mano'), ('courier', 'Mensajería'), ('pickup', 'Recogida nuestra')], string='Cómo llega',
                                      default='hand')
     rms_fault = fields.Text(string='Avería que indica el cliente')
-    rms_accessories = fields.Text(string='Accesorios entregados')
+    rms_accessories = fields.Text(string='Notas de accesorios')
     rms_serial_in = fields.Char(string='Nº de serie del equipo',
                                 help='Si el nº de serie no existe en Odoo, se da de alta al registrar la entrada.')
-    rms_stage = fields.Selection(SAT_STAGES, string='Fase SAT', default='received', required=True, tracking=True,
+    rms_stage = fields.Selection(SAT_STAGES + [('cancel', 'Cancelado')], string='Fase SAT', default='received', required=True, tracking=True,
                                  group_expand='_group_expand_rms_stage', index=True)
     rms_stage_date = fields.Datetime(string='En esta fase desde', default=fields.Datetime.now, copy=False)
     rms_entry_date = fields.Datetime(string='Entrada', copy=False, readonly=True)
@@ -49,6 +69,39 @@ class RepairOrder(models.Model):
     rms_parts_choice = fields.Selection([('new', 'Piezas nuevas'), ('used', 'Piezas de 2ª mano')],
                                         string='Opción elegida', copy=False, tracking=True)
 
+    rms_factory_tracking_ref = fields.Char(string='Nº de envío a fábrica', copy=False)
+    rms_factory_shipping_cost = fields.Monetary(string='Coste del porte', currency_field='rms_currency_id', copy=False)
+    rms_factory_note = fields.Text(string='Nota de fábrica', copy=False)
+    rms_factory_credit_ref = fields.Char(string='Nº de abono', copy=False)
+    rms_factory_result = fields.Selection([('repaired', 'Reparado'), ('replaced', 'Sustituido por otro'),
+                                           ('credited', 'Abonado por la fábrica')], string='Resultado de fábrica', copy=False)
+    rms_factory_bill_ids = fields.Many2many('account.move', string='Facturas de fábrica', domain="[('move_type', '=', 'in_invoice')]")
+    rms_swap_done = fields.Boolean(string='Cambio realizado', copy=False, readonly=True)
+    rms_swap_date = fields.Date(string='Fecha de cambio', copy=False, readonly=True)
+    rms_swap_lot_id = fields.Many2one('stock.lot', string='Nº de serie entregado', copy=False, readonly=True)
+    rms_original_lot_id = fields.Many2one('stock.lot', string='Nº de serie original', copy=False, readonly=True)
+    rms_original_partner_id = fields.Many2one('res.partner', string='Cliente original', copy=False, readonly=True)
+    rms_swap_picking_id = fields.Many2one('stock.picking', string='Entrega del cambio', copy=False, readonly=True)
+    rms_swap_note = fields.Text(string='Nota del cambio', copy=False)
+    rms_labour_mode = fields.Selection([('hourly', 'Por horas'), ('fixed', 'Precio cerrado')], string='Mano de obra', default='hourly')
+    rms_labour_hours = fields.Float(string='Horas de taller')
+    rms_fixed_price_id = fields.Many2one('rms.repair.fixed.price', string='Tipo de reparación')
+    rms_labour_service_id = fields.Many2one('repair.service', string='Servicio de mano de obra', copy=False)
+    rms_labour_line_id = fields.Many2one('sale.order.line', string='Línea de mano de obra', copy=False)
+    rms_factory_bill_line_id = fields.Many2one('sale.order.line', string='Línea de fábrica', copy=False)
+    rms_sale_order_state = fields.Selection(related='sale_order_id.state')
+    rms_rejected_date = fields.Date(string='Fecha de rechazo', copy=False)
+    rms_accepted_amount = fields.Monetary(string='Importe aceptado', currency_field='rms_currency_id', copy=False)
+    rms_has_accepted_amount = fields.Boolean(string='Presupuesto aceptado', copy=False)
+    rms_needs_reapproval = fields.Boolean(string='Necesita nueva aceptación', compute='_compute_rms_needs_reapproval')
+    rms_reapproved = fields.Boolean(string='Ampliación aceptada', tracking=True, copy=False)
+
+    @api.depends('sale_order_id.amount_total', 'rms_accepted_amount', 'rms_has_accepted_amount', 'rms_max_amount')
+    def _compute_rms_needs_reapproval(self):
+        for repair in self:
+            repair.rms_needs_reapproval = bool(repair.rms_has_accepted_amount and repair.sale_order_id and
+                repair.sale_order_id.amount_total > repair.rms_accepted_amount + repair.rms_max_amount)
+
     @api.model
     def _group_expand_rms_stage(self, values, domain):
         return [key for key, _label in SAT_STAGES]
@@ -57,7 +110,7 @@ class RepairOrder(models.Model):
     def _compute_rms_days(self):
         now = fields.Datetime.now()
         today = fields.Date.context_today(self)
-        late = int(self.env['ir.config_parameter'].sudo().get_param(LATE_DAYS_PARAM, '7') or 7)
+        limits = {r.stage: r.days for r in self.env['rms.repair.stage.limit'].sudo().search([])}
         for repair in self:
             repair.rms_days_stage = (now - repair.rms_stage_date).days if repair.rms_stage_date else 0
             start = repair.rms_entry_date or repair.create_date
@@ -67,7 +120,74 @@ class RepairOrder(models.Model):
                 repair.rms_factory_days = (end - repair.rms_factory_sent_date).days
             else:
                 repair.rms_factory_days = 0
-            repair.rms_late = repair.rms_stage not in ('delivered', 'cancel') and repair.rms_days_stage > late
+            limit = limits.get(repair.rms_stage, 0)
+            repair.rms_late = bool(limit and repair.rms_days_stage > limit)
+
+    def _compute_rms_photo_count(self):
+        for repair in self:
+            repair.rms_photo_count = self.env['ir.attachment'].search_count([
+                ('res_model', '=', 'repair.order'), ('res_id', '=', repair.id), ('mimetype', '=like', 'image/%')]) if repair.id else 0
+
+    @api.depends('lot_id', 'product_id', 'product_id.product_tmpl_id.warranty',
+                 'product_id.product_tmpl_id.warranty_type', 'product_id.categ_id',
+                 'product_id.categ_id.rms_warranty_months', 'product_id.categ_id.parent_id.rms_warranty_months', 'company_id')
+    def _compute_rms_warranty(self):
+        MoveLine = self.env['stock.move.line'].sudo()
+        for repair in self:
+            repair.rms_sale_date = repair.rms_warranty_end = repair.rms_warranty_source = False
+            if not repair.lot_id:
+                continue
+            line = MoveLine.search([('lot_id', '=', repair.lot_id.id), ('state', '=', 'done'),
+                                    ('location_id.usage', '=', 'internal'), ('location_dest_id.usage', '=', 'customer'),
+                                    ('company_id', 'in', self.env.companies.ids)], order='date desc, id desc', limit=1)
+            if not line:
+                continue
+            sale_date = fields.Date.to_date(line.date)
+            product = repair.product_id.product_tmpl_id
+            category = repair.product_id.categ_id
+            while category and not category.rms_warranty_months:
+                category = category.parent_id
+            if product.warranty > 0:
+                unit = {'day': 'days', 'week': 'weeks', 'month': 'months', 'year': 'years'}.get(product.warranty_type, 'months')
+                duration = {unit: product.warranty}
+                source = 'product'
+            elif category:
+                duration, source = {'months': category.rms_warranty_months}, 'brand'
+            else:
+                months = int(self.env['ir.config_parameter'].sudo().get_param('rms_repair_sat.default_warranty_months', '24'))
+                duration, source = {'months': months}, 'default'
+            repair.rms_sale_date = sale_date
+            repair.rms_warranty_end = sale_date + relativedelta(**duration)
+            repair.rms_warranty_source = source
+
+    @api.onchange('lot_id')
+    def _onchange_rms_lot_warranty(self):
+        for repair in self:
+            repair._compute_rms_warranty()
+            repair.under_warranty = bool(repair.rms_warranty_end and fields.Date.context_today(repair) <= repair.rms_warranty_end)
+
+    def _rms_receipt_terms(self):
+        """Condiciones del resguardo (HTML de los ajustes del SAT), saneadas."""
+        terms = self.env['ir.config_parameter'].sudo().get_param('rms_repair_sat.receipt_terms', '')
+        return html_sanitize(terms) or ''
+
+    def _rms_validate_entry(self):
+        self.ensure_one()
+        self.invalidate_recordset(['rms_photo_count'])
+        missing = []
+        if self.rms_owner_type == 'customer' and not self.partner_id:
+            missing.append('cliente')
+        for value, label in [(self.rms_contact_id, 'contacto'), (self.product_id, 'equipo'),
+                             (self.lot_id or (self.rms_serial_in or '').strip(), 'nº de serie'),
+                             (self.rms_owner_type, 'propietario'), (self.rms_entry_way, 'forma de entrada'),
+                             ((self.rms_fault or '').strip(), 'avería'), (self.rms_accessory_ids, 'accesorios'),
+                             (self.rms_photo_count, 'foto')]:
+            if not value:
+                missing.append(label)
+        if self.rms_entry_way == 'courier' and not (self.rms_tracking_ref or '').strip():
+            missing.append('nº de envío')
+        if missing:
+            raise UserError('Faltan datos para registrar la entrada: %s.' % ', '.join(missing))
 
     # ------------------------------------------------------------------
     # Sede -> tipo de operación SAT (piezas del almacén, equipo en SAT)
@@ -101,7 +221,7 @@ class RepairOrder(models.Model):
         if 'state' in vals and STATE_TO_STAGE.get(vals['state']):
             stage = STATE_TO_STAGE[vals['state']]
             # No retroceder la fase (p. ej. confirmar estando "En fábrica").
-            order = [key for key, _label in SAT_STAGES]
+            order = [key for key, _label in SAT_STAGES] + ['cancel']
             todo = self.filtered(lambda r: r.rms_stage != stage and (
                 stage in ('cancel', 'received') or order.index(stage) > order.index(r.rms_stage)
                 or r.rms_stage == 'factory'))
@@ -115,7 +235,7 @@ class RepairOrder(models.Model):
     # ------------------------------------------------------------------
     def _rms_customer_move(self, location_src, location_dest, label):
         self.ensure_one()
-        if not self.product_id or not self.partner_id:
+        if not self.product_id or (self.rms_owner_type == 'customer' and not self.partner_id):
             raise UserError('Indica el cliente y el equipo.')
         move = self.env['stock.move'].sudo().create({
             'product_id': self.product_id.id,
@@ -124,7 +244,7 @@ class RepairOrder(models.Model):
             'location_id': location_src.id,
             'location_dest_id': location_dest.id,
             'partner_id': self.partner_id.id,
-            'restrict_partner_id': self.partner_id.id,
+            'restrict_partner_id': self.partner_id.id if self.rms_owner_type == 'customer' else False,
             'company_id': self.company_id.id,
             'origin': '%s · %s' % (self.name, label),
             'move_line_ids': [Command.create({
@@ -132,7 +252,7 @@ class RepairOrder(models.Model):
                 'product_uom_id': self.product_id.uom_id.id,
                 'quantity': self.product_qty or 1.0,
                 'lot_id': self.lot_id.id,
-                'owner_id': self.partner_id.id,
+                'owner_id': self.partner_id.id if self.rms_owner_type == 'customer' else False,
                 'location_id': location_src.id,
                 'location_dest_id': location_dest.id,
                 'company_id': self.company_id.id,
@@ -157,6 +277,7 @@ class RepairOrder(models.Model):
         for repair in self:
             if repair.rms_in_sat:
                 continue
+            repair._rms_validate_entry()
             warehouse = repair._rms_sat_locations()
             if repair.product_id.tracking != 'none' and not repair.lot_id:
                 serial = (repair.rms_serial_in or '').strip()
@@ -167,6 +288,7 @@ class RepairOrder(models.Model):
                                   ('company_id', 'in', [repair.company_id.id, False])], limit=1)
                 repair.lot_id = lot or Lot.create({'product_id': repair.product_id.id, 'name': serial,
                                                    'company_id': repair.company_id.id})
+                repair._onchange_rms_lot_warranty()
             repair.rms_entry_move_id = repair._rms_customer_move(customers, warehouse.rms_sat_location_id, 'Entrada SAT')
             repair.write({'rms_in_sat': True, 'rms_entry_date': fields.Datetime.now(), 'rms_stage': 'received'})
         return True
@@ -180,7 +302,8 @@ class RepairOrder(models.Model):
             if repair.rms_stage == 'factory':
                 raise UserError('El equipo de %s sigue en fábrica.' % repair.name)
             warehouse = repair._rms_sat_locations()
-            repair.rms_exit_move_id = repair._rms_customer_move(warehouse.rms_sat_location_id, customers, 'Salida SAT')
+            source = warehouse.rms_ra_location_id if repair.product_location_src_id == warehouse.rms_ra_location_id else warehouse.rms_sat_location_id
+            repair.rms_exit_move_id = repair._rms_customer_move(source, customers, 'Salida SAT')
             repair.write({'rms_in_sat': False, 'rms_stage': 'delivered'})
         return True
 
@@ -191,29 +314,103 @@ class RepairOrder(models.Model):
             'view_mode': 'form', 'target': 'new', 'context': {'default_repair_id': self.id},
         }
 
-    def _rms_send_to_factory(self, partner, rma, date):
+    def _rms_send_to_factory(self, partner, rma, date, tracking_ref=False, shipping_cost=0, note=False):
         self.ensure_one()
         if not self.rms_in_sat:
             raise UserError('Registra antes la entrada del equipo en el SAT.')
         warehouse = self._rms_sat_locations()
-        self._rms_customer_move(warehouse.rms_sat_location_id, warehouse.rms_sat_factory_location_id, 'Enviado a fábrica')
+        source = warehouse.rms_ra_location_id if self.rms_swap_done and self.product_location_src_id == warehouse.rms_ra_location_id else warehouse.rms_sat_location_id
+        self._rms_customer_move(source, warehouse.rms_sat_factory_location_id, 'Enviado a fábrica')
         self.write({'rms_factory_partner_id': partner.id, 'rms_rma_number': rma, 'rms_factory_sent_date': date,
-                    'rms_factory_back_date': False, 'rms_stage': 'factory'})
+                    'rms_factory_back_date': False, 'rms_factory_result': False, 'rms_factory_tracking_ref': tracking_ref,
+                    'rms_factory_shipping_cost': shipping_cost, 'rms_factory_note': note, 'rms_stage': 'factory'})
 
     def action_rms_back_from_factory(self):
-        for repair in self.filtered(lambda r: r.rms_stage == 'factory'):
-            warehouse = repair._rms_sat_locations()
-            repair._rms_customer_move(warehouse.rms_sat_factory_location_id, warehouse.rms_sat_location_id,
-                                      'Vuelta de fábrica')
-            repair.write({'rms_factory_back_date': fields.Date.context_today(repair),
-                          'rms_stage': 'ready' if repair.state == 'done' else 'repair'})
-        return True
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': 'Vuelta de fábrica',
+                'res_model': 'rms.repair.factory.return.wizard', 'view_mode': 'form', 'target': 'new',
+                'context': {'default_repair_id': self.id}}
+
+    def action_rms_swap(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': 'Cambio en garantía',
+                'res_model': 'rms.repair.swap.wizard', 'view_mode': 'form', 'target': 'new',
+                'context': {'default_repair_id': self.id, 'default_product_id': self.product_id.id}}
+
+    def action_rms_wait_part(self):
+        self.write({'rms_stage': 'waiting_part'})
+
+    def action_rms_part_received(self):
+        self.write({'rms_stage': 'repair'})
+
+    def _rms_draft_order(self):
+        self.ensure_one()
+        if not self.sale_order_id or self.sale_order_id.state not in ('draft', 'sent'):
+            raise UserError('Hace falta un presupuesto en borrador o enviado.')
+        return self.sale_order_id
+
+    def action_rms_add_factory_bill(self):
+        self.ensure_one()
+        order = self._rms_draft_order()
+        if self.under_warranty:
+            raise UserError('No se repercute la factura de fábrica si está en garantía.')
+        if not self.rms_factory_bill_ids or any(b.move_type != 'in_invoice' for b in self.rms_factory_bill_ids):
+            raise UserError('Añade facturas de proveedor.')
+        product = self.env.ref('rms_repair_sat.product_factory_repair')
+        vals = {'order_id': order.id, 'product_id': product.id, 'product_uom_qty': 1,
+                'name': 'Reparación en fábrica · RMA %s' % (self.rms_rma_number or '-'),
+                'price_unit': sum(self.rms_factory_bill_ids.mapped('amount_untaxed'))}
+        if self.rms_factory_bill_line_id and self.rms_factory_bill_line_id.order_id == order:
+            self.rms_factory_bill_line_id.write(vals)
+        else:
+            self.rms_factory_bill_line_id = self.env['sale.order.line'].create(vals)
+
+    def action_rms_add_labour(self):
+        self.ensure_one()
+        order = self._rms_draft_order()
+        if self.rms_labour_mode == 'fixed':
+            if not self.rms_fixed_price_id:
+                raise UserError('Elige un tipo de reparación.')
+            product, qty, price = self.rms_fixed_price_id.product_id, 1, self.rms_fixed_price_id.price
+        else:
+            if self.rms_labour_hours <= 0:
+                raise UserError('Indica las horas de taller.')
+            product, qty = self.env.ref('rms_repair_sat.product_labour_hour'), self.rms_labour_hours
+            price = product.lst_price
+        service_vals = {'repair_id': self.id, 'product_id': product.id, 'product_uom_qty': qty,
+                        'product_uom': product.uom_id.id}
+        if self.rms_labour_service_id:
+            self.rms_labour_service_id.write(service_vals)
+        else:
+            self.rms_labour_service_id = self.env['repair.service'].create(service_vals)
+        vals = self.rms_labour_service_id._prepare_sale_order_line_vals(qty)
+        vals['price_unit'] = 0 if self.under_warranty else price
+        if self.rms_labour_line_id and self.rms_labour_line_id.order_id == order:
+            self.rms_labour_line_id.write(vals)
+        else:
+            self.rms_labour_line_id = self.env['sale.order.line'].create(vals)
+
+    def action_rms_send_quote(self):
+        self.ensure_one()
+        order = self._rms_draft_order()
+        action = order.action_quotation_send()
+        self.rms_stage = 'quoted'
+        return action
+
+    def action_rms_reject_quote(self):
+        for repair in self:
+            order = repair._rms_draft_order()
+            order.action_cancel()
+            repair.write({'rms_stage': 'uncollected', 'rms_rejected_date': fields.Date.context_today(repair)})
+
+    def action_rms_reapprove(self):
+        for repair in self:
+            if not repair.rms_has_accepted_amount or not repair.sale_order_id:
+                raise UserError('No hay un presupuesto aceptado.')
+            repair.write({'rms_reapproved': True, 'rms_accepted_amount': repair.sale_order_id.amount_total})
 
     def action_rms_print_label(self):
-        lots = self.lot_id
-        if not lots:
-            raise UserError('Esta reparación no tiene nº de serie.')
-        return self.env.ref('rms_stock_lot_label_print.action_report_lot_label_10x5').report_action(lots, config=False)
+        return self.env.ref('rms_repair_sat.action_report_label_equipment').report_action(self, config=False)
 
     # ------------------------------------------------------------------
     # Fases ligadas a Odoo y corrección del propietario al terminar
@@ -224,8 +421,10 @@ class RepairOrder(models.Model):
         return res
 
     def action_repair_done(self):
+        if any(repair.rms_needs_reapproval for repair in self):
+            raise UserError('El presupuesto supera lo aceptado: pide una nueva aceptación al cliente.')
         pairs = [(r.product_id.id, r.lot_id.id or False, r.partner_id.id, r.product_location_src_id.id)
-                 for r in self if r.rms_in_sat and r.product_id and r.partner_id and r.product_location_src_id]
+                 for r in self if r.rms_owner_type == 'customer' and r.rms_in_sat and r.product_id and r.partner_id and r.product_location_src_id]
         return super(RepairOrder, self.with_context(rms_sat_owner_pairs=pairs)).action_repair_done()
 
     # ------------------------------------------------------------------
@@ -257,12 +456,14 @@ class RepairOrder(models.Model):
                                                                                and m.repair_line_type == 'add'))
             if not lines:
                 raise UserError('La reparación no tiene piezas en el presupuesto.')
+            untracked = lines.filtered(lambda line: line.product_id.tracking == 'none')
+            lines = lines - untracked
             old = order.order_line.filtered('rms_used_alternative_of_id')
             old.unlink()
             order.order_line.filtered(lambda l: l.display_type == 'line_section' and l.rms_used_section).unlink()
             sequence = max(order.order_line.mapped('sequence') or [10]) + 10
             vals = [{'order_id': order.id, 'display_type': 'line_section', 'is_optional': True,
-                     'rms_used_section': True, 'name': 'Alternativa con piezas de 2ª mano', 'sequence': sequence,
+                     'rms_used_section': True, 'name': 'Alternativa con piezas de 2ª mano' + ((' (sin 2ª mano: %s)' % ', '.join(untracked.mapped('product_id.display_name'))) if untracked else ''), 'sequence': sequence,
                      'product_uom_qty': 0}]
             for index, line in enumerate(lines, 1):
                 lot = repair._rms_used_lot(line.product_id, repair.location_id)
@@ -308,9 +509,9 @@ class RepairOrder(models.Model):
                             'product_uom_id': move.product_uom.id, 'quantity': move.product_uom_qty,
                             'lot_id': alt.rms_used_lot_id.id, 'location_id': move.location_id.id,
                             'location_dest_id': move.location_dest_id.id, 'company_id': move.company_id.id})
-            repair.write({'rms_parts_choice': 'used', 'rms_stage': 'accepted'})
+            repair.write({'rms_parts_choice': 'used', 'rms_stage': 'repair'})
         return True
 
     def action_rms_choose_new(self):
-        self.write({'rms_parts_choice': 'new', 'rms_stage': 'accepted'})
+        self.write({'rms_parts_choice': 'new', 'rms_stage': 'repair'})
         return True

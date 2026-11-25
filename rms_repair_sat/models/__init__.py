@@ -5,3 +5,9 @@ from . import repair_order
 from . import sale_order_line
 from . import disassembly
 from . import res_config_settings
+from . import sat_config
+from . import quotation
+from . import sat_panel
+from . import sat_security
+from . import sat_payment
+from . import sat_notifications
