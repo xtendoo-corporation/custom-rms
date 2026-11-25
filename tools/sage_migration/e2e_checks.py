@@ -156,7 +156,9 @@ def summary(db, src, out, runs):
     miss = [(c, k) for c in '123' for k in 'ADEF' if (c, k) not in jr]
     gr = int(q("select count(*) from account_journal where code='GR' or id in (select res_id from ir_model_data "
                "where module='sage_mig' and model='account.journal' and name like '%\\_journal\\_gr')", db)[0][0])
-    rep.add('4 diarios A,D,E,F sin GR', not miss and gr == 0, '12 diarios %s; diarios GR: %d' % ('presentes' if not miss else 'faltan %s' % miss, gr))
+    inv = int(q("select count(*) from account_journal where type='sale' and code='INV' and active", db)[0][0])
+    rep.add('4 diarios A,D,E,F sin GR', not miss and gr == 0 and inv == 0,
+            '12 diarios %s; diarios GR: %d; diarios INV activos: %d' % ('presentes' if not miss else 'faltan %s' % miss, gr, inv))
     bj = q("select j.company_id, pb.acc_number, a.code_store->>(j.company_id::text) from account_journal j "
            "join account_account a on a.id=j.default_account_id left join res_partner_bank pb on pb.id=j.bank_account_id "
            "where j.type='bank' and j.id in (select res_id from ir_model_data where module='sage_mig' and model='account.journal' "
@@ -272,7 +274,10 @@ def summary(db, src, out, runs):
     rep.add('11b aplicabilidad analítica', bool(ef) and not bad, 'compras/asientos 6-7 optativa, ventas no disponible%s' % ((' KO %s' % bad) if bad else ''))
     cal = djson(r1, 'calendar')
     ntask = int(q("select count(*) from ir_model_data where module='sage_mig' and model='project.task' and name like 'task\\_calfiscal\\_%'", db)[0][0])
-    rep.add('11c calendario fiscal', ntask > 0 and not cal.get('sin_interpretar', ['x']), '%d tareas con xmlid, 0 sin interpretar' % ntask)
+    npub = int(q("select count(*) from project_project p join ir_model_data d on d.model='project.project' and d.res_id=p.id "
+                 "and d.module='sage_mig' and d.name like 'proj\\_calfiscal\\_%' where p.privacy_visibility<>'followers'", db)[0][0])
+    rep.add('11c calendario fiscal', ntask > 0 and not cal.get('sin_interpretar', ['x']) and npub == 0,
+            '%d tareas con xmlid, 0 sin interpretar; proyectos no privados (solo seguidores): %d' % (ntask, npub))
     sepa = djson(r1, 'sepa')
     if 'd_sepa' in st1:
         rep.add('11d SEPA (solo con datos)', bool(sepa.get('modulos')) and all(v == 'installed' for v in sepa['modulos'].values()),

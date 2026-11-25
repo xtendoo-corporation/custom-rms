@@ -10,7 +10,8 @@ Los datos del cliente (CSV, xlsx, informes) viven fuera de git.
 `D_SEPA=1` activa el paso SEPA (desactivado por defecto: Jorge no emite recibos domiciliados; sin sufijo ni mandatos).
 `FRESH=1 ./run_all.sh` clona la BD de producción local (`rms_elocal_20261120`) a `rms_elocal_e2e_<fecha>`, carga todo lo de la tabla de abajo en orden,
 repite una 2.ª pasada (debe dar 0 cambios) y escribe un resumen único OK/KO por bloque en `$SAGE_DIR/e2e/<BD>/RESUMEN.txt` (`e2e_checks.py`).
-Variables y detalles en la cabecera de `run_all.sh`. Serie GR: no se crea (`journals.py` la retira si existe). `schwifty` debe ir en los requirements de la imagen (`requirements.txt`).
+Variables y detalles en la cabecera de `run_all.sh`. Serie GR: no se crea (`journals.py` la retira si existe). Diario INV de plantilla de Odoo: `journals.py` lo borra (sin apuntes) o lo archiva y renombra (con apuntes) en todas las sociedades; el calendario fiscal queda privado (solo seguidores: dani@rmsproaudio.com).
+`cleanup_formacion.py`: retira de una BD de ensayo los datos «FORM - »/«FORM-» de la formación (borra o archiva; nunca toca xmlid `sage_mig`). `schwifty` debe ir en los requirements de la imagen (`requirements.txt`).
 
 ## Orden de ejecución
 

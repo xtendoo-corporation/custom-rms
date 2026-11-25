@@ -1,5 +1,5 @@
 # D3 · Calendario fiscal-contable -> proyecto "Calendario fiscal-contable" por sociedad con tareas recurrentes (project).
-# Sin asignados, sin seguidores, sin correo. 'X' en el Excel = no aplica (a confirmar). Los plazos legales exactos no vienen en el
+# Sin asignados, privacidad solo seguidores (único seguidor: dani@rmsproaudio.com), sin correo. 'X' en el Excel = no aplica (a confirmar). Los plazos legales exactos no vienen en el
 # fichero: date_deadline = primer día del periodo indicado (orientativo, a confirmar con la asesoría).
 import datetime as dt
 ws = sheet('Calendario procesos fiscal contable.xlsx')
@@ -34,6 +34,13 @@ for cid, col in CIAS.items():
         xid_set(pk, proj); rep['por_sociedad'].setdefault(cid, {'proyecto': 'creado', 'tareas': 0, 'unchanged': 0})
     else:
         rep['por_sociedad'].setdefault(cid, {'proyecto': 'existente', 'tareas': 0, 'unchanged': 0})
+    # Visibilidad: solo invitados/seguidores (no pisa los proyectos de RMS ni se ve en toda la compañía).
+    # Único seguidor: el usuario de implantación (LOGIN_SEGUIDOR); el resto de accesos los decide el cliente.
+    if proj.privacy_visibility != 'followers':
+        proj.privacy_visibility = 'followers'; rep['por_sociedad'][cid]['proyecto'] += ' (visibilidad corregida)'
+    seg = env['res.users'].search([('login', '=', os.environ.get('LOGIN_SEGUIDOR', 'dani@rmsproaudio.com'))], limit=1)
+    if seg and seg.partner_id not in proj.message_partner_ids:
+        proj.message_subscribe(partner_ids=seg.partner_id.ids)
     colidx = col if cid <= 3 else 4
     for r in data:
         occ = occurrences(r[0], r[colidx])

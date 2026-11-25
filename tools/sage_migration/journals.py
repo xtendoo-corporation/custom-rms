@@ -11,7 +11,11 @@ D9 (pendiente) = qué hacer con la serie R (rectificativas). Se resuelve SOLO ed
   - R con crear=N (por defecto): las rectificativas salen con la secuencia de rectificativas
     (refund_sequence=S) de cada diario A/D/E/F.
   - R con crear=S: además se crea un diario de venta propio "R".
-Nunca borra ni archiva los diarios existentes (INV...). xmlid sage_mig.<cia>_journal_<serie>.
+xmlid sage_mig.<cia>_journal_<serie>.
+
+Diario INV (plantilla de Odoo, xmlid account.<cia>_sale): tras crear los de Sage se RETIRA, para que solo
+queden los de RMS (A, D, E, F). Sin apuntes se borra; con apuntes (p. ej. facturas de prueba del sandbox)
+se archiva y se renombra "INV (plantilla Odoo, archivado)" y se avisa. Es idempotente.
 
 Serie GR (Garantías): decisión de Dani, NO se crea (EXCLUDED_SERIES). `build` no la escribe y `run`
 retira el diario GR si una carga anterior lo creó (solo si tiene xmlid sage_mig: sin apuntes se borra;
@@ -64,6 +68,32 @@ def _xid(env, name, model, res_id=None):
         imd.create({"module": MODULE, "name": name, "model": model,
                     "res_id": res_id, "noupdate": True})
     return None
+
+
+ARCHIVED_NAME = "INV (plantilla Odoo, archivado)"
+
+
+def retire_default_sales(env, co, note, need_sage=True):
+    """Retira el diario de venta INV de la plantilla (xmlid account.<id>_sale); con need_sage solo si ya existe algún diario de Sage."""
+    Journal = env["account.journal"].with_context(active_test=False)
+    if need_sage and not Journal.search_count([("company_id", "=", co.id), ("type", "=", "sale"), ("code", "!=", "INV")]):
+        return
+    xi = env["ir.model.data"].search([("module", "=", "account"), ("name", "=", f"{co.id}_sale"),
+                                      ("model", "=", "account.journal")], limit=1)
+    inv = Journal.browse(xi.res_id).exists() if xi else Journal
+    if not inv or inv.company_id != co or inv.code != "INV" or inv.type != "sale":
+        return
+    used = env["account.move"].with_context(active_test=False).search_count([("journal_id", "=", inv.id)]) or \
+        env["account.move.line"].search_count([("journal_id", "=", inv.id)])
+    if used:
+        if inv.active or inv.name != ARCHIVED_NAME:
+            inv.write({"active": False, "name": ARCHIVED_NAME})
+            note("archivado", f"{co.name}: diario INV con apuntes; archivado, NO borrado")
+        else:
+            note("sin_cambios", f"{co.name}: diario INV ya archivado")
+        return
+    inv.unlink()
+    note("retirado", f"{co.name}: diario INV de plantilla borrado")
 
 
 def run(env):
@@ -128,6 +158,10 @@ def run(env):
                 note("actualizado", f"{co.name}: diario {vals['code']} {sorted(diff)}")
             else:
                 note("sin_cambios", f"{co.name}: diario {vals['code']}")
+        retire_default_sales(env, co, note)
+    # sociedades fuera de COMPANIES (solo contabilidad, sin series de venta propias): fuera también el INV de plantilla
+    for co in env["res.company"].search([]) - companies:
+        retire_default_sales(env, co, note, need_sage=False)
     print(("APLICADO" if apply_ else "SIMULACION (rollback)"), dict(cnt))
     for d in detail[:200]:
         print("  ", d)
