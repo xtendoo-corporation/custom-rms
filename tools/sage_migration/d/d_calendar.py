@@ -6,7 +6,7 @@ ws = sheet('Calendario procesos fiscal contable.xlsx')
 data = [r[:5] for r in ws.iter_rows(min_row=3, values_only=True) if r[0]]
 COLS = {'RMS': 1, 'ET': 2, 'RJB': 3}            # columnas B,C,D -> id de compañía; E 'Resto' -> 4..8
 CIAS = {1: 1, 2: 2, 3: 3}
-for c in (4, 5, 6, 7, 8):
+for c in env["res.company"].search([("id", ">", 3)]).ids:   # ids reales (no siempre 4..8 si hubo intentos previos)
     CIAS[c] = 4
 START = dt.date(2027, 1, 4)                      # lunes posterior al corte 01/01/2027
 def occurrences(proc, freq):
