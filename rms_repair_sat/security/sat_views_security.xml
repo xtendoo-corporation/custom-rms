@@ -24,7 +24,7 @@
             <xpath expr="//button[@name='action_rms_add_used_alternative']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>
             <xpath expr="//button[@name='action_rms_choose_used']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>
             <xpath expr="//button[@name='action_rms_choose_new']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>
-            <xpath expr="//button[@name='action_rms_add_factory_bill']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>
+            <xpath expr="//button[@name='action_rms_add_factory_bill']" position="attributes"><attribute name="groups">account.group_account_invoice,account.group_account_readonly,account.group_account_manager</attribute></xpath>
             <xpath expr="//button[@name='action_rms_add_labour']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>
             <xpath expr="//button[@name='action_assign']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>
             <xpath expr="//button[@name='action_unreserve']" position="attributes"><attribute name="groups">rms_repair_sat.group_sat_technician</attribute></xpath>

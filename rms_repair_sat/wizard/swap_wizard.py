@@ -63,7 +63,7 @@ class RepairSwapWizard(models.TransientModel):
         picking._action_done()
         repair._rms_customer_move(warehouse.rms_sat_location_id, customers, 'Cambio en garantía')
         partner = repair.partner_id
-        repair.rms_owner_type = 'company'
+        repair.with_context(rms_sat_internal=True).write({'rms_owner_type': 'company'})
         repair._rms_customer_move(customers, warehouse.rms_ra_location_id, 'Equipo averiado en RA')
         repair.write({'rms_swap_done': True, 'rms_swap_date': fields.Date.context_today(repair),
                       'rms_original_partner_id': partner.id, 'rms_swap_lot_id': self.lot_id.id,

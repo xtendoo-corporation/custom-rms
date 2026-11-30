@@ -37,24 +37,21 @@ class RepairOrder(models.Model):
 
     def _rms_send_ready_mail(self):
         template = self.env.ref('rms_repair_sat.mail_template_sat_ready')
-        for repair in self:
-            recipient = repair.rms_contact_id.email or repair.partner_id.email
+        recipients = {repair.id: repair.rms_contact_id.email or repair.partner_id.email for repair in self}
+        for repair_id, recipient in recipients.items():
             if recipient:
-                template.send_mail(repair.id, force_send=False, email_values={'email_to': recipient})
+                template.send_mail(repair_id, force_send=False, email_values={'email_to': recipient})
 
     def _rms_after_stage_change(self, previous):
-        for repair in self:
-            old = previous.get(repair.id)
-            if old == repair.rms_stage:
-                continue
-            if repair.rms_stage in ('ready', 'uncollected'):
-                values = {'rms_reminder_1_sent': False, 'rms_reminder_2_sent': False,
-                          'rms_not_collected': False}
-                if repair.rms_stage == 'ready':
-                    values['rms_ready_date'] = fields.Date.context_today(repair)
-                repair.write(values)
-                if repair.rms_stage == 'ready':
-                    repair._rms_send_ready_mail()
+        changed = self.filtered(lambda repair: previous.get(repair.id) != repair.rms_stage)
+        waiting = changed.filtered(lambda repair: repair.rms_stage in ('ready', 'uncollected'))
+        ready = waiting.filtered(lambda repair: repair.rms_stage == 'ready')
+        if waiting:
+            waiting.write({'rms_reminder_1_sent': False, 'rms_reminder_2_sent': False,
+                           'rms_not_collected': False})
+        if ready:
+            ready.write({'rms_ready_date': fields.Date.context_today(ready)})
+            ready._rms_send_ready_mail()
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -102,13 +99,24 @@ class RepairOrder(models.Model):
                       days('reminder_3_days', 90))
         today = fields.Date.context_today(self)
         template = self.env.ref('rms_repair_sat.mail_template_sat_reminder')
+        todo = self.env.ref('mail.mail_activity_data_todo')
+        group = self.env.ref('rms_repair_sat.group_sat_manager', raise_if_not_found=False)
+        users = group.all_user_ids.filtered(lambda user: user.active and not user.share) if group else self.env['res.users']
+        users = users or self._rms_admin_users()
         repairs = self.search([('rms_stage', 'in', ('ready', 'uncollected'))])
+        recipients = {repair.id: repair.rms_contact_id.email or repair.partner_id.email for repair in repairs}
+        activities = self.env['mail.activity'].search([
+            ('res_model', '=', 'repair.order'), ('res_id', 'in', repairs.ids),
+            ('activity_type_id', '=', todo.id), ('user_id', 'in', users.ids)])
+        existing = {(activity.res_id, activity.user_id.id, activity.summary) for activity in activities}
+        updates = {}
         for repair in repairs:
-            start = repair.rms_ready_date if repair.rms_stage == 'ready' else repair.rms_rejected_date
+            start = (repair.rms_ready_date if repair.rms_stage == 'ready' else repair.rms_rejected_date)
+            start = start or fields.Date.to_date(repair.rms_stage_date)
             if not start:
                 continue
             elapsed = (today - start).days
-            email = repair.rms_contact_id.email or repair.partner_id.email
+            email = recipients[repair.id]
             changes = {}
             if elapsed >= n1 and not repair.rms_reminder_1_sent and email:
                 template.send_mail(repair.id, force_send=False, email_values={'email_to': email})
@@ -117,21 +125,20 @@ class RepairOrder(models.Model):
                 template.send_mail(repair.id, force_send=False, email_values={'email_to': email})
                 changes['rms_reminder_2_sent'] = True
             if elapsed >= n3 and not repair.rms_not_collected:
-                group = self.env.ref('rms_repair_sat.group_sat_manager', raise_if_not_found=False)
-                users = group.all_user_ids.filtered(lambda u: u.active and not u.share) if group else self.env['res.users']
-                users = users or repair._rms_admin_users()
                 summary = 'Equipo sin recoger %s' % repair.name
                 for user in users:
-                    existing = self.env['mail.activity'].search_count([
-                        ('res_model', '=', 'repair.order'), ('res_id', '=', repair.id),
-                        ('activity_type_id', '=', self.env.ref('mail.mail_activity_data_todo').id),
-                        ('summary', '=', summary), ('user_id', '=', user.id)])
-                    if not existing:
+                    key = (repair.id, user.id, summary)
+                    if key not in existing:
                         repair.activity_schedule('mail.mail_activity_data_todo', user_id=user.id,
                                                  date_deadline=today, summary=summary)
+                        existing.add(key)
                 changes['rms_not_collected'] = True
             if changes:
-                repair.write(changes)
+                key = tuple(sorted(changes.items()))
+                updates.setdefault(key, self.browse())
+                updates[key] |= repair
+        for items, records in updates.items():
+            records.write(dict(items))
         return True
 
 

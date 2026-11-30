@@ -12,3 +12,9 @@ from . import test_prices_v4
 from . import test_notice_v4
 from . import test_receipt_v4
 from . import test_factory_v4
+
+from . import test_reception_v5
+from . import test_cron_v5
+from . import test_panel_batch_v5
+from . import test_discount_factory_v5
+from . import test_form_access_v5

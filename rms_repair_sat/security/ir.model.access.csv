@@ -19,3 +19,7 @@ access_rms_stage_log_technician,rms.repair.stage.log technician,model_rms_repair
 access_rms_stage_log_manager,rms.repair.stage.log manager,model_rms_repair_stage_log,rms_repair_sat.group_sat_manager,1,1,1,1
 access_sat_warranty_reject_wizard,rms.repair.warranty.reject.wizard technician,model_rms_repair_warranty_reject_wizard,rms_repair_sat.group_sat_technician,1,1,1,1
 access_sat_destroy_wizard,rms.repair.destroy.wizard technician,model_rms_repair_destroy_wizard,rms_repair_sat.group_sat_technician,1,1,1,1
+access_repair_tags_sat_commercial,repair.tags SAT comercial,repair.model_repair_tags,custom.comerciales,1,0,0,0
+access_rms_accessory_commercial,rms.repair.accessory SAT comercial,model_rms_repair_accessory,custom.comerciales,1,0,0,0
+access_rms_fixed_price_commercial,rms.repair.fixed.price SAT comercial,model_rms_repair_fixed_price,custom.comerciales,1,0,0,0
+access_stock_lot_sat_commercial,stock.lot SAT comercial (solo lectura),stock.model_stock_lot,custom.comerciales,1,0,0,0

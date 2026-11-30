@@ -57,7 +57,8 @@ class RepairPayment(models.Model):
                  'sale_order_id.invoice_ids.amount_total', 'under_warranty', 'rms_owner_type')
     def _compute_rms_payment(self):
         for repair in self:
-            partner = repair.partner_id.commercial_partner_id.sudo().with_company(repair.company_id)
+            # Dato informativo: se lee con sudo para que un técnico sin acceso a la ficha del cliente no rompa la reparación.
+            partner = repair.sudo().partner_id.commercial_partner_id.with_company(repair.company_id)
             limit = partner.credit_limit if partner else 0
             exception = bool(partner.risk_exception) if partner else False
             repair.rms_has_risk_limit = bool(limit)
@@ -68,7 +69,9 @@ class RepairPayment(models.Model):
             later = bool(partner.rms_sat_pay_later and not exception)
             repair.rms_payment_exempt = no_limit or later
             repair.rms_payment_exempt_reason = 'Sin límite ni riesgo' if no_limit else ('Pago posterior autorizado' if later else '')
-            order = repair.sale_order_id
+            # Solo se usa el presupuesto vinculado para calcular el estado agregado.
+            # Los perfiles SAT pueden consultarlo sin acceso directo a facturas.
+            order = repair.sale_order_id.sudo().with_company(repair.company_id)
             total = order.amount_total if order else 0
             invoices = order.invoice_ids.filtered(lambda inv: inv.state == 'posted' and inv.move_type in ('out_invoice', 'out_refund')) if order else self.env['account.move']
             billed = sum(inv.amount_total * (1 if inv.move_type == 'out_invoice' else -1) for inv in invoices)

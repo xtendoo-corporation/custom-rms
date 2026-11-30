@@ -123,22 +123,30 @@ class RepairOrder(models.Model):
             repair.rms_late = bool(limit and repair.rms_days_stage > limit)
 
     def _compute_rms_photo_count(self):
+        counts = dict(self.env['ir.attachment']._read_group(
+            [('res_model', '=', 'repair.order'), ('res_id', 'in', self.ids),
+             ('mimetype', '=like', 'image/%')], ['res_id'], ['__count'])) if self.ids else {}
         for repair in self:
-            repair.rms_photo_count = self.env['ir.attachment'].search_count([
-                ('res_model', '=', 'repair.order'), ('res_id', '=', repair.id), ('mimetype', '=like', 'image/%')]) if repair.id else 0
+            repair.rms_photo_count = counts.get(repair.id, 0)
 
     @api.depends('lot_id', 'product_id', 'product_id.product_tmpl_id.warranty',
                  'product_id.product_tmpl_id.warranty_type', 'product_id.categ_id',
                  'product_id.categ_id.rms_warranty_months', 'product_id.categ_id.parent_id.rms_warranty_months', 'company_id')
     def _compute_rms_warranty(self):
-        MoveLine = self.env['stock.move.line'].sudo()
+        lots = self.mapped('lot_id')
+        lines = self.env['stock.move.line'].sudo().search([
+            ('lot_id', 'in', lots.ids), ('state', '=', 'done'),
+            ('location_id.usage', '=', 'internal'), ('location_dest_id.usage', '=', 'customer'),
+            ('company_id', 'in', self.env.companies.ids)], order='date desc, id desc') if lots else self.env['stock.move.line']
+        latest = {}
+        for line in lines:
+            latest.setdefault(line.lot_id.id, line)
+        default_months = int(self.env['ir.config_parameter'].sudo().get_param('rms_repair_sat.default_warranty_months', '24'))
         for repair in self:
             repair.rms_sale_date = repair.rms_warranty_end = repair.rms_warranty_source = False
             if not repair.lot_id:
                 continue
-            line = MoveLine.search([('lot_id', '=', repair.lot_id.id), ('state', '=', 'done'),
-                                    ('location_id.usage', '=', 'internal'), ('location_dest_id.usage', '=', 'customer'),
-                                    ('company_id', 'in', self.env.companies.ids)], order='date desc, id desc', limit=1)
+            line = latest.get(repair.lot_id.id)
             if not line:
                 continue
             sale_date = fields.Date.to_date(line.date)
@@ -153,8 +161,7 @@ class RepairOrder(models.Model):
             elif category:
                 duration, source = {'months': category.rms_warranty_months}, 'brand'
             else:
-                months = int(self.env['ir.config_parameter'].sudo().get_param('rms_repair_sat.default_warranty_months', '24'))
-                duration, source = {'months': months}, 'default'
+                duration, source = {'months': default_months}, 'default'
             repair.rms_sale_date = sale_date
             repair.rms_warranty_end = sale_date + relativedelta(**duration)
             repair.rms_warranty_source = source
@@ -177,12 +184,13 @@ class RepairOrder(models.Model):
         if self.rms_owner_type == 'customer' and not self.partner_id:
             missing.append('cliente')
         for value, label in [(self.rms_contact_id, 'contacto'), (self.product_id, 'equipo'),
-                             (self.lot_id or (self.rms_serial_in or '').strip(), 'nº de serie'),
                              (self.rms_owner_type, 'propietario'), (self.rms_entry_way, 'forma de entrada'),
                              ((self.rms_fault or '').strip(), 'avería'), (self.rms_accessory_ids, 'accesorios'),
                              (self.rms_photo_count, 'foto')]:
             if not value:
                 missing.append(label)
+        if self.product_id and self.product_id.tracking != 'none' and not (self.lot_id or (self.rms_serial_in or '').strip()):
+            missing.append('nº de serie')
         if self.rms_entry_way == 'courier' and not (self.rms_tracking_ref or '').strip():
             missing.append('nº de envío')
         if missing:
@@ -212,6 +220,11 @@ class RepairOrder(models.Model):
         return repairs
 
     def write(self, vals):
+        if not self.env.context.get('rms_sat_internal'):
+            for repair in self.filtered('rms_in_sat'):
+                if (('partner_id' in vals and (vals['partner_id'] or False) != (repair.partner_id.id or False)) or
+                        ('rms_owner_type' in vals and vals['rms_owner_type'] != repair.rms_owner_type)):
+                    raise UserError('No se puede cambiar el cliente ni el propietario con el equipo dentro del SAT.')
         if 'rms_stage' in vals:
             vals = dict(vals, rms_stage_date=fields.Datetime.now())
         res = super().write(vals)
@@ -270,6 +283,30 @@ class RepairOrder(models.Model):
                             '(SAT > Configuración > Preparar ubicaciones SAT).')
         return warehouse
 
+    def _rms_check_serial_in_sat(self):
+        self.ensure_one()
+        if self.product_id.tracking != 'serial' or not self.lot_id:
+            return
+        existing = self.sudo().search([('id', '!=', self.id), ('company_id', '=', self.company_id.id),
+            ('lot_id', '=', self.lot_id.id), ('product_id', '=', self.product_id.id), ('rms_in_sat', '=', True),
+            ('rms_stage', 'not in', ('delivered', 'cancel'))], limit=1)
+        warehouses = self.env['stock.warehouse'].sudo().with_context(active_test=False).search([('company_id', '=', self.company_id.id)])
+        locations = warehouses.mapped('rms_sat_location_id') | warehouses.mapped('rms_ra_location_id') | warehouses.mapped('rms_sat_factory_location_id')
+        quant = self.env['stock.quant'].sudo().search([('product_id', '=', self.product_id.id),
+            ('lot_id', '=', self.lot_id.id), ('company_id', '=', self.company_id.id),
+            ('location_id', 'child_of', locations.ids), ('location_id.usage', '=', 'internal'),
+            ('quantity', '>', 0)], limit=1) if locations else self.env['stock.quant']
+        if existing or quant:
+            name = existing.name if existing else 'sin asignar'
+            raise UserError('El nº de serie %s ya está en el SAT en la reparación %s.' % (self.lot_id.name, name))
+
+    def action_repair_cancel(self):
+        for repair in self.filtered('rms_in_sat'):
+            if repair.rms_owner_type == 'customer':
+                raise UserError('El equipo sigue en el SAT: entrégalo o devuélvelo al cliente antes de cancelar.')
+            raise UserError('El equipo nuestro sigue en el SAT: muévelo fuera antes de cancelar.')
+        return super().action_repair_cancel()
+
     def action_rms_register_entry(self):
         """Entrada del equipo del cliente en el SAT (sin valoración propia)."""
         customers = self.env.ref('stock.stock_location_customers')
@@ -288,6 +325,7 @@ class RepairOrder(models.Model):
                 repair.lot_id = lot or Lot.create({'product_id': repair.product_id.id, 'name': serial,
                                                    'company_id': repair.company_id.id})
                 repair._onchange_rms_lot_warranty()
+            repair._rms_check_serial_in_sat()
             repair.rms_entry_move_id = repair._rms_customer_move(customers, warehouse.rms_sat_location_id, 'Entrada SAT')
             repair.write({'rms_in_sat': True, 'rms_entry_date': fields.Datetime.now(), 'rms_stage': 'received'})
         return True
