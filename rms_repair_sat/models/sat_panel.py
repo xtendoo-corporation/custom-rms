@@ -69,45 +69,74 @@ class RepairOrderPanel(models.Model):
         return result
 
     def _rms_sync_stage_log(self):
-        """Captura también la fase que Odoo cambia indirectamente al cambiar state."""
+        """Captura también los cambios indirectos de fase y precarga el historial."""
         Log = self.env['rms.repair.stage.log'].sudo()
+        logs = Log.search([('repair_id', 'in', self.ids), ('date_out', '=', False)],
+                          order='date_in desc, id desc')
+        by_repair = {}
+        for log in logs:
+            by_repair.setdefault(log.repair_id.id, Log.browse())
+            by_repair[log.repair_id.id] |= log
+        to_close = {}
+        to_create = []
+        delivered = {}
         for repair in self:
-            open_logs = Log.search([('repair_id', '=', repair.id), ('date_out', '=', False)], order='date_in desc, id desc')
+            open_logs = by_repair.get(repair.id, Log.browse())
             current = open_logs[:1]
             if current and current.stage == repair.rms_stage:
-                if len(open_logs) > 1:
-                    (open_logs - current).write({'date_out': current.date_in})
+                moment = current.date_in
+                closing = open_logs - current
+                if closing:
+                    to_close.setdefault(moment, Log.browse())
+                    to_close[moment] |= closing
                 continue
             moment = repair.rms_stage_date or fields.Datetime.now()
             if open_logs:
-                open_logs.write({'date_out': moment})
-            Log.create({'repair_id': repair.id, 'stage': repair.rms_stage, 'date_in': moment,
-                        'user_id': self.env.user.id})
+                to_close.setdefault(moment, Log.browse())
+                to_close[moment] |= open_logs
+            to_create.append({'repair_id': repair.id, 'stage': repair.rms_stage,
+                              'date_in': moment, 'user_id': self.env.user.id})
             if repair.rms_stage == 'delivered':
-                # Evita volver a ejecutar write de reparación solo por un dato técnico.
-                super(RepairOrderPanel, repair).write({'rms_close_date': fields.Date.to_date(moment)})
+                day = fields.Date.to_date(moment)
+                delivered.setdefault(day, self.browse())
+                delivered[day] |= repair
+        for moment, records in to_close.items():
+            records.write({'date_out': moment})
+        if to_create:
+            Log.create(to_create)
+        for day, records in delivered.items():
+            super(RepairOrderPanel, records).write({'rms_close_date': day})
 
     def _rms_refresh_lead_days(self):
+        updates = {}
         for repair in self:
             end = repair.rms_close_date
             days = max((end - fields.Date.to_date(repair.rms_entry_date)).days, 0) if end and repair.rms_entry_date else 0
             if repair.rms_lead_days != days:
-                super(RepairOrderPanel, repair).write({'rms_lead_days': days})
+                updates.setdefault(days, self.browse())
+                updates[days] |= repair
+        for days, repairs in updates.items():
+            super(RepairOrderPanel, repairs).write({'rms_lead_days': days})
 
     def _rms_refresh_panel_amounts(self):
-        """Recalcula por reparación; se ejecuta a diario para incluir facturas y ajustes posteriores."""
+        """Recalcula los importes y solo escribe grupos con valores distintos."""
+        updates = {}
         for repair in self:
             invoices = repair.sale_order_id.invoice_ids.filtered(
                 lambda move: move.state == 'posted' and move.move_type in ('out_invoice', 'out_refund'))
-            # Los valores del panel se expresan en la moneda de la empresa de la reparación.
             invoiced = sum((1 if invoice.move_type == 'out_invoice' else -1) *
                            invoice.currency_id._convert(invoice.amount_untaxed, repair.rms_currency_id,
                                                         repair.company_id, invoice.invoice_date or fields.Date.context_today(repair))
                            for invoice in invoices)
             parts = repair.move_ids.filtered(lambda move: move.state == 'done' and move.repair_line_type == 'add')
             cost = sum(parts.mapped('value'))
-            super(RepairOrderPanel, repair).write({'rms_amount_invoiced': invoiced,
-                'rms_parts_cost': cost, 'rms_margin': invoiced - cost})
+            values = (invoiced, cost, invoiced - cost)
+            if (repair.rms_amount_invoiced, repair.rms_parts_cost, repair.rms_margin) != values:
+                updates.setdefault(values, self.browse())
+                updates[values] |= repair
+        for (invoiced, cost, margin), repairs in updates.items():
+            super(RepairOrderPanel, repairs).write({'rms_amount_invoiced': invoiced,
+                                                    'rms_parts_cost': cost, 'rms_margin': margin})
         self._rms_refresh_lead_days()
 
     @api.model
@@ -120,11 +149,16 @@ class RepairOrderPanel(models.Model):
             if repair.rms_stage == 'delivered' and not repair.rms_close_date:
                 super(RepairOrderPanel, repair).write({
                     'rms_close_date': fields.Date.to_date(repair.rms_stage_date or repair.create_date)})
-        self._cron_rms_panel()
+        # Una primera inicialización histórica incluye también reparaciones antiguas.
+        for start in range(0, len(repairs), 500):
+            repairs[start:start + 500]._rms_refresh_panel_amounts()
+        self.env['rms.repair.stage.log'].sudo().search([('date_out', '=', False)])._compute_days()
 
     @api.model
     def _cron_rms_panel(self):
-        repairs = self.sudo().search([])
+        cutoff = fields.Date.context_today(self) - timedelta(days=60)
+        repairs = self.sudo().search([('rms_stage', '!=', 'cancel'), '|',
+                                      ('rms_stage', '!=', 'delivered'), ('rms_close_date', '>=', cutoff)])
         for start in range(0, len(repairs), 500):
             repairs[start:start + 500]._rms_refresh_panel_amounts()
         self.env['rms.repair.stage.log'].sudo().search([('date_out', '=', False)])._compute_days()

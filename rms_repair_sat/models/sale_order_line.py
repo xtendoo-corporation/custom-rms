@@ -30,6 +30,24 @@ class SaleOrderLine(models.Model):
                       'discount3': 0, 'discounting_type': 'multiplicative'}
             line.with_context(rms_sat_discount_update=True).write(values)
 
+    def _sync_serial_state_discount(self):
+        result = super()._sync_serial_state_discount()
+        parts = self.filtered(lambda line: not line.rms_sat_no_discount and
+            (line.rms_used_alternative_of_id or line.move_ids.filtered(
+                lambda move: move.repair_id and move.repair_line_type == 'add')))
+        for line in parts.filtered('rms_used_alternative_of_id'):
+            # La sincronización general usa el precio de la serie o la tarifa.
+            # La alternativa SAT utiliza el PVP o el precio propio del lote.
+            moves = line.move_ids | line.rms_used_alternative_of_id.move_ids
+            repairs = moves.filtered(lambda move: move.repair_id).repair_id
+            if repairs and all(repairs.mapped('under_warranty')):
+                price = 0.0
+            else:
+                price = line.rms_used_lot_id.custom_price or line.product_id.lst_price
+            line.write({'price_unit': price, 'technical_price_unit': price})
+        parts._rms_apply_part_discounts()
+        return result
+
     def _rms_clear_service_discounts(self):
         self.with_context(rms_sat_discount_update=True).write({'rms_sat_no_discount': True,
             'discount1': 0, 'discount2': 0, 'discount3': 0, 'discounting_type': 'multiplicative'})

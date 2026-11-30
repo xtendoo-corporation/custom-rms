@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'RMS SAT (reparaciones y despiece)',
-    'version': '19.0.2.3.0',
+    'version': '19.0.2.4.0',
     'category': 'Inventory/Inventory',
     'summary': 'SAT de RMS sobre Reparaciones de Odoo: fases con días, equipo del cliente '
                'fuera de la valoración, envíos a fábrica, alternativa con piezas de 2ª mano y despiece.',

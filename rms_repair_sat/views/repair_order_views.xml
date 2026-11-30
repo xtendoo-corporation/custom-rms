@@ -149,10 +149,10 @@
                             <field name="rms_factory_result"/>
                             <field name="rms_factory_credit_ref" invisible="rms_factory_result != 'credited'"/>
                             <field name="rms_original_lot_id"/>
-                            <field name="rms_factory_bill_ids" widget="many2many_tags" domain="[('move_type', '=', 'in_invoice')]"/>
+                            <field name="rms_factory_bill_ids" widget="many2many_tags" groups="account.group_account_invoice,account.group_account_readonly,account.group_account_manager" domain="[('move_type', '=', 'in_invoice')]"/>
                             <button name="action_rms_add_factory_bill" type="object" string="Repercutir en presupuesto"
                                     invisible="not sale_order_id or rms_sale_order_state not in ('draft', 'sent') or not rms_factory_bill_ids"
-                                    groups="repair_security.group_repair_user"/>
+                                    groups="account.group_account_invoice,account.group_account_readonly,account.group_account_manager"/>
                         </group>
                     </group>
                 </page>

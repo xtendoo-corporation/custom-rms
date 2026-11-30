@@ -37,6 +37,13 @@ class RepairFactoryReturnWizard(models.TransientModel):
                     raise UserError('El nº de serie nuevo debe ser distinto del anterior.')
                 lot = self.env['stock.lot'].sudo().search([('name', '=', name), ('product_id', '=', repair.product_id.id),
                     ('company_id', 'in', [False, repair.company_id.id])], limit=1)
+                if lot:
+                    quant = self.env['stock.quant'].sudo().search([
+                        ('lot_id', '=', lot.id), ('location_id.usage', '=', 'internal'),
+                        ('quantity', '>', 0)], limit=1)
+                    if quant:
+                        raise UserError('El nº de serie %s ya está en stock en %s: usa otro.' %
+                                        (name, quant.location_id.complete_name))
                 if lot and lot.rms_replaces_lot_id and lot.rms_replaces_lot_id != old_lot:
                     raise UserError('El nº de serie ya sustituye a otro equipo.')
                 lot = lot or self.env['stock.lot'].sudo().create({'name': name, 'product_id': repair.product_id.id,

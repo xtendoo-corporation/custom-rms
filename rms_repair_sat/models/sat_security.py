@@ -88,26 +88,6 @@ class RepairOrderSecurity(models.Model):
         _require(self.env, 'technician')
         return super().action_create_sale_order()
 
-    def action_assign(self):
-        _require(self.env, 'technician')
-        return super().action_assign()
-
-    def action_unreserve(self):
-        _require(self.env, 'technician')
-        return super().action_unreserve()
-
-    def action_repair_cancel(self):
-        _require(self.env, 'technician')
-        return super().action_repair_cancel()
-
-    def action_repair_cancel_draft(self):
-        _require(self.env, 'technician')
-        return super().action_repair_cancel_draft()
-
-    def action_generate_serial(self):
-        _require(self.env, 'technician')
-        return super().action_generate_serial()
-
     def action_rms_send_factory(self):
         _require(self.env, 'technician')
         return super().action_rms_send_factory()
