@@ -11,4 +11,4 @@ docker exec -i odoo_19-odoo-1 odoo shell -d $D --no-http < $S/verificar.py      
 Resultados guardados en `resultados/`. Detalle y preguntas: ~/orchestrator/planes/rms-maria-informes.md
 
 Nota entorno local: `mis_builder`/`mis_builder_budget` no están enlazados en /opt/odoo/auto/addons del contenedor porque
-`addons.yaml` de este repo no incluye `mis-builder: ["*"]` (el repo está aggregated en src/). Local: `ln -s` dentro del contenedor.
+`odoo/custom/src/addons.yaml` (proyecto Doodba local) no incluye `mis-builder: ["*"]` (el repo está aggregated en src/). Local: `ln -s` dentro del contenedor.
