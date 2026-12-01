@@ -1,0 +1,30 @@
+== SIM
+CAMBIO añadido stock.group_stock_user
+CAMBIO añadido custom.logistica_inventario
+RESUMEN cambios=2 modo=SIMULACION
+== APPLY 1
+CAMBIO añadido stock.group_stock_user
+CAMBIO añadido custom.logistica_inventario
+RESUMEN cambios=2 modo=APPLY
+== APPLY 2 (idempotencia)
+SIN CAMBIOS ya tiene stock.group_stock_user
+SIN CAMBIOS ya tiene custom.logistica_inventario
+RESUMEN cambios=0 modo=APPLY
+== VERIFY
+OK   grupos: Inventario/Usuario
+OK   grupos: Logística - Acceso Inventario
+OK   grupos: NO Inventario/Administrador
+OK   grupos: NO administrador (system)
+OK   menú Inventario visible
+OK   traspaso entre almacenes SIN serie: crear y validar (permitido)
+OK   traspaso entre almacenes CON serie: crear y validar (permitido)
+OK   regularización: ajuste de stock aplicado (permitido)
+OK   regularización: entrada de producto con serie nueva (permitido)
+OK   configurar almacén (denegado)
+OK   crear ubicación (denegado)
+OK   editar ficha de producto (denegado)
+OK   categoría de producto (valoración) (denegado)
+OK   ajustes de Inventario (res.config.settings) (denegado)
+OK   borrar nº de serie (stock.lot unlink) (permitido)
+OK   NO ve Inventario/Reporting ni Configuration (solo manager)
+RESUMEN fallos=0
