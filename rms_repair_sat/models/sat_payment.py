@@ -150,7 +150,7 @@ class SaleOrderPayment(models.Model):
 
     def action_confirm(self):
         result = super().action_confirm()
-        repairs = self.env['repair.order'].search([('sale_order_id', 'in', self.ids)])
+        repairs = self.env['repair.order'].sudo().search([('sale_order_id', 'in', self.ids)])
         repairs.filtered(lambda r: r._rms_payment_blocked())._rms_schedule_admin_activity('payment')
         return result
 

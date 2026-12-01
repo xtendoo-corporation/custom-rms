@@ -1,3 +1,4 @@
+from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
@@ -43,3 +44,18 @@ class TestSatSecurityV3(TransactionCase):
         self.assertTrue(admin.has_group('rms_repair_sat.group_sat_manager'))
         self.assertTrue(admin.has_group('rms_repair_sat.group_sat_technician'))
         self.assertTrue(admin.has_group('rms_repair_sat.group_sat_warehouse'))
+
+    def test_salesman_without_repair_rights_confirms_order_with_repair(self):
+        """Confirmar un pedido enlazado a una reparación no debe exigir acceso a repair.order."""
+        salesman = new_test_user(self.env, login='sat_ventas_sin_reparaciones',
+                                 groups='base.group_user,sales_team.group_sale_salesman')
+        service = self.env['product.product'].create({'name': 'Servicio sin reparaciones', 'type': 'service'})
+        order = self.env['sale.order'].create({
+            'partner_id': self.customer.id, 'user_id': salesman.id,
+            'order_line': [Command.create({'product_id': service.id, 'product_uom_qty': 1, 'price_unit': 50})]})
+        repair = self.env['repair.order'].create({
+            'partner_id': self.customer.id, 'product_id': self.own_repair.product_id.id,
+            'sale_order_id': order.id})
+        order.with_user(salesman).action_confirm()
+        self.assertEqual(order.state, 'sale')
+        self.assertTrue(repair.rms_has_accepted_amount)
