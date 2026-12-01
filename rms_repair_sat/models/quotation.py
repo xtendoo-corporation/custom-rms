@@ -24,7 +24,7 @@ class SaleOrder(models.Model):
 
     def action_confirm(self):
         result = super().action_confirm()
-        repairs = self.env['repair.order'].search([('sale_order_id', 'in', self.ids)])
+        repairs = self.env['repair.order'].sudo().search([('sale_order_id', 'in', self.ids)])
         for repair in repairs:
             repair.write({'rms_accepted_amount': repair.sale_order_id.amount_total,
                           'rms_has_accepted_amount': True, 'rms_reapproved': False})
