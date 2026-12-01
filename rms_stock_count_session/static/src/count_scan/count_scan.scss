@@ -1,0 +1,662 @@
+// Escáner del recuento. Prioridad: iPad con la pistola Bluetooth (modo PDA).
+// Arriba solo lo imprescindible en franjas finas (contexto, estado, marcador);
+// el resto de la pantalla es la lista compacta de lecturas.
+// Ojo: el libsass de Odoo no entiende max()/min()/env() de CSS: usar unquote().
+
+$rms-ok: #198754;
+$rms-ok-bg: #e3f4ea;
+$rms-warn: #d99200;
+$rms-warn-bg: #fff6d9;
+$rms-bad: #dc3545;
+$rms-bad-bg: #fbe3e5;
+$rms-dup: #8050ae;
+$rms-dup-bg: #efe6fb;
+$rms-grey: #6c757d;
+$rms-grey-bg: #f1f3f5;
+$rms-info: #0d6efd;
+$rms-info-bg: #e3edff;
+
+.o_rms_count_scan {
+    background-color: var(--o-view-background-color, #fff);
+    min-height: 0;
+    overflow: hidden;
+
+    // ---------------------------------------------------------------- barra
+    .o_rms_cs_bar {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        gap: 6px;
+        padding: 6px 8px;
+        min-width: 0;
+        border-bottom: 1px solid var(--border-color, #dee2e6);
+    }
+
+    .o_rms_cs_chip,
+    .o_rms_cs_chip_x {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 40px;
+        min-width: 0;
+        padding: 0 10px;
+        font-size: 0.9rem;
+        border: 1px solid var(--border-color, #dee2e6);
+        background: #f8f9fa;
+        white-space: nowrap;
+        > span { overflow: hidden; text-overflow: ellipsis; }
+        .fa { color: $rms-grey; }
+    }
+
+    .o_rms_cs_chip_who { flex: 0 1 auto; max-width: 10rem; }
+    .o_rms_cs_chip_loc { flex: 1 1 auto; }
+
+    .o_rms_cs_chip_group {
+        display: inline-flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        .o_rms_cs_chip { flex: 1 1 auto; }
+        &.o_rms_cs_has_product .o_rms_cs_chip {
+            border-top-right-radius: 0;
+            border-bottom-right-radius: 0;
+            background: #fff;
+            font-weight: 600;
+        }
+        .o_rms_cs_chip_x {
+            flex: 0 0 auto;
+            border-left: 0;
+            border-top-left-radius: 0;
+            border-bottom-left-radius: 0;
+            padding: 0 12px;
+        }
+    }
+
+    .o_rms_cs_modes {
+        display: inline-flex;
+        flex: 0 0 auto;
+        .btn {
+            height: 40px;
+            padding: 0 12px;
+            font-size: 0.85rem;
+            border: 1px solid #6f42c1;
+            color: #6f42c1;
+            border-radius: 0;
+            white-space: nowrap;
+            &:first-child { border-radius: 6px 0 0 6px; }
+            &:last-child { border-radius: 0 6px 6px 0; }
+            & + .btn { border-left: 0; }
+            &.active { background: #6f42c1; color: #fff; }
+        }
+    }
+
+    .o_rms_cs_button_label { margin-left: 6px; }
+
+    // ------------------------------------------------------- estados activos
+    .o_rms_cs_states {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        padding: 6px 8px;
+        flex-shrink: 0;
+        background: #fff;
+        .o_rms_cs_state {
+            height: 38px;
+            padding: 0 4px;
+            font-weight: 700;
+            border: 2px solid currentColor;
+            opacity: 0.6;
+            &.active { opacity: 1; box-shadow: inset 0 0 0 2px #fff; }
+        }
+        .o_rms_cs_state_new { color: #155724; &.active { background: #155724; color: #fff; } }
+        .o_rms_cs_state_demo { color: #075985; &.active { background: #075985; color: #fff; } }
+        .o_rms_cs_state_ex_demo { color: #854d0e; &.active { background: #854d0e; color: #fff; } }
+        .o_rms_cs_state_second_hand { color: #6b21a8; &.active { background: #6b21a8; color: #fff; } }
+    }
+
+    // ------------------------------------------------------------- marcador
+    .o_rms_cs_progress {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        flex: 0 0 auto;
+        padding: 6px 10px 8px;
+        background: #f8f9fa;
+        border-top: 1px solid var(--border-color, #dee2e6);
+        border-bottom: 1px solid var(--border-color, #dee2e6);
+        position: relative;
+    }
+
+    .o_rms_cs_progress_site {
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+        .fa { color: $rms-grey; }
+    }
+
+    .o_rms_cs_progress_stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .o_rms_cs_stat {
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 0.9rem;
+        white-space: nowrap;
+        border: 1px solid transparent;
+        b { font-size: 1.05rem; }
+    }
+
+    .o_rms_cs_stat_ok { background: $rms-ok-bg; color: #0f5132; border-color: #b7dfc7; }
+    .o_rms_cs_stat_left { background: #fff; color: #343a40; border-color: #ced4da; }
+    .o_rms_cs_stat_none { background: $rms-bad-bg; color: #842029; border-color: #f1b0b7; }
+    .o_rms_cs_stat_review { background: $rms-warn-bg; color: #664d03; border-color: #f3d58a; }
+    .o_rms_cs_stat_mine { background: #ede7f6; color: #4a2b85; border-color: #d1c4e9; }
+
+    .o_rms_cs_progress_bar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 3px;
+        background: #e9ecef;
+        > div { height: 100%; background: $rms-ok; transition: width 0.4s ease; }
+    }
+
+    // ------------------------------------------------- zona de lectura/lista
+    .o_rms_cs_workspace {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .o_rms_cs_capture {
+        flex: 0 0 auto;
+        padding: 6px 8px;
+        background-color: var(--o-view-background-color, #fff);
+        min-width: 0;
+    }
+
+    .o_rms_cs_input {
+        display: flex;
+        gap: 6px;
+        input {
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 44px;
+            font-size: 1.05rem;
+        }
+        .btn { flex: 0 0 auto; height: 44px; white-space: nowrap; }
+    }
+
+    // El envoltorio sigue la proporción del vídeo: el rectángulo en % coincide
+    // con el recorte del fotograma, también al girar el dispositivo.
+    .o_rms_cs_video_wrap {
+        position: relative;
+        width: fit-content;
+        max-width: 100%;
+        margin: 0 auto 6px;
+        background-color: #000;
+        border-radius: 0.5rem;
+        overflow: hidden;
+    }
+
+    .o_rms_cs_video {
+        display: block;
+        width: auto;
+        height: auto;
+        max-width: 100%;
+        max-height: 35vh;
+        max-height: 35dvh;
+    }
+
+    .o_rms_cs_scan_rect {
+        position: absolute;
+        box-sizing: border-box;
+        border: 2px solid rgba(255, 255, 255, 0.95);
+        border-radius: 0.25rem;
+        pointer-events: none;
+    }
+
+    .o_rms_cs_readings {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0;
+        min-height: 0;
+        min-width: 0;
+        border-top: 1px solid var(--border-color, #dee2e6);
+    }
+
+    .o_rms_cs_readings_scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    // ------------------------------------------------------- lista compacta
+    .o_rms_cs_rows {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .o_rms_cs_row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        border-left: 6px solid $rms-grey;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+        background: $rms-grey-bg;
+    }
+
+    .o_rms_cs_row_main {
+        display: grid;
+        grid-template-columns: 1.4rem minmax(0, 13rem) minmax(0, 15rem) minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        padding: 4px 8px;
+        cursor: pointer;
+        min-width: 0;
+        > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    }
+
+    .o_rms_cs_row_icon { text-align: center; font-weight: 700; }
+    .o_rms_cs_row_model { font-weight: 700; }
+    .o_rms_cs_row_noproduct { font-weight: 400; font-style: italic; color: $rms-grey; }
+    .o_rms_cs_row_serial {
+        font-family: SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.95rem;
+    }
+    .o_rms_cs_row_reason { font-weight: 600; font-size: 0.85rem; }
+
+    .o_rms_cs_row_state {
+        padding: 4px 8px 4px 0;
+        select { width: 7.5rem; font-weight: 600; }
+    }
+    .o_rms_cs_row_state_text { font-size: 0.85rem; color: $rms-grey; }
+
+    .o_rms_cs_row_detail {
+        grid-column: 1 / -1;
+        padding: 4px 10px 10px 2rem;
+        font-size: 0.85rem;
+        border-top: 1px dashed rgba(0, 0, 0, 0.12);
+    }
+
+    .o_rms_cs_row_actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 4px;
+    }
+
+    // Colores por resultado contra Sage (los mismos que antes).
+    .o_rms_cs_k_ok, .o_rms_cs_k_here {
+        background: $rms-ok-bg; border-left-color: $rms-ok;
+        .o_rms_cs_row_icon { color: $rms-ok; }
+    }
+    .o_rms_cs_k_est, .o_rms_cs_k_dep, .o_rms_cs_k_twice, .o_rms_cs_k_wh, .o_rms_cs_k_co {
+        background: $rms-warn-bg; border-left-color: $rms-warn;
+        .o_rms_cs_row_icon, .o_rms_cs_row_reason { color: #805400; }
+    }
+    .o_rms_cs_k_none {
+        background: $rms-bad-bg; border-left-color: $rms-bad;
+        .o_rms_cs_row_icon, .o_rms_cs_row_reason { color: #b02a37; }
+    }
+    .o_rms_cs_k_dup {
+        background: $rms-dup-bg; border-left-color: $rms-dup;
+        .o_rms_cs_row_icon, .o_rms_cs_row_reason { color: #593080; }
+    }
+    .o_rms_cs_k_unknown, .o_rms_cs_k_nos {
+        .o_rms_cs_row_reason { color: #495057; }
+    }
+    .o_rms_cs_k_duplicate { background: $rms-info-bg; border-left-color: $rms-info; }
+
+    // La última lectura: más grande y con un destello de su color.
+    .o_rms_cs_row_last {
+        border-left-width: 10px;
+        .o_rms_cs_row_main { min-height: 58px; font-size: 1.15rem; }
+        .o_rms_cs_row_serial { font-size: 1.1rem; }
+        .o_rms_cs_row_reason { font-size: 1rem; }
+        animation: o_rms_cs_flash_grey 0.6s ease-out;
+        &.o_rms_cs_k_ok, &.o_rms_cs_k_here { animation-name: o_rms_cs_flash_ok; }
+        &.o_rms_cs_k_est, &.o_rms_cs_k_dep, &.o_rms_cs_k_twice, &.o_rms_cs_k_wh, &.o_rms_cs_k_co { animation-name: o_rms_cs_flash_warn; }
+        &.o_rms_cs_k_none { animation-name: o_rms_cs_flash_bad; }
+        &.o_rms_cs_k_dup { animation-name: o_rms_cs_flash_dup; }
+    }
+
+    .o_rms_cs_row_open { box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.12); }
+
+    // ------------------------------------------------------- avisos y pie
+    .o_rms_cs_verdict { padding: 0.5rem 0.8rem; flex: 0 0 auto; width: 100%; }
+    .o_rms_cs_verdict_text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .o_rms_cs_sage_here, .o_rms_cs_sage_ok { background: #d1e7dd; color: #0f5132; }
+    .o_rms_cs_sage_wh, .o_rms_cs_sage_co, .o_rms_cs_sage_est, .o_rms_cs_sage_dep, .o_rms_cs_sage_twice { background: #fff3cd; color: #664d03; }
+    .o_rms_cs_sage_none { background: #f8d7da; color: #842029; }
+    .o_rms_cs_sage_dup { background: #e8dafa; color: #593080; }
+    .o_rms_cs_sage_unknown, .o_rms_cs_sage_nos { background: #e9ecef; color: #343a40; }
+    .o_rms_cs_sage_duplicate { background: #cfe2ff; color: #084298; }
+
+    .o_rms_cs_footer {
+        display: flex;
+        gap: 8px;
+        flex: 0 0 auto;
+        padding: 6px 8px;
+        border-top: 1px solid var(--border-color, #dee2e6);
+        // unquote(): libsass de Odoo no entiende max()/env() de CSS y rompería todo el bundle.
+        padding-bottom: unquote("max(6px, env(safe-area-inset-bottom))");
+        .btn { min-height: 44px; }
+    }
+
+    .o_rms_cs_missing { max-height: 45vh; overflow-y: auto; margin-bottom: 1rem; flex: 0 0 auto; }
+
+    // ------------------------------------- estado de guardado, cola y errores
+    // Indicador fijo de la barra: verde / ámbar / rojo.
+    .o_rms_cs_save {
+        display: inline-flex;
+        align-items: center;
+        flex: 0 0 auto;
+        gap: 6px;
+        height: 40px;
+        padding: 0 10px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        white-space: nowrap;
+        border: 1px solid transparent;
+        border-radius: 6px;
+    }
+    .o_rms_cs_save_ok { background: $rms-ok-bg; color: #0f5132; border-color: #b7dfc7; }
+    .o_rms_cs_save_busy { background: $rms-grey-bg; color: #343a40; border-color: #ced4da; }
+    .o_rms_cs_save_warn { background: #ffc107; color: #3d2f00; border-color: #d99200; }
+    .o_rms_cs_save_bad { background: $rms-bad; color: #fff; border-color: #a71d2a; }
+    .o_rms_cs_save_retry {
+        padding-left: 8px;
+        border-left: 1px solid currentColor;
+        font-weight: 600;
+    }
+
+    .o_rms_cs_expired {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        flex: 0 0 auto;
+        gap: 8px 12px;
+        padding: 10px 12px;
+        background: $rms-bad;
+        color: #fff;
+        font-size: 1.05rem;
+        font-weight: 600;
+        > span { flex: 1 1 16rem; }
+        .btn { flex: 0 0 auto; min-height: 44px; font-weight: 700; }
+    }
+
+    .o_rms_cs_note {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        margin-top: 4px;
+        padding: 6px 10px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        text-align: left;
+        > span { flex: 1 1 auto; min-width: 0; }
+        .btn { flex: 0 0 auto; min-height: 36px; white-space: nowrap; }
+    }
+    .o_rms_cs_note_warn { background: #ffe69c; color: #3d2f00; border-color: #d99200; font-weight: 600; }
+    .o_rms_cs_note_bad { background: $rms-bad-bg; color: #842029; border-color: #f1b0b7; font-weight: 600; }
+    .o_rms_cs_note_quiet { background: transparent; color: $rms-grey; border-color: #dee2e6; font-size: 0.85rem; padding: 3px 10px; }
+
+    // Lecturas que el servidor rechaza: arriba de la lista hasta resolverlas.
+    .o_rms_cs_failed {
+        border-bottom: 2px solid $rms-bad;
+        background: $rms-bad-bg;
+    }
+    .o_rms_cs_failed_head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        color: #842029;
+        font-weight: 700;
+    }
+    .o_rms_cs_failed_row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-top: 1px solid #f1b0b7;
+        .btn { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
+    }
+    .o_rms_cs_failed_text {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        .o_rms_cs_row_serial { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+    }
+    .o_rms_cs_failed_error { color: #842029; font-size: 0.9rem; }
+
+    // Leído pero aún sin confirmar por el servidor: gris con reloj.
+    .o_rms_cs_row_pending {
+        border-left-style: dashed;
+        color: #495057;
+        .o_rms_cs_row_main { cursor: default; }
+        .o_rms_cs_row_icon { color: $rms-grey; }
+        .o_rms_cs_row_reason { font-weight: 400; color: $rms-grey; }
+    }
+
+    // Lectura repetida: su fila sube arriba con el aviso "Ya leído".
+    .o_rms_cs_row_repeated {
+        box-shadow: inset 0 0 0 3px $rms-info;
+        animation: o_rms_cs_flash_repeated 0.9s ease-out;
+    }
+    .o_rms_cs_repeated_badge {
+        display: inline-block;
+        margin-right: 6px;
+        padding: 1px 10px;
+        border-radius: 999px;
+        background: $rms-info;
+        color: #fff;
+        font-weight: 700;
+    }
+
+    // ------------------------------------------------------------ móvil
+    @media (max-width: 700px) {
+        .o_rms_cs_bar { flex-wrap: wrap; }
+        .o_rms_cs_chip_who { max-width: 40%; }
+        .o_rms_cs_chip_loc { flex-basis: 40%; }
+        .o_rms_cs_chip_group { flex-basis: 60%; }
+        .o_rms_cs_button_label { display: none; }
+        .o_rms_cs_modes .btn { padding: 0 14px; }
+        .o_rms_cs_progress_site { flex-basis: 100%; }
+        .o_rms_cs_save { flex: 1 1 100%; justify-content: center; }
+        .o_rms_cs_failed_row { flex-wrap: wrap; }
+        .o_rms_cs_failed_text { flex-basis: 100%; }
+
+        // Modelo arriba; nº de serie y motivo debajo.
+        .o_rms_cs_row_main {
+            grid-template-columns: 1.4rem minmax(0, 1fr);
+            row-gap: 0;
+            .o_rms_cs_row_serial, .o_rms_cs_row_reason { grid-column: 2; }
+            .o_rms_cs_row_reason:empty { display: none; }
+        }
+        .o_rms_cs_row_state select { width: 6.5rem; }
+    }
+
+    // iPad: en la barra el botón de reintentar se queda en su icono para no
+    // comerse el operario, la ubicación y el producto.
+    @media (max-width: 1300px) {
+        .o_rms_cs_save_retry_label { display: none; }
+    }
+
+    // iPad / portátil en horizontal con cámara: vídeo a la izquierda, lista a la derecha.
+    @media (orientation: landscape) and (min-width: 700px) {
+        .o_rms_cs_workspace.o_rms_cs_camera_mode { flex-direction: row; }
+        .o_rms_cs_camera_mode .o_rms_cs_capture {
+            flex: 0 0 46%;
+            align-self: flex-start;
+            max-height: 100%;
+            overflow-y: auto;
+        }
+        .o_rms_cs_video { max-height: 45vh; max-height: 45dvh; }
+        .o_rms_cs_camera_mode .o_rms_cs_readings {
+            border-top: 0;
+            border-left: 1px solid var(--border-color, #dee2e6);
+        }
+    }
+}
+
+@keyframes o_rms_cs_flash_ok { from { background-color: #a3d9b7; } }
+@keyframes o_rms_cs_flash_warn { from { background-color: #ffe08a; } }
+@keyframes o_rms_cs_flash_bad { from { background-color: #f5a3ab; } }
+@keyframes o_rms_cs_flash_dup { from { background-color: #d2b8f2; } }
+@keyframes o_rms_cs_flash_grey { from { background-color: #d3d7db; } }
+@keyframes o_rms_cs_flash_repeated { from { background-color: #9ec5fe; } }
+
+// "Buscar en Sage": mesas en flycase sin pegatina.
+.o_rms_cs_sage_pick {
+    margin: 0.25rem 0.5rem 0.5rem;
+    padding: 0.5rem 0.6rem;
+    border: 2px solid #198754;
+    border-radius: 0.4rem;
+    background: #e3f4ea;
+}
+.o_rms_cs_sage_pick_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 0.35rem;
+    > * { margin: 0 0.4rem 0.25rem 0; }
+    select { width: auto; min-width: 7rem; }
+}
+.o_rms_cs_sage_item.active { background: #e3f4ea; color: inherit; border-color: #198754; }
+
+// "Por cantidad": artículos sin nº de serie. Teclado numérico grande para el
+// iPad (con la pistola Bluetooth conectada no sale el teclado en pantalla).
+.o_rms_count_scan {
+    // Indicador discreto del marcador: también abre el panel.
+    .o_rms_cs_stat_qty {
+        background: transparent;
+        color: #495057;
+        border: 1px dashed #adb5bd;
+        font-size: 0.85rem;
+        cursor: pointer;
+        b { font-size: 0.95rem; }
+    }
+
+    .o_rms_cs_qty_done {
+        margin: 0.4rem 0.5rem 0;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.4rem;
+        background: $rms-ok-bg;
+        color: #0f5132;
+        font-weight: 600;
+    }
+
+    .o_rms_cs_qty_pick {
+        max-width: 34rem;
+        margin: 0.5rem auto;
+        padding: 0.75rem;
+        border: 2px solid $rms-ok;
+        border-radius: 0.5rem;
+        background: #fff;
+    }
+    .o_rms_cs_qty_pick_name { font-size: 1.15rem; font-weight: 700; line-height: 1.25; }
+
+    .o_rms_cs_qty_states { padding: 8px 0 0; }
+
+    .o_rms_cs_qty_entry {
+        display: flex;
+        align-items: baseline;
+        margin-top: 0.6rem;
+        .o_rms_cs_qty_input {
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 64px;
+            font-size: 2.4rem;
+            font-weight: 700;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .o_rms_cs_qty_unit { margin-left: 0.6rem; color: $rms-grey; font-size: 1rem; }
+    }
+
+    .o_rms_cs_qty_keys {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-gap: 8px;
+        margin-top: 0.6rem;
+        .o_rms_cs_qty_key {
+            height: 64px;
+            font-size: 1.7rem;
+            font-weight: 700;
+            border: 1px solid #adb5bd;
+            background: #f8f9fa;
+            touch-action: manipulation;
+            &:active { background: #dee2e6; }
+        }
+        .o_rms_cs_qty_key_fn { background: #e9ecef; color: #495057; font-size: 1.3rem; }
+    }
+
+    .o_rms_cs_qty_actions {
+        display: flex;
+        flex-wrap: wrap;
+        margin: 0.6rem -4px 0;
+        > .btn { flex: 1 1 auto; min-height: 56px; margin: 0 4px 6px; font-weight: 700; }
+        .o_rms_cs_qty_save { flex: 3 1 auto; }
+    }
+
+    .o_rms_cs_qty_confirm {
+        margin-top: 0.6rem;
+        padding: 0.6rem 0.6rem 0;
+        border-radius: 0.4rem;
+        background: $rms-warn-bg;
+        border: 1px solid #f3d58a;
+        color: #664d03;
+        font-size: 1.05rem;
+    }
+
+    .o_rms_cs_qty_blocked {
+        margin-top: 0.6rem;
+        padding: 0.6rem 0.75rem;
+        border-radius: 0.4rem;
+        background: $rms-warn-bg;
+        border: 1px solid #f3d58a;
+        color: #664d03;
+        font-weight: 600;
+    }
+
+    .o_rms_cs_qty_item {
+        min-height: 52px;
+        &.active { background: $rms-ok-bg; color: inherit; border-color: $rms-ok; }
+    }
+    .o_rms_cs_qty_item_blocked { color: #6c757d; }
+    .o_rms_cs_qty_item_main {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .o_rms_cs_qty_badge {
+        flex: 0 0 auto;
+        margin-left: 0.5rem;
+        padding: 1px 10px;
+        border-radius: 999px;
+        background: $rms-ok-bg;
+        color: #0f5132;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .o_rms_cs_qty_flag { color: #805400; font-weight: 600; }
+}

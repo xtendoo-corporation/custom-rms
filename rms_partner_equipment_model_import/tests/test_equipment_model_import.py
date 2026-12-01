@@ -42,9 +42,14 @@ class TestEquipmentModelImport(TransactionCase):
             }
         )
 
-    def _run_import(self, rows, headers=None, preamble=None):
+    def _run_import(self, rows, headers=None, preamble=None, skip_unselected=False):
         wizard = self._wizard(rows, headers=headers, preamble=preamble)
         wizard.action_preview()
+        if skip_unselected:
+            # Filas ambiguas o sin coincidencia: el flujo exige elegir empresa o saltarlas.
+            wizard.preview_line_ids.filtered(
+                lambda line: not line.selected_partner_id
+            ).write({"skip_import": True})
         action = wizard.action_confirm_import()
         return self.env["equipment.model.import.history"].browse(action["res_id"])
 
@@ -216,11 +221,13 @@ class TestEquipmentModelImport(TransactionCase):
                 ("VITEL, S.A.", "AMBIGUOUS"),
                 ("NO EXISTE, S.L.", "UNKNOWN"),
                 ("", "INCOMPLETE"),
-            ]
+            ],
+            skip_unselected=True,
         )
 
         self.assertEqual(history.company_not_found_count, 1)
-        self.assertEqual(history.error_count, 2)
+        # La ambigua se salta por decisión manual (no es error); queda la incompleta.
+        self.assertEqual(history.error_count, 1)
         self.assertEqual(history.model_created_count, 0)
         self.assertFalse(
             self.env["equipment.model.tag"].search(
