@@ -13,7 +13,7 @@ class TestExpenseCronQueue(TransactionCase):
             'created_from_email_alias': True,
         })
         # El cron confirma trabajo; en TransactionCase se evita confirmar la prueba.
-        with patch.object(type(self.env.cr), 'commit'), \
+        with patch.object(self.env.cr, 'commit'), \
                 patch.object(type(expense), '_rms_run_ai_import') as run:
             expense._cron_process_pending_ai_email_expenses()
             self.assertTrue(expense.ai_processed)
