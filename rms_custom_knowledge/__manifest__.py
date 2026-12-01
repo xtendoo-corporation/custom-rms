@@ -10,7 +10,7 @@
     'author': 'Antigravity',
     'depends': ['document_knowledge', 'mail', 'web', 'base_setup'],
     'external_dependencies': {
-        'python': ['jwt'],
+        'python': ['jwt', 'markdown'],
     },
     'data': [
         'security/security.xml',
