@@ -16,59 +16,21 @@ def check(name, ok, info=''):
     print('%s %s %s' % ('OK  ' if ok else 'FALLO', name, info))
 
 
-# ---- #3: factura de proveedor con cuenta 629 sin analítica no se contabiliza; con analítica sí ---------------
+# ---- #3 descartado: la analítica NO es obligatoria; las reglas del plan no se han tocado ---------------------
 partner = env['res.partner'].search([('supplier_rank', '>', 0), ('company_id', 'in', (False, 1))], limit=1)
-acc629 = env['account.account'].search([('code', '=', '629000030')], limit=1)
-acc600 = env['account.account'].search([('code', '=', '600000001')], limit=1)
-analytic = env['account.analytic.account'].search([('code', '=', '15')], limit=1)  # AFIAL (Sage 15)
 tax = env['account.tax'].search([('company_id', '=', 1), ('type_tax_use', '=', 'purchase'), ('name', '=', '21% S')], limit=1)
-
-
-def bill(account, dist):
-    return env['account.move'].create({
-        'move_type': 'in_invoice', 'partner_id': partner.id, 'invoice_date': fields.Date.today(), 'ref': 'TEST-MARIA-3-%s' % account.code,
-        'invoice_line_ids': [(0, 0, {'name': 'test', 'account_id': account.id, 'price_unit': 100, 'quantity': 1,
-                                     'tax_ids': [(6, 0, tax.ids)], 'analytic_distribution': dist})]})
-
-
-m = bill(acc629, False)
-try:
-    with env.cr.savepoint():
-        m.with_context(validate_analytic=True).action_post()  # el botón Confirmar de la vista lo pasa así
-    check('#3 gasto 629 SIN analítica se contabiliza', False, '(debería bloquear)')
-except (ValidationError, UserError) as e:
-    check('#3 gasto 629 SIN analítica queda bloqueada', True, str(e)[:90].replace('\n', ' '))
-m = bill(acc629, {str(analytic.id): 100})
-m.with_context(validate_analytic=True).action_post()
-check('#3 gasto 629 CON analítica (AFIAL) se contabiliza', m.state == 'posted', m.name)
-m = bill(acc600, False)
-try:
-    with env.cr.savepoint():
-        m.with_context(validate_analytic=True).action_post()
-    check('#3 compra 600 SIN analítica se contabiliza', False, '(debería bloquear)')
-except (ValidationError, UserError) as e:
-    check('#3 compra 600 SIN analítica queda bloqueada (ahora incluida)', True, str(e)[:60].replace('\n', ' '))
-m = bill(acc600, {str(analytic.id): 100})
-m.with_context(validate_analytic=True).action_post()
-check('#3 compra 600 CON analítica se contabiliza', m.state == 'posted', m.name)
-acc700 = env['account.account'].search([('code', '=', '700000000')], limit=1)
-
-
-def sale(dist):
-    return env['account.move'].create({'move_type': 'out_invoice', 'partner_id': partner.id, 'invoice_date': fields.Date.today(),
-        'invoice_line_ids': [(0, 0, {'name': 'venta', 'price_unit': 10, 'quantity': 1, 'account_id': acc700.id, 'analytic_distribution': dist})]})
-
-
-inv = sale(False)
-try:
-    with env.cr.savepoint():
-        inv.with_context(validate_analytic=True).action_post()
-    check('#3 venta 700 SIN analítica se contabiliza', False, '(debería bloquear)')
-except (ValidationError, UserError) as e:
-    check('#3 factura de venta 7xx SIN analítica queda bloqueada', True, str(e)[:60].replace('\n', ' '))
-inv = sale({str(analytic.id): 100})
-inv.with_context(validate_analytic=True).action_post()
-check('#3 factura de venta 7xx CON analítica se contabiliza', inv.state == 'posted', inv.name)
+check('#3 ninguna regla analítica es obligatoria',
+      not env['account.analytic.applicability'].search_count([('applicability', '=', 'mandatory')]))
+rules = {r.business_domain: (r.applicability, r.account_prefix or '') for r in env['account.analytic.applicability'].search([])}
+check('#3 reglas en su estado original (bill optional 6,7; invoice unavailable)',
+      rules.get('bill') == ('optional', '6,7') and rules.get('invoice') == ('unavailable', ''), rules)
+for code in ('629000030', '600000001'):
+    acc = env['account.account'].search([('code', '=', code)], limit=1)
+    m = env['account.move'].create({'move_type': 'in_invoice', 'partner_id': partner.id, 'invoice_date': fields.Date.today(), 'ref': 'TEST-%s' % code,
+        'invoice_line_ids': [(0, 0, {'name': 'test', 'account_id': acc.id, 'price_unit': 100, 'quantity': 1, 'tax_ids': [(6, 0, tax.ids)]})]})
+    m.with_context(validate_analytic=True).action_post()
+    check('#3 gasto/compra %s SIN analítica se contabiliza' % code, m.state == 'posted', m.name)
+analytic = env['account.analytic.account'].search([('code', '=', '15')], limit=1)  # AFIAL (Sage 15)
 
 # ---- #4/#5: analíticas de proyecto archivadas, proyectos y horas intactos ----------------------------------------
 AA = env['account.analytic.account']

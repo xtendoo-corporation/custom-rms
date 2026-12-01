@@ -1,11 +1,10 @@
-"""RMS · tareas de María #3 (analítica obligatoria) y #15 (gastos de comerciales sin visa). IDEMPOTENTE.
+"""RMS · tareas de María #4/#5 (analíticas) y #15 (gastos de comerciales sin visa). IDEMPOTENTE.
 
 Uso (odoo shell; por defecto SIMULACIÓN con ROLLBACK; solo aplicar con OK de Dani):
     APPLY=1 odoo shell -d <bd> --no-http < aplicar.py
     odoo shell -d <bd> --no-http < aplicar.py
 
-#3  Analítica obligatoria (decisión de Dani; Jorge lo pidió) en TODAS las cuentas de gasto e ingreso (prefijos 6 y 7),
-    en factura de proveedor y de cliente. Asientos manuales (general) siguen opcionales.
+#3  Analítica obligatoria: DESCARTADO (decisión de Dani: no debe ser obligatoria en ningún caso). No se tocan las reglas.
 #4  Archiva las analíticas creadas automáticamente desde proyectos que no se usan (no se ofrecen al imputar);
     conserva Interno/Internal/Calendario fiscal-contable y toda cuenta con líneas o apuntes.
 #5  Analíticas comunes a las sociedades: company_id vacío (si alguna sin apuntes tuviera compañía, se deja vacía).
@@ -17,7 +16,6 @@ import os
 
 APPLY = bool(os.environ.get('APPLY'))
 COMPANY_IDS = (1, 2, 3)
-ANALYTIC_PREFIXES = '6,7'
 KEEP_PROJECTS = ('Interno', 'Internal', 'Calendario fiscal-contable')
 DEFAULT = ('629000030', '21% S')
 MAPPING = {  # nombre (es/en) -> (cuenta, impuesto)
@@ -36,18 +34,8 @@ def log(msg):
     print(msg)
 
 
-# ---- #3 ---------------------------------------------------------------
-# Decisión de Dani (Jorge lo pidió): obligatoria en TODAS las cuentas de gasto e ingreso (grupos 6 y 7).
-# Se aplica a factura de proveedor (bill) y factura de cliente (invoice, estaba «unavailable»).
-# Los asientos manuales (general) siguen opcionales en 6,7 (pregunta abierta en el plan).
-for domain in ('bill', 'invoice'):
-    for rec in env['account.analytic.applicability'].search([('business_domain', '=', domain)]):
-        vals = {'applicability': 'mandatory', 'account_prefix': ANALYTIC_PREFIXES}
-        if all(rec[k] == v for k, v in vals.items()):
-            log('#3 plan %s %s: ya obligatorio (%s)' % (rec.analytic_plan_id.display_name, domain, rec.account_prefix))
-        else:
-            log('#3 plan %s %s: %s %r -> mandatory %r' % (rec.analytic_plan_id.display_name, domain, rec.applicability, rec.account_prefix, ANALYTIC_PREFIXES))
-            rec.write(vals)
+# #3 (analítica obligatoria): DESCARTADO por decisión de Dani. Este script NO toca account.analytic.applicability:
+# las reglas del plan analítico se quedan como estén (en rms-contabilidad: bill optional 6,7; invoice unavailable).
 
 # ---- #4 analíticas creadas automáticamente desde proyectos ------------------
 # Solo valen las creadas a conciencia (Sage ids 28-42 y FORM-*). Las que Odoo creó al crear cada proyecto
