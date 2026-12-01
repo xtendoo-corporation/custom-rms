@@ -1,0 +1,17 @@
+OK   datos: productos con stock en RMS1 LS-MON8=5.0, 09.297.001.07=4.0
+OK   María hoy no tiene grupo de inventario (solo Compras/Facturación) 
+OK   María puede crear traspasos (ACL stock.picking de Compras/Usuario) 
+OK   María puede crear/escribir stock.lot (ACL access_stock_lot_rms_compras; no se toca) 
+OK   2a traspaso sin seguimiento: reservado (assigned) assigned
+OK   2a validado como María RMS1/INT/00023 done
+OK   2a stock origen -2 / destino +2 5.0->3.0 / 0->2.0
+OK   2b traspaso con series: reservado y series asignados solos ['1', '2']
+OK   2b validado como María done
+OK   2b series ahora en RMS7/Stock y no en RMS1/Stock ['1', '2']
+OK   2b trazabilidad: movimiento RMS1/Stock -> RMS7/Stock 
+OK   2c traspaso interno sin asientos contables []
+OK   3 asistente Devolver sin grupo Inventario -> AccessError (hay que hacer traspaso inverso) 
+OK   3 traspaso inverso RMS7 -> RMS1 validado y el stock vuelve al inicio RMS7/INT/00003
+OK   4 cantidad > stock: queda en espera/parcial, no se reserva todo assigned
+OK   5 traspaso RMS -> otra sociedad (ET1) bloqueado (no company crossover) Uh-oh! You’ve got some company inconsistencies here: - “RMS1
+RESULTADO: TODO OK (16/16)
