@@ -1,0 +1,14 @@
+OK   analíticas de prueba existentes FORM-Venta de equipos, FORM-Feria, AFIAL
+OK   #27 existe la instancia MIS y María la puede leer Pérdidas y ganancias PYMEs · filtrable por analítica
+OK   #27 sin filtro: ingresos +1670 y gastos -400 respecto a antes 1670.0000000000018 / -400.0
+OK   #27 filtrando analítica B (100 %): gasto -400 exacto -400.0
+OK   #27 filtrando analítica A: ingresos +1600 (1000 + línea 50/50 contada ENTERA) 1600.0
+OK   #27 LIMITACIÓN conocida: lo analítico real (50/50) A=1300 B=300 ≠ lo que suma el filtro MIS (A=1600 B=600) {22: 300.0, 19: 1300.0}
+OK   #28 el asistente «Libro mayor» tiene el filtro «Centros de coste» 
+OK   #28 mayor sin filtro incluye los dos asientos de prueba 
+OK   #28 mayor analítica A: solo apuntes de A (700: 1000 + 600) [('700000000', 'A/2026/00003', 0.0, 1000.0), ('700000000', 'A/2026/00003', 0.0, 600.0)]
+OK   #28 mayor analítica B: apunte 600 (50/50) y gasto 400 
+OK   #28 mayor A+B no incluye la línea sin analítica (70) 
+OK   #28 mayor sin filtro SÍ incluye la línea sin analítica (70) 
+OK   #28 María lo ejecuta con sus permisos actuales 
+RESULTADO: TODO OK (13/13)
