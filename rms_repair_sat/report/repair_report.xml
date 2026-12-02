@@ -29,6 +29,20 @@
                 </div>
             </div>
         </xpath>
+        <!-- Las líneas de estado, operaciones y notas son del informe de reparación,
+             pero no forman parte del resguardo de entrada. -->
+        <xpath expr="//div[@id='informations']//span[@t-field='o.state']/.." position="attributes">
+            <attribute name="t-if">not rms_receipt</attribute>
+        </xpath>
+        <xpath expr="//table[hasclass('o_main_table')]/preceding-sibling::h2[1]" position="attributes">
+            <attribute name="t-if">not rms_receipt</attribute>
+        </xpath>
+        <xpath expr="//table[hasclass('o_main_table')]" position="attributes">
+            <attribute name="t-if">not rms_receipt</attribute>
+        </xpath>
+        <xpath expr="//div[@t-if='o.internal_notes']" position="attributes">
+            <attribute name="t-if">o.internal_notes and not rms_receipt</attribute>
+        </xpath>
         <xpath expr="//h2/span[1]" position="attributes">
             <attribute name="t-if">not rms_receipt</attribute>
         </xpath>
@@ -36,14 +50,15 @@
             <span t-if="rms_receipt">Resguardo de entrada </span>
         </xpath>
         <xpath expr="//div[hasclass('page')]" position="inside">
-            <div t-if="rms_receipt" id="rms_sat_conditions" class="mt-4 small">
+            <div t-if="rms_receipt" id="rms_sat_conditions" style="font-size:8pt;line-height:1.05;margin-top:3mm;">
+                <style>#rms_sat_entry p, #rms_sat_conditions p { margin: 0 0 1px !important; } #rms_sat_entry { font-size: 9.5pt; line-height: 1.2; margin-bottom: 2mm !important; }</style>
                 <strong>Condiciones del servicio técnico</strong>
                 <div t-out="o._rms_receipt_terms()"/>
-                <div t-if="o.rms_entry_way == 'hand'" class="row mt-4" style="min-height:25mm;">
+                <div t-if="o.rms_entry_way == 'hand'" class="row" style="margin-top:4mm;min-height:12mm;">
                     <div class="col-6">Firma del cliente: _______________________</div>
                     <div class="col-6">Firma RMS: _______________________</div>
                 </div>
-                <p t-else="" class="mt-4">Equipo recibido por transporte el <span t-field="o.rms_entry_date" t-options="{'widget': 'date'}"/>. Este documento es su acuse de recibo.</p>
+                <p t-else="" style="margin-top:3mm !important;">Equipo recibido por transporte el <span t-field="o.rms_entry_date" t-options="{'widget': 'date'}"/>. Este documento es su acuse de recibo.</p>
             </div>
         </xpath>
     </template>
@@ -98,21 +113,30 @@
     </record>
 
     <template id="label_content">
-        <div t-att-style="'width:47mm;height:25.5mm;overflow:hidden;font-family:Arial,sans-serif;text-align:center;' + ('' if o_last else 'page-break-after:always;')">
-            <div t-if="bag" style="font-size:10pt;font-weight:bold;line-height:1;">BOLSA ACCESORIOS</div>
-            <div style="font-size:7pt;line-height:1.05;white-space:nowrap;overflow:hidden;"><strong><t t-esc="o.name"/></strong> · <t t-esc="o.partner_id.name or ''"/></div>
-            <div style="font-size:7pt;line-height:1.05;white-space:nowrap;overflow:hidden;"><t t-esc="o.product_id.display_name or ''"/></div>
-            <div style="font-size:7pt;line-height:1.05;white-space:nowrap;overflow:hidden;">S/N: <t t-esc="o.lot_id.name or o.rms_serial_in or ''"/> · <span t-field="o.rms_entry_date" t-options="{'widget': 'date'}"/></div>
-            <div t-out="o.name" t-options="{'widget': 'barcode', 'symbology': 'Code128', 'img_style': 'width:44mm;height:8mm;'}"/>
+        <!-- Misma estructura que la etiqueta 50x29 de rms_stock_lot_label_print (probada con la impresora):
+             tabla de ancho fijo, una línea por dato recortada con «…», y el código de barras en el flujo
+             normal (wkhtmltopdf saca fuera de la página lo posicionado en absoluto). -->
+        <t t-set="cut" t-value="lambda txt, n: (txt[:n - 1] + '…') if txt and len(txt) &gt; n else (txt or '')"/>
+        <div t-att-style="'width:47mm;height:25.5mm;overflow:hidden;font-family:Arial, sans-serif;' + ('' if o_last else 'page-break-after:always;')">
+            <table style="width:47mm;height:25.5mm;border-collapse:collapse;"><tr><td style="vertical-align:middle;padding:0;">
+                <table style="width:47mm;border-collapse:collapse;table-layout:fixed;text-align:center;">
+                    <tr t-if="bag"><td style="font-size:8pt;font-weight:bold;line-height:1.1;white-space:nowrap;overflow:hidden;padding:0;">BOLSA ACCESORIOS</td></tr>
+                    <tr><td style="font-size:10pt;font-weight:bold;line-height:1.1;white-space:nowrap;overflow:hidden;padding:0;"><t t-esc="o.name"/></td></tr>
+                    <tr><td style="font-size:6.5pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0;"><t t-esc="cut(o.partner_id.name, 40)"/></td></tr>
+                    <tr t-if="not bag"><td style="font-size:6.5pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0;"><t t-esc="cut(o.product_id.display_name, 40)"/></td></tr>
+                    <tr><td style="font-size:6.5pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0 0 0.5mm 0;">S/N: <t t-esc="cut(o.lot_id.name or o.rms_serial_in or '', 22)"/> · <span t-field="o.rms_entry_date" t-options="{'widget': 'date'}"/></td></tr>
+                    <tr><td style="padding:0;text-align:center;"><div t-out="o.name" t-options="{'widget': 'barcode', 'symbology': 'Code128', 'img_style': 'width:44mm;height:8mm;'}"/></td></tr>
+                </table>
+            </td></tr></table>
         </div>
     </template>
     <template id="report_label_equipment">
-        <t t-call="web.html_container"><div class="article" style="margin:0;padding:0;">
+        <t t-call="web.html_container"><div class="article" style="margin:0;padding:0;"><style>html, body, body.container, .article { margin: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }</style>
             <t t-foreach="docs" t-as="o"><t t-set="bag" t-value="False"/><t t-call="rms_repair_sat.label_content"/></t>
         </div></t>
     </template>
     <template id="report_label_bag">
-        <t t-call="web.html_container"><div class="article" style="margin:0;padding:0;">
+        <t t-call="web.html_container"><div class="article" style="margin:0;padding:0;"><style>html, body, body.container, .article { margin: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }</style>
             <t t-foreach="docs" t-as="o"><t t-set="bag" t-value="True"/><t t-call="rms_repair_sat.label_content"/></t>
         </div></t>
     </template>

@@ -113,10 +113,12 @@ class RepairPayment(models.Model):
         self.write({'rms_payment_forced': True})
         for repair in self:
             repair.message_post(body='Autorizado sin cobro por %s.' % self.env.user.display_name)
+        self._rms_close_payment_activities()
 
     def action_repair_start(self):
         self._rms_check_payment()
         result = super().action_repair_start()
+        self.filtered(lambda repair: repair.under_warranty or repair.rms_payment_exempt or repair.rms_owner_type == 'company')._rms_close_payment_activities()
         self._rms_consume_payment_force()
         return result
 
@@ -127,7 +129,8 @@ class RepairPayment(models.Model):
         return result
 
     def _rms_schedule_admin_activity(self, kind):
-        todo = self.env.ref('mail.mail_activity_data_todo')
+        activity_xmlid = 'rms_repair_sat.activity_type_sat_payment' if kind == 'payment' else 'rms_repair_sat.activity_type_sat_invoice'
+        todo = self.env.ref(activity_xmlid)
         for repair in self:
             summary = ('Cobrar la reparación %s antes de empezar' if kind == 'payment' else 'Facturar la reparación %s') % repair.name
             users = repair._rms_admin_users() or repair.user_id or self.env.user
@@ -136,12 +139,44 @@ class RepairPayment(models.Model):
                     ('res_model', '=', 'repair.order'), ('res_id', '=', repair.id), ('activity_type_id', '=', todo.id),
                     ('user_id', '=', user.id), ('summary', '=', summary)])
                 if not existing:
-                    repair.activity_schedule('mail.mail_activity_data_todo', user_id=user.id,
+                    repair.activity_schedule(activity_xmlid, user_id=user.id,
                                              summary=summary, date_deadline=fields.Date.context_today(repair))
+
+    def _rms_close_payment_activities(self):
+        activity_type = self.env.ref('rms_repair_sat.activity_type_sat_payment')
+        activities = self.env['mail.activity'].sudo().search([
+            ('res_model', '=', 'repair.order'), ('res_id', 'in', self.ids),
+            ('activity_type_id', '=', activity_type.id), ('active', '=', True)])
+        if activities:
+            activities.action_feedback(feedback='Cobrado')
+
+    def _rms_close_invoice_activities(self):
+        activity_type = self.env.ref('rms_repair_sat.activity_type_sat_invoice')
+        activities = self.env['mail.activity'].sudo().search([
+            ('res_model', '=', 'repair.order'), ('res_id', 'in', self.ids),
+            ('activity_type_id', '=', activity_type.id), ('active', '=', True)])
+        if activities:
+            activities.action_feedback(feedback='Facturado')
+
+    def _rms_fully_invoiced(self):
+        self.ensure_one()
+        order = self.sudo().sale_order_id
+        if not order:
+            return False
+        invoices = order.invoice_ids.filtered(lambda m: m.state == 'posted' and m.move_type in ('out_invoice', 'out_refund'))
+        if not invoices:
+            return False
+        total = 0.0
+        for invoice in invoices:
+            lines = invoice.invoice_line_ids.filtered(lambda line: bool(line.sale_line_ids & order.order_line))
+            amount = sum(lines.mapped('price_total'))
+            total += (1 if invoice.move_type == 'out_invoice' else -1) * invoice.currency_id._convert(
+                amount, order.currency_id, order.company_id, invoice.invoice_date or fields.Date.context_today(self))
+        return order.currency_id.compare_amounts(total, order.amount_total) >= 0
 
     def action_repair_done(self):
         result = super().action_repair_done()
-        self.filtered(lambda r: r.rms_owner_type == 'customer' and r.rms_payment_exempt and not r.rms_paid)._rms_schedule_admin_activity('invoice')
+        self.filtered(lambda r: r.rms_owner_type == 'customer' and r.rms_payment_exempt and not r.rms_paid and not r._rms_fully_invoiced())._rms_schedule_admin_activity('invoice')
         return result
 
 
@@ -173,3 +208,24 @@ class SatSettings(models.TransientModel):
     def set_values(self):
         super().set_values()
         self.env['ir.config_parameter'].sudo().set_param('rms_repair_sat.admin_user_ids', json.dumps(self.rms_sat_admin_user_ids.ids))
+
+
+class AccountMoveSatActivities(models.Model):
+    _inherit = 'account.move'
+
+    def _rms_repairs_for_invoices(self):
+        orders = self.sudo().invoice_line_ids.sale_line_ids.order_id
+        return self.env['repair.order'].sudo().search([('sale_order_id', 'in', orders.ids)]) if orders else self.env['repair.order']
+
+    def _invoice_paid_hook(self):
+        result = super()._invoice_paid_hook()
+        repairs = self._rms_repairs_for_invoices()
+        repairs.invalidate_recordset(['rms_paid'])
+        repairs.filtered('rms_paid')._rms_close_payment_activities()
+        return result
+
+    def _post(self, soft=True):
+        posted = super()._post(soft=soft)
+        repairs = posted.filtered(lambda move: move.state == 'posted' and move.move_type in ('out_invoice', 'out_refund'))._rms_repairs_for_invoices()
+        repairs.filtered(lambda repair: repair._rms_fully_invoiced())._rms_close_invoice_activities()
+        return posted

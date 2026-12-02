@@ -12,7 +12,7 @@ SAT_STAGES = [
     ('ready', 'Listo para recoger'), ('delivered', 'Entregado'),
     ('uncollected', 'Pendiente de recoger'),
 ]
-STATE_TO_STAGE = {'confirmed': 'repair', 'under_repair': 'repair', 'done': 'ready',
+STATE_TO_STAGE = {'under_repair': 'repair', 'done': 'ready',
                   'cancel': 'cancel', 'draft': 'received'}
 
 
@@ -553,9 +553,9 @@ class RepairOrder(models.Model):
                             'product_uom_id': move.product_uom.id, 'quantity': move.product_uom_qty,
                             'lot_id': alt.rms_used_lot_id.id, 'location_id': move.location_id.id,
                             'location_dest_id': move.location_dest_id.id, 'company_id': move.company_id.id})
-            repair.write({'rms_parts_choice': 'used', 'rms_stage': 'repair'})
+            repair.write({'rms_parts_choice': 'used'})
         return True
 
     def action_rms_choose_new(self):
-        self.write({'rms_parts_choice': 'new', 'rms_stage': 'repair'})
+        self.write({'rms_parts_choice': 'new'})
         return True
