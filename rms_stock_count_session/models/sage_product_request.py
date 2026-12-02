@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo import fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
+from psycopg2 import IntegrityError
 
 from .scan_rule import normalize_code
 
@@ -69,9 +70,25 @@ class SageProductRequest(models.Model):
                 Map.create({'article_code': code, 'product_tmpl_id': template.id})
             lines = self.env['rms.sage.stock.line'].sudo().search([('article_normalized', '=', code)])
             lines._resolve_products()
-        for scan in self.scan_ids.filtered(lambda s: s.scan_type == 'unknown' and not s.product_id):
+        scans = self.scan_ids.filtered(lambda s: s.scan_type == 'unknown' and not s.product_id).sorted('id')
+        closed = scans.filtered(lambda s: s.session_id.state not in ('counting', 'review'))
+        for session in closed.mapped('session_id'):
+            count = len(closed.filtered(lambda s: s.session_id == session))
+            self.message_post(body='%s lectura(s) del recuento %s quedaron sin asignar porque ya está cerrado.' % (count, session.display_name))
+        assigned_serials = set()
+        for scan in scans - closed:
+            if product.tracking != 'none' and scan.serial_normalized and scan.serial_normalized in assigned_serials:
+                scan.message = '%s con nº de serie %s ya está leído: borra esta lectura repetida.' % (product.display_name, scan.lot_name or scan.code)
+                continue
+            try:
+                scan._check_assignment_duplicate(product)
+            except UserError as error:
+                scan.message = str(error)
+                continue
             scan.product_id = product
             scan.action_assign_product()
+            if product.tracking != 'none' and scan.serial_normalized:
+                assigned_serials.add(scan.serial_normalized)
         self.write({'state': 'done', 'product_tmpl_id': template.id})
         self._close_activities()
         return True
@@ -115,8 +132,10 @@ class StockCountOperator(models.Model):
             vals = dict(vals, current_product_request_id=False)
         return super().write(vals)
 
-    def scanner_catalog_request(self, article_id=False, note=False):
+    def scanner_catalog_request(self, article_id=False, note=False, scan_id=False):
         self.ensure_one()
+        if self.env.user.share:
+            raise AccessError("Los usuarios compartidos no pueden solicitar altas de productos.")
         self._check_counting()
         article = self.env['rms.sage.article'].sudo().browse(article_id or []).exists()
         note = (note or '').strip()
@@ -128,17 +147,28 @@ class StockCountOperator(models.Model):
             self.env.cr.execute('SELECT id FROM rms_sage_article WHERE id = %s FOR UPDATE', [article.id])
         request = Request.search([('article_id', '=', article.id), ('state', '=', 'pending')], limit=1) if article else Request.browse()
         if not request:
-            request = Request.create({'article_id': article.id, 'article_code': article.code or '',
-                'article_name': article.name or note, 'note': note, 'session_id': self.session_id.id,
-                'operator_name': self.name, 'user_id': self.env.user.id})
+            try:
+                with self.env.cr.savepoint():
+                    request = Request.create({'article_id': article.id, 'article_code': article.code or '',
+                        'article_name': article.name or note, 'note': note, 'session_id': self.session_id.id,
+                        'operator_name': self.name, 'user_id': self.env.user.id})
+            except IntegrityError as error:
+                if not article or error.diag.constraint_name != 'rms_sage_product_request_pending_article':
+                    raise
+                request = Request.search([('article_id', '=', article.id), ('state', '=', 'pending')], limit=1)
+                if not request:
+                    raise
         self.write({'current_product_id': False, 'current_product_request_id': request.id})
-        scan = self.env['rms.stock.count.scan'].search([
-            ('operator_id', '=', self.id), ('scan_type', '=', 'unknown'), ('product_id', '=', False),
-            ('ignored', '=', False)], order='id desc', limit=1)
+        domain = [('operator_id', '=', self.id), ('session_id', '=', self.session_id.id),
+                  ('scan_type', '=', 'unknown'), ('product_id', '=', False),
+                  ('product_request_id', '=', False), ('ignored', '=', False)]
+        if scan_id:
+            domain.append(('id', '=', scan_id))
+        scan = self.env['rms.stock.count.scan'].search(domain, order='id desc', limit=1)
         if scan:
             scan.write({'product_request_id': request.id, 'message': request._pending_message()})
         request._schedule_reviewers()
-        return {'status': 'requested', 'message': 'Avisado a Dirección: el producto se dará de alta pronto. ¡Puedes seguir contando!'}
+        return {'status': 'requested', 'message': 'Avisado a Dirección: el producto se dará de alta pronto. ¡Puedes seguir contando!', 'state': self._scanner_state()}
 
 
 class StockCountScan(models.Model):

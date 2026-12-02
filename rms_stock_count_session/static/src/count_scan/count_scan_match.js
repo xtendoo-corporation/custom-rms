@@ -214,10 +214,13 @@ patch(StockCountScan.prototype, {
         catalog.busy = true;
         try {
             const op = this.state.operatorState.operator;
-            const result = await this._send(OPERATOR, "scanner_catalog_request", [[op.id], article ? article.id : false, catalog.requestNote || false]);
+            const result = await this._send(OPERATOR, "scanner_catalog_request", [[op.id], article ? article.id : false, catalog.requestNote || false, this.state.assignScan?.id || false]);
+            this._applyState(result.state);
             this.notification.add(result.message, { type: "warning" });
-            this.state.catalog = null;
-            this.state.panel = null;
+            this.closePanel();
+            if (this.state.inputMode === "pda") {
+                this._focusInput();
+            }
             this._scheduleProgress(0);
         } catch (error) {
             const kind = await this._errorKind(error);

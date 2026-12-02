@@ -29,3 +29,7 @@ from . import test_scanner_robustness
 from . import test_scanner_list
 
 from . import test_scanner_match
+from . import test_reference_preservation
+from . import test_p1_wizard_corrections
+
+from . import test_request_corrections

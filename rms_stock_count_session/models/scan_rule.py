@@ -170,7 +170,7 @@ class ProductTemplate(models.Model):
                 mappings.filtered(lambda mapping: mapping.product_tmpl_id == template).mapped("article_code")
             )
 
-    def _rms_preserve_sage_references(self, products):
+    def _rms_preserve_sage_references(self, products, new_code):
         """Guarda las correspondencias existentes antes de cambiar la referencia."""
         Line = self.env["rms.sage.stock.line"].sudo()
         Map = self.env["rms.sage.article.map"].sudo()
@@ -179,7 +179,7 @@ class ProductTemplate(models.Model):
             template = product.product_tmpl_id
             old_code = product.default_code
             normalized = normalize_code(old_code)
-            if normalized and not Alias.search_count([
+            if normalized and normalize_code(new_code) and not Alias.search_count([
                 ("product_tmpl_id", "=", template.id), ("code_normalized", "=", normalized),
             ]):
                 Alias.create({"product_tmpl_id": template.id, "code": old_code,
@@ -191,8 +191,11 @@ class ProductTemplate(models.Model):
 
     def write(self, vals):
         if "default_code" in vals:
-            products = self.filtered(lambda template: template.default_code != vals["default_code"]).mapped("product_variant_ids")
-            self._rms_preserve_sage_references(products)
+            templates = self.with_context(active_test=False).filtered(
+                lambda template: len(template.product_variant_ids) == 1
+                and template.product_variant_ids.default_code != vals["default_code"]
+            )
+            self._rms_preserve_sage_references(templates.mapped("product_variant_ids"), vals["default_code"])
         return super().write(vals)
 
 
@@ -206,7 +209,7 @@ class ProductProduct(models.Model):
     def write(self, vals):
         if "default_code" in vals:
             changed = self.filtered(lambda product: product.default_code != vals["default_code"])
-            changed.product_tmpl_id._rms_preserve_sage_references(changed)
+            changed.product_tmpl_id._rms_preserve_sage_references(changed, vals["default_code"])
         return super().write(vals)
 
     @api.depends("default_code")

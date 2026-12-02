@@ -188,12 +188,27 @@ class SageProductPrepare(models.TransientModel):
         code = normalize_code(article.code)
         if code and not Map.search_count([('article_code', '=', code)], limit=1):
             Map.create({'article_code': code, 'product_tmpl_id': template.id})
-        lines = self.env['rms.sage.stock.line'].sudo().search(
-            ['|', ('article_normalized', '=', code), ('model_normalized', '=', normalize_code(model))])
-        codes = set(lines.mapped('article_normalized')) | {code}
-        for related in self.env['rms.sage.article'].sudo().search([]):
-            if normalize_code(article_parts(self.env, related.code)[0]) == normalize_code(model):
-                codes.add(related.code_normalized)
+        # La identidad es el código completo sin la marca de estado, no el
+        # modelo sin prefijo de marca: dos marcas pueden compartir modelo.
+        def base_code(value):
+            value = (value or '').strip()
+            value = re.sub(r'^(?:D-|2M-|DEMO-)', '', value, flags=re.IGNORECASE)
+            value = re.sub(r'[-. ]DEMO$', '', value, flags=re.IGNORECASE)
+            return normalize_code(value)
+
+        base = base_code(article.code)
+        Article = self.env['rms.sage.article'].sudo()
+        related_articles = Article.search([]).filtered(lambda a: base_code(a.code) == base)
+        brands = Article._brands_by_article(related_articles.mapped('code'))
+        codes = {code}
+        if brand_id:
+            codes.update(a.code_normalized for a in related_articles
+                         if brands.get(a.code_normalized) == brand_id)
+        line_domain = [('brand_categ_id', '=', brand_id)] if brand_id else [('article_normalized', '=', code)]
+        lines = self.env['rms.sage.stock.line'].sudo().search(line_domain).filtered(
+            lambda line: base_code(line.article_code) == base
+            and (not brands.get(line.article_normalized) or brands[line.article_normalized] == brand_id))
+        codes.update(lines.mapped('article_normalized'))
         for related_code in codes - {False, ''}:
             if not Map.search_count([('article_code', '=', related_code)], limit=1):
                 Map.create({'article_code': related_code, 'product_tmpl_id': template.id})
@@ -350,8 +365,9 @@ class SageProductCreateWizard(models.TransientModel):
         key = normalize_code(self.reference)
         if not key:
             raise UserError('Indica una referencia válida.')
-        products = self.env['product.template'].sudo().search([('active', '=', True), ('default_code', '!=', False)])
-        if any(normalize_code(p.default_code) == key for p in products):
+        products = self.env['product.product'].sudo().search([
+            ('active', '=', True), ('rms_default_code_normalized', '=', key)], limit=1)
+        if products:
             raise UserError('Ya existe un producto activo con esta referencia.')
         prepare = self.env['rms.sage.product.prepare']
         if prepare._article_template(self.article_id)['status'] != 'missing':
