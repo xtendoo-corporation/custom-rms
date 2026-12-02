@@ -1,0 +1,7 @@
+m = env['account.move'].search([('invoice_origin','in',('ENSAYO-IMP-10','ENSAYO-IMP-V1'))])
+for x in m: print(x.name, x.date, x.state, x.fiscal_position_id.name, x.fiscal_position_id.intrastat, x.intrastat_fiscal_position, x.partner_id.country_id.code, x.invoice_line_ids[0].product_id.intrastat_type)
+d = env['intrastat.product.declaration'].search([], limit=1)
+print(d._prepare_invoice_domain())
+print(env['account.move'].search_count(d._prepare_invoice_domain()))
+fp = env['account.fiscal.position'].search([('company_id','=',1)])
+print({f.name: f.intrastat for f in fp if f.intrastat})
