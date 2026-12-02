@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 
+import base64
+from urllib.parse import quote
+
 from odoo import api, fields, models
 from odoo.tools import html2plaintext
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 
 LEVELS = [
     ("1_basic", "Básico"),
@@ -51,6 +54,39 @@ class RmsTrainingLesson(models.Model):
     step_ids = fields.One2many("rms.training.step", "lesson_id", string="Paso a paso", copy=True)
     tips = fields.Html(string="Consejos y errores frecuentes", translate=True)
     step_count = fields.Integer(compute="_compute_step_count", string="Nº pasos")
+
+    video_file = fields.Binary(string="Vídeo", attachment=True)
+    video_filename = fields.Char(string="Nombre del archivo de vídeo")
+    video_url = fields.Char(string="Vídeo externo (URL)")
+    has_video = fields.Boolean(string="🎬 Vídeo", compute="_compute_has_video", store=True)
+    video_html = fields.Html(compute="_compute_video_html", sanitize=False)
+
+    @api.depends("video_file", "video_url")
+    def _compute_has_video(self):
+        for lesson in self:
+            lesson.has_video = bool(lesson.video_file or lesson.video_url)
+
+    @api.depends("video_file", "video_filename")
+    def _compute_video_html(self):
+        for lesson in self:
+            if lesson.video_file and isinstance(lesson.id, int):
+                src = "/web/content/rms.training.lesson/{}/video_file?filename={}".format(
+                    lesson.id, quote(lesson.video_filename or "", safe=""))
+                lesson.video_html = (
+                    '<video controls preload="metadata" style="width:100%;max-height:70vh;'
+                    'background:#000;border-radius:6px" src="' + src + '"></video>')
+            else:
+                lesson.video_html = False
+
+    @api.constrains("video_file", "video_filename")
+    def _check_video_filename(self):
+        for lesson in self:
+            if lesson.video_file and not (lesson.video_filename or "").lower().endswith((".mp4", ".webm")):
+                raise ValidationError("El nombre del vídeo debe terminar en .mp4 o .webm.")
+
+    def _rms_set_video(self, filename, data_bytes):
+        self.ensure_one()
+        self.write({"video_file": base64.b64encode(data_bytes), "video_filename": filename})
 
     # --- A quién se le muestra -------------------------------------------
     # No hay rutas "por departamento": cada lección declara qué permiso

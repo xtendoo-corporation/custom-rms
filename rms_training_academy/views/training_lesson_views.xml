@@ -8,6 +8,7 @@
                 <field name="path_id"/>
                 <field name="level" widget="badge" decoration-success="level == '1_basic'" decoration-warning="level == '2_intermediate'" decoration-danger="level == '3_advanced'"/>
                 <field name="name"/>
+                <field name="has_video" readonly="1"/>
                 <field name="menu_path" optional="show"/>
                 <field name="duration" optional="show" sum="Total"/>
                 <field name="access_summary" optional="hide" groups="rms_training_academy.group_training_manager"/>
@@ -55,7 +56,12 @@
                     <div class="alert alert-info" role="status" invisible="not objective">
                         <strong>Qué aprenderás: </strong><field name="objective" readonly="1" class="d-inline"/>
                     </div>
+                    <field name="has_video" invisible="1"/>
                     <notebook>
+                        <page string="Vídeo" name="video" invisible="not has_video">
+                            <field name="video_html" readonly="1" nolabel="1"/>
+                            <field name="video_url" widget="url" readonly="1" invisible="not video_url"/>
+                        </page>
                         <page string="Paso a paso" name="steps">
                             <field name="step_ids">
                                 <list editable="bottom">
@@ -75,6 +81,11 @@
                                 <field name="module_name"/>
                                 <field name="menu_xmlid" placeholder="p. ej. stock_cession.menu_stock_cession"/>
                                 <field name="group_xmlids" placeholder="p. ej. base.group_system, custom.comerciales"/>
+                            </group>
+                            <group string="Vídeo">
+                                <field name="video_filename" invisible="1"/>
+                                <field name="video_file" filename="video_filename"/>
+                                <field name="video_url"/>
                             </group>
                             <group string="Otros">
                                 <field name="sequence"/>
@@ -99,6 +110,7 @@
                 <filter string="Mis lecciones" name="available" domain="[('is_available', '=', True)]"
                         help="Lecciones de las funcionalidades a las que tienes acceso"/>
                 <separator/>
+                <filter string="Con vídeo" name="has_video" domain="[('has_video', '=', True)]"/>
                 <filter string="Pendientes" name="todo" domain="[('my_state', '=', 'not_started')]"/>
                 <filter string="En curso" name="in_progress" domain="[('my_state', '=', 'in_progress')]"/>
                 <filter string="Completadas" name="done" domain="[('my_state', '=', 'done')]"/>
