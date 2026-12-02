@@ -1,0 +1,12 @@
+{
+    'name': 'RMS Descuentos por estado de unidad',
+    'version': '19.0.1.0.0',
+    'summary': 'Descuentos configurables para unidades de 2ª Mano y Ex-Demo',
+    'category': 'Sales/Sales',
+    'author': 'RMS Pro Audio',
+    'license': 'LGPL-3',
+    'depends': ['rms_product_state'],
+    'data': ['views/res_config_settings_views.xml'],
+    'installable': True,
+    'application': False,
+}
