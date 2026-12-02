@@ -18,3 +18,5 @@ from . import test_cron_v5
 from . import test_panel_batch_v5
 from . import test_discount_factory_v5
 from . import test_form_access_v5
+from . import test_payment_flow_v6
+from . import test_reports_v6
