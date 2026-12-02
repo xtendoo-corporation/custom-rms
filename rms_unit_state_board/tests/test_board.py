@@ -20,6 +20,7 @@ class TestUnitStateBoard(TransactionCase):
         cls.product = cls.env['product.product'].create({
             'name': 'Equipo tablero', 'default_code': 'TABLERO-01',
             'is_storable': True, 'tracking': 'serial', 'list_price': 1000,
+            'categ_id': cls.env['product.category'].create({'name': 'Marca tablero'}).id,
         })
         cls.salesman = new_test_user(
             cls.env, login='board_salesman', groups='sales_team.group_sale_salesman',
@@ -136,23 +137,108 @@ class TestUnitStateBoard(TransactionCase):
         self.assertEqual(row.lot_id, lot)
         self.assertEqual(row.unit_price, 333)
 
+    def _other_company_warehouse(self):
+        company = self.env['res.company'].create({'name': 'Empresa B tablero'})
+        warehouse = self.env['stock.warehouse'].search(
+            [('company_id', '=', company.id)], limit=1,
+        )
+        if not warehouse:
+            warehouse = self.env['stock.warehouse'].create({
+                'name': 'Nave B tablero', 'code': 'BTAB', 'company_id': company.id,
+            })
+        return company, warehouse
+
+    def _reserve(self, lot, company=None):
+        order = self.env['sale.order'].create({
+            'partner_id': self.partner.id, 'user_id': self.salesman.id,
+            'company_id': (company or self.env.company).id,
+            'validity_date': '2027-01-31',
+        })
+        line = self.env['sale.order.line'].create({
+            'order_id': order.id, 'product_id': self.product.id, 'product_uom_qty': 1,
+        })
+        self.env['sale.order.line.serial'].create({
+            'sale_order_line_id': line.id, 'lot_id': lot.id,
+        })
+        return order
+
+    def test_other_company_reservation_hides_details(self):
+        company_b, _warehouse_b = self._other_company_warehouse()
+        lot = self._lot('BOARD-PRIVATE', 'ex_demo', stock=False)
+        lot.company_id = False
+        self.env['stock.quant']._update_available_quantity(
+            self.product, self.location, 1, lot_id=lot,
+        )
+        self._reserve(lot, company_b)
+        row = self._rows(lot.name)
+        self.assertEqual(len(row), 1)
+        self.assertEqual(row.company_id, self.env.company)
+        self.assertEqual(row.situation, 'reserved')
+        self.assertFalse(row.reserved_user_id)
+        self.assertFalse(row.reserved_order_id)
+        self.assertFalse(row.reserved_until)
+
+    def test_stock_and_scan_same_serial_in_different_companies(self):
+        company_b, warehouse_b = self._other_company_warehouse()
+        lot = self._lot('BOARD-TWO-CO', 'ex_demo', stock=False)
+        lot.company_id = False
+        self.env['stock.quant']._update_available_quantity(
+            self.product, warehouse_b.lot_stock_id, 1, lot_id=lot,
+        )
+        scan = self._scan('BOARD-TWO-CO', 'second_hand')
+        self.env.flush_all()
+        self.env.invalidate_all()
+        rows = self.env['rms.unit.state.board'].sudo().with_context(
+            allowed_company_ids=[self.env.company.id, company_b.id],
+        ).search([('product_id', '=', self.product.id), ('serial', '=', lot.name)])
+        self.assertEqual(len(rows), 2)
+        by_company = {row.company_id.id: row for row in rows}
+        self.assertEqual(set(by_company), {self.env.company.id, company_b.id})
+        self.assertEqual(by_company[self.env.company.id].source, 'count')
+        self.assertEqual(by_company[self.env.company.id].id, -scan.id)
+        self.assertEqual(by_company[company_b.id].source, 'stock')
+        self.assertEqual(by_company[company_b.id].id, lot.id * 1000 + company_b.id)
+        self.assertNotEqual(*rows.ids)
+
+    def test_internal_stock_balances_across_warehouses(self):
+        other = self.env['stock.warehouse'].create({
+            'name': 'Nave saldo tablero', 'code': 'STAB',
+            'company_id': self.env.company.id,
+        })
+        lot = self._lot('BOARD-BALANCE', 'ex_demo')
+        self.env['stock.quant']._update_available_quantity(
+            self.product, other.lot_stock_id, -1, lot_id=lot,
+        )
+        self.assertFalse(self._rows(lot.name))
+
+    def test_done_count_does_not_appear(self):
+        scan = self._scan('BOARD-DONE', 'second_hand')
+        self.assertTrue(self._rows('BOARD-DONE'))
+        scan.session_id.state = 'done'
+        self.assertFalse(self._rows('BOARD-DONE'))
+
     def test_salesman_reads_all_list_columns_without_stock_access(self):
         lot = self._lot('BOARD-SALES', 'ex_demo', price=400)
+        order = self._reserve(lot)
         row = self._rows(lot.name)
         self.assertFalse(self.salesman.has_group('stock.group_stock_user'))
         with self.assertRaises(AccessError):
             self.env['stock.lot'].with_user(self.salesman).check_access('read')
         fields = [
-            'product_id', 'default_code', 'product_name', 'brand_id', 'serial',
-            'lot_id', 'warehouse_id', 'company_id', 'board_state', 'unit_price',
-            'list_price', 'currency_id', 'situation', 'reserved_user_id',
-            'reserved_order_id', 'reserved_until', 'source',
+            'product_label', 'serial', 'warehouse_name', 'currency_id', 'unit_price',
+            'list_price', 'situation', 'reserved_user_id', 'reserved_until', 'source',
         ]
-        rows = self.env['rms.unit.state.board'].with_user(self.salesman).search_read(
-            [('id', '=', row.id)], fields=fields,
-        )
+        board = self.env['rms.unit.state.board'].with_user(self.salesman)
+        rows = board.search_read([('id', '=', row.id)], fields=fields)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['serial'], lot.name)
         self.assertEqual(rows[0]['unit_price'], 400)
+        self.assertEqual(rows[0]['situation'], 'reserved')
+        self.assertEqual(rows[0]['reserved_user_id'][0], self.salesman.id)
+        self.assertEqual(str(rows[0]['reserved_until']), '2027-01-31')
+        self.assertEqual(row.reserved_order_id, order)
+        for field in ('warehouse_id', 'brand_id'):
+            result = board.search_panel_select_range(field, enable_counters=True)
+            self.assertTrue(result['values'])
         with self.assertRaises(AccessError):
             row.with_user(self.salesman).write({'serial': 'CAMBIO'})

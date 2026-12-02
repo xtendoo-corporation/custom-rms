@@ -45,20 +45,35 @@ class UnitStateBoard(models.Model):
                             l.name, '[\s\-./_]+', '', 'g')), '0'), ''), '0') END AS serial_key
                     FROM stock_lot l
                     WHERE NULLIF(trim(l.name), '') IS NOT NULL
+                ), stock_balances AS (
+                    SELECT q.lot_id, q.company_id, sum(q.quantity) AS quantity
+                    FROM stock_quant q
+                    JOIN stock_location loc ON loc.id = q.location_id AND loc.usage = 'internal'
+                    WHERE q.lot_id IS NOT NULL
+                    GROUP BY q.lot_id, q.company_id
+                    HAVING sum(q.quantity) > 0
+                ), warehouse_balances AS (
+                    SELECT q.lot_id, q.company_id, loc.warehouse_id, sum(q.quantity) AS quantity
+                    FROM stock_quant q
+                    JOIN stock_location loc ON loc.id = q.location_id AND loc.usage = 'internal'
+                    WHERE q.lot_id IS NOT NULL AND loc.warehouse_id IS NOT NULL
+                    GROUP BY q.lot_id, q.company_id, loc.warehouse_id
+                    HAVING sum(q.quantity) > 0
+                ), stock_warehouses AS (
+                    SELECT DISTINCT ON (lot_id, company_id) lot_id, company_id, warehouse_id
+                    FROM warehouse_balances
+                    ORDER BY lot_id, company_id, quantity DESC, warehouse_id NULLS LAST
                 ), stock_units AS (
-                    SELECT DISTINCT ON (l.product_id, l.serial_key)
-                        l.id, l.product_id, l.name AS serial, l.serial_key,
-                        l.id AS lot_id, loc.warehouse_id, q.company_id,
+                    SELECT l.id::bigint * 1000 + balance.company_id AS id,
+                        l.product_id, l.name AS serial, l.serial_key,
+                        l.id AS lot_id, warehouse.warehouse_id, balance.company_id,
                         l.product_state_id, 'stock'::text AS source
                     FROM lots l
-                    JOIN stock_quant q ON q.lot_id = l.id AND q.product_id = l.product_id
-                    JOIN stock_location loc ON loc.id = q.location_id AND loc.usage = 'internal'
-                    GROUP BY l.id, l.product_id, l.name, l.serial_key, loc.warehouse_id,
-                             q.company_id, l.product_state_id
-                    HAVING sum(q.quantity) > 0
-                    ORDER BY l.product_id, l.serial_key, l.id, loc.warehouse_id NULLS LAST, q.company_id
+                    JOIN stock_balances balance ON balance.lot_id = l.id
+                    LEFT JOIN stock_warehouses warehouse ON warehouse.lot_id = l.id
+                        AND warehouse.company_id = balance.company_id
                 ), latest_scans AS (
-                    SELECT DISTINCT ON (s.product_id, s.serial_normalized)
+                    SELECT DISTINCT ON (s.product_id, s.serial_normalized, sess.company_id)
                         s.id, s.product_id, COALESCE(NULLIF(s.lot_name, ''), s.code) AS serial,
                         s.serial_normalized AS serial_key, sess.location_id, sess.company_id,
                         s.product_state_id
@@ -66,8 +81,8 @@ class UnitStateBoard(models.Model):
                     JOIN rms_stock_count_session sess ON sess.id = s.session_id
                     WHERE s.product_id IS NOT NULL AND COALESCE(s.serial_normalized, '') <> ''
                       AND NOT COALESCE(s.ignored, false) AND s.scan_type <> 'ignored'
-                      AND sess.state <> 'cancel'
-                    ORDER BY s.product_id, s.serial_normalized, s.scanned_at DESC, s.id DESC
+                      AND sess.state NOT IN ('cancel', 'done')
+                    ORDER BY s.product_id, s.serial_normalized, sess.company_id, s.scanned_at DESC, s.id DESC
                 ), count_units AS (
                     SELECT DISTINCT ON (s.id) s.*, l.id AS lot_id
                     FROM latest_scans s
@@ -86,16 +101,17 @@ class UnitStateBoard(models.Model):
                     WHERE NOT EXISTS (
                         SELECT 1 FROM stock_units st
                         WHERE st.product_id = s.product_id AND st.serial_key = s.serial_key
+                          AND st.company_id = s.company_id
                     )
                 ), reservations AS (
-                    SELECT DISTINCT ON (serial.lot_id) serial.lot_id, so.id AS order_id,
-                           so.user_id, so.validity_date
+                    SELECT DISTINCT ON (serial.lot_id, so.company_id) serial.lot_id,
+                           so.company_id, so.id AS order_id, so.user_id, so.validity_date
                     FROM sale_order_line_serial serial
                     JOIN sale_order_line line ON line.id = serial.sale_order_line_id
                     JOIN sale_order so ON so.id = line.order_id
                     -- Igual que rms_product_state: cualquier pedido no cancelado bloquea la caja.
                     WHERE so.state <> 'cancel'
-                    ORDER BY serial.lot_id, so.id DESC, serial.id DESC
+                    ORDER BY serial.lot_id, so.company_id, so.id DESC, serial.id DESC
                 ), board AS (
                     SELECT u.*, pt.categ_id, pt.list_price, pp.default_code,
                            COALESCE(pt.name->>'es_ES', pt.name->>'en_US') AS product_name,
@@ -119,7 +135,8 @@ class UnitStateBoard(models.Model):
                        b.company_id, b.board_state, NULLIF(lot.custom_price, 0) AS unit_price,
                        b.list_price, company.currency_id,
                        CASE WHEN b.board_state = 'demo' THEN 'not_for_sale'
-                            WHEN reservation.order_id IS NOT NULL THEN 'reserved'
+                            WHEN EXISTS (SELECT 1 FROM reservations any_reservation
+                                         WHERE any_reservation.lot_id = b.lot_id) THEN 'reserved'
                             ELSE 'free' END AS situation,
                        reservation.user_id AS reserved_user_id,
                        reservation.order_id AS reserved_order_id,
@@ -130,6 +147,7 @@ class UnitStateBoard(models.Model):
                 LEFT JOIN stock_warehouse wh ON wh.id = b.warehouse_id
                 LEFT JOIN stock_lot lot ON lot.id = b.lot_id
                 LEFT JOIN reservations reservation ON reservation.lot_id = b.lot_id
+                    AND reservation.company_id = b.company_id
                 WHERE b.board_state IS NOT NULL
             )
         """)
