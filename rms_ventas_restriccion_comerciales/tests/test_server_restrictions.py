@@ -219,6 +219,9 @@ class TestServerRestrictions(TransactionCase):
         def pricelist_node():
             arch = self.env['sale.order'].with_user(self.user).get_view(view_type='form')['arch']
             return etree.fromstring(arch).xpath("//field[@name='pricelist_id']")[0]
+        # Como en las bases reales: «Listas de precios» está activado para todos los
+        # usuarios internos. En una base recién creada no lo está y Odoo oculta el campo.
+        self.user.group_ids |= self.env.ref('product.group_product_pricelist')
         node = pricelist_node()
         self.assertEqual(node.get('readonly'), '1')
         self.assertNotEqual(node.get('invisible'), '1')
