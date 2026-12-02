@@ -46,17 +46,19 @@ class TestSatReportsV6(TransactionCase):
         self.assertIn('Diagnóstico gratuito.', receipt.text_content())
         self.assertIn('Firma del cliente:', receipt.text_content())
 
-    def test_equipment_and_bag_labels_wrap_names_inside_fixed_heights(self):
+    def test_equipment_and_bag_labels_fit_and_keep_barcode(self):
+        """Pegatina 50x29: una línea por dato recortada con «…» si no cabe y código de barras dentro."""
         for xmlid, bag in (('rms_repair_sat.action_report_label_equipment', False),
                            ('rms_repair_sat.action_report_label_bag', True)):
             with self.subTest(bag=bag):
                 document = self._html(xmlid)
                 text = document.text_content()
-                self.assertIn(self.customer.name, text)
-                self.assertIn(self.product.name, text)
                 self.assertEqual('BOLSA ACCESORIOS' in text, bag)
-                containers = document.xpath("//div[contains(@style, 'width:47mm')]")
+                self.assertIn(self.repair.name, text)
+                for name in [self.customer.name] + ([] if bag else [self.product.display_name]):
+                    shown = name if len(name) <= 40 else name[:39] + '…'
+                    self.assertIn(shown, text)
+                containers = document.xpath("//div[contains(@style, 'width:47mm') and contains(@style, 'height:25.5mm')]")
                 self.assertEqual(len(containers), 1)
-                self.assertIn('height:25.5mm', containers[0].get('style'))
-                self.assertEqual(len(containers[0].xpath(".//div[contains(@style, 'white-space:normal') and contains(@style, 'word-wrap:break-word')]")), 2)
-                self.assertEqual(len(containers[0].xpath(".//div[contains(@style, 'width:44mm') and contains(@style, 'height:7mm')]")), 1)
+                self.assertFalse(containers[0].xpath(".//*[contains(@style, 'position:absolute')]"))
+                self.assertTrue(containers[0].xpath(".//img"), 'falta el código de barras')
