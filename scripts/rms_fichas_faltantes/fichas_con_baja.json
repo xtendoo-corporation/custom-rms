@@ -1,0 +1,287 @@
+[
+ {
+  "code": "212000008-0000000050",
+  "acc": "212000008",
+  "dep": "281200000",
+  "exp": "681000000",
+  "start": "2011-10-19",
+  "value": 3583.05,
+  "pct": 25.0,
+  "fin": "2014-12-18",
+  "name": "Instalaciones tÈcnicas - Documento: T.110.11 Proveedor: 174000700 Código ubicación: SEVILLA Código naturaleza: 212 Tipo: INSTALACIONES TECNICAS Grupo de amortización: 01 TÌtulo grupo: PAVIMENTOS Motivo de baja: ROTURA",
+  "baja": "2019-12-31",
+  "color": "roja",
+  "row": 76,
+  "depr": 3583.05,
+  "cuadro": [],
+  "excel_pending": null
+ },
+ {
+  "code": "217000014-0000000053",
+  "acc": "217000014",
+  "dep": "281700053",
+  "exp": "681000000",
+  "start": "2016-10-11",
+  "value": 1347.11,
+  "pct": 25.0,
+  "fin": "2018-12-10",
+  "name": "Equipos para procesos de información - Código ubicación: SEVILLA Código naturaleza: 217 Tipo: EQUIPOS PARA PROCESO DE INFORMACION Grupo de amortización: 19 TÌtulo grupo: EQUIPOS PARA PROCESOS DE INFORMACION Motivo de baja: ROBO",
+  "baja": "2018-12-14",
+  "color": "roja",
+  "row": 348,
+  "depr": 1347.11,
+  "cuadro": [],
+  "excel_pending": null
+ },
+ {
+  "code": "218000014-0000000055",
+  "acc": "218000014",
+  "dep": "281800055",
+  "exp": "681000000",
+  "start": "2016-10-21",
+  "value": 10938.01,
+  "pct": 16.0,
+  "fin": "2023-01-20",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: VENTA",
+  "baja": "2020-07-14",
+  "color": "roja",
+  "row": 679,
+  "depr": 10938.01,
+  "cuadro": [],
+  "excel_pending": "5388.71"
+ },
+ {
+  "code": "218000014-0000000056",
+  "acc": "218000014",
+  "dep": "281800056",
+  "exp": "681000000",
+  "start": "2016-10-21",
+  "value": 10938.02,
+  "pct": 16.0,
+  "fin": "2023-02-20",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: VENTA",
+  "baja": "2020-07-14",
+  "color": "roja",
+  "row": 688,
+  "depr": 10938.02,
+  "cuadro": [],
+  "excel_pending": "5403.07"
+ },
+ {
+  "code": "218000014-0000000066",
+  "acc": "218000014",
+  "dep": "281800066",
+  "exp": "681000000",
+  "start": "2018-01-01",
+  "value": 27010.98,
+  "pct": 16.0,
+  "fin": "2024-04-01",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: VENTA",
+  "baja": "2018-03-14",
+  "color": "roja",
+  "row": 705,
+  "depr": 27010.98,
+  "cuadro": [],
+  "excel_pending": null
+ },
+ {
+  "code": "218000014-0000000070",
+  "acc": "218000014",
+  "dep": "281801600",
+  "exp": "681000000",
+  "start": "2018-09-01",
+  "value": 20565.12,
+  "pct": 16.0,
+  "fin": "2024-11-30",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: VENTA",
+  "baja": "2020-08-14",
+  "color": "roja",
+  "row": 707,
+  "depr": 20565.12,
+  "cuadro": [],
+  "excel_pending": "16154.63"
+ },
+ {
+  "code": "218000014-0000000075",
+  "acc": "218000014",
+  "dep": "281800068",
+  "exp": "681000000",
+  "start": "2019-10-29",
+  "value": 17309.36,
+  "pct": 16.0,
+  "fin": "2026-01-28",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: ROBO",
+  "baja": "2023-01-01",
+  "color": "roja",
+  "row": 715,
+  "depr": 17309.36,
+  "cuadro": [],
+  "excel_pending": "8455.94"
+ },
+ {
+  "code": "218000014-0000000080",
+  "acc": "218000014",
+  "dep": "281800069",
+  "exp": "681000000",
+  "start": "2019-01-01",
+  "value": 18170.29,
+  "pct": 16.0,
+  "fin": "2025-04-02",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: VENTA",
+  "baja": "2019-04-08",
+  "color": "roja",
+  "row": 741,
+  "depr": 18170.29,
+  "cuadro": [],
+  "excel_pending": null
+ },
+ {
+  "code": "218000014-0000000088",
+  "acc": "218000014",
+  "dep": "281800039",
+  "exp": "681000000",
+  "start": "2007-10-01",
+  "value": 18779.24,
+  "pct": 16.0,
+  "fin": "2013-12-31",
+  "name": "Elementos de transporte - Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS Motivo de baja: VENTA",
+  "baja": "2017-05-05",
+  "color": "roja",
+  "row": 743,
+  "depr": 18779.24,
+  "cuadro": [],
+  "excel_pending": null
+ },
+ {
+  "code": "218000014-0000000090",
+  "acc": "218000014",
+  "dep": "281800070",
+  "exp": "681000000",
+  "start": "2021-05-27",
+  "value": 200.0,
+  "pct": 16.0,
+  "fin": "2027-08-26",
+  "name": "Elementos de transporte - PEUGEOT 207 8742GMN Código ubicación: SEVILLA Código naturaleza: 218 Tipo: ELEMENTOS DE TRANSPORTE Grupo de amortización: 10 TÌtulo grupo: ELEMENTOS DE TRANSPORTES EXTERNOS",
+  "baja": "2025-01-28",
+  "color": "verde",
+  "row": 751,
+  "depr": 179.34,
+  "cuadro": [
+   [
+    "2027-12-31",
+    20.66
+   ]
+  ],
+  "excel_pending": "82.25"
+ },
+ {
+  "code": "218000014-0000000116",
+  "acc": "218000014",
+  "dep": "281800000",
+  "exp": "681000000",
+  "start": "2024-11-08",
+  "value": 27233.06,
+  "pct": 16.0,
+  "fin": "2031-02-07",
+  "name": "Elementos de transporte - PEUGEOT 3008 N3008 ALLURE HYBRID 136 eDCS6 7349MWB",
+  "baja": "2026-04-01",
+  "color": "verde",
+  "row": 768,
+  "depr": 9356.04,
+  "cuadro": [
+   [
+    "2027-12-31",
+    4357.29
+   ],
+   [
+    "2028-12-31",
+    4357.29
+   ],
+   [
+    "2029-12-31",
+    4357.29
+   ],
+   [
+    "2030-12-31",
+    4357.29
+   ],
+   [
+    "2031-12-31",
+    447.86
+   ]
+  ],
+  "excel_pending": "21132.880000000001"
+ },
+ {
+  "code": "218000014-0000000118",
+  "acc": "218000014",
+  "dep": "281800000",
+  "exp": "681000000",
+  "start": "2024-10-01",
+  "value": 22893.4,
+  "pct": 16.0,
+  "fin": "2031-01-31",
+  "name": "Elementos de transporte - PEUGEOT RIFTER ALLURE BUSINESS STANDARD BLUEHDI 130 3872MVK",
+  "baja": "2025-10-01",
+  "color": "verde",
+  "row": 777,
+  "depr": 8241.57,
+  "cuadro": [
+   [
+    "2027-12-31",
+    3662.94
+   ],
+   [
+    "2028-12-31",
+    3662.94
+   ],
+   [
+    "2029-12-31",
+    3662.94
+   ],
+   [
+    "2030-12-31",
+    3662.94
+   ],
+   [
+    "2031-12-31",
+    0.07
+   ]
+  ],
+  "excel_pending": "19220.61"
+ },
+ {
+  "code": "218000015-0000000112",
+  "acc": "218000015",
+  "dep": "281800015",
+  "exp": "681000000",
+  "start": "2023-12-05",
+  "value": 12217.36,
+  "pct": 16.0,
+  "fin": "2030-03-04",
+  "name": "PEUGEOT RIFTER 2018 ACTIVE STANDARD BLUEHDI 1957KWX - PEUGEOT RIFTER 2018 ACTIVE STANDARD BLUEHDI 1957KWX",
+  "baja": "2025-03-21",
+  "color": "verde",
+  "row": 818,
+  "depr": 6006.22,
+  "cuadro": [
+   [
+    "2027-12-31",
+    1954.78
+   ],
+   [
+    "2028-12-31",
+    1954.78
+   ],
+   [
+    "2029-12-31",
+    1954.78
+   ],
+   [
+    "2030-12-31",
+    346.8
+   ]
+  ],
+  "excel_pending": "9684.5499999999993"
+ }
+]
