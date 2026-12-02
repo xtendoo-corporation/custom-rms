@@ -1,6 +1,6 @@
 {
     'name': 'RMS Consulta de configuración (Ajustes y Facturación)',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Hidden/Tools',
     'summary': 'Grupo que muestra los menús de Ajustes › Compañías y Facturación › Configuración '
                'sin dar permisos de administración.',
@@ -12,7 +12,7 @@ plan contable, etc.), por lo que no puede modificar la configuración.
     """,
     'author': 'Custom RMS',
     'license': 'LGPL-3',
-    'depends': ['account', 'contacts'],
+    'depends': ['account', 'contacts', 'stock'],
     'data': [
         'security/security.xml',
         'data/menus.xml',

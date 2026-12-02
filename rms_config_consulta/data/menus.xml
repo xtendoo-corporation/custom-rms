@@ -13,4 +13,8 @@
     <record id="account.menu_action_account_journal_form" model="ir.ui.menu">
         <field name="group_ids" eval="[(4, ref('rms_config_consulta.group_rms_config_consulta'))]"/>
     </record>
+    <!-- Inventario › Informes (movimientos de producto): solo visibilidad; las ACL de lectura de Inventario/Usuario ya bastan. -->
+    <record id="stock.menu_warehouse_report" model="ir.ui.menu">
+        <field name="group_ids" eval="[(4, ref('rms_config_consulta.group_rms_config_consulta'))]"/>
+    </record>
 </odoo>
