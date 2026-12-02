@@ -137,7 +137,7 @@ class TestRmsRepairSat(TransactionCase):
         original = alt.rms_used_alternative_of_id
         self.assertEqual(original.price_unit, 100.0)
         repair.action_rms_choose_used()
-        self.assertEqual(repair.rms_stage, 'repair')
+        self.assertEqual(repair.rms_stage, 'quoted')
         self.assertEqual(alt.product_uom_qty, 1)
         self.assertEqual(original.product_uom_qty, 0)
         # El precio propio del lote no lleva descuentos.

@@ -29,7 +29,7 @@ class TestSatPanel(TransactionCase):
         self.assertEqual(len(repair.rms_stage_log_ids), 2)
         repair.rms_stage = 'diagnosis'
         self.assertEqual(len(repair.rms_stage_log_ids), 2)
-        repair.write({'state': 'confirmed'})
+        repair.write({'state': 'under_repair'})
         logs = repair.rms_stage_log_ids
         self.assertEqual(len(logs), 3)
         self.assertEqual(logs.filtered(lambda log: not log.date_out).stage, 'repair')

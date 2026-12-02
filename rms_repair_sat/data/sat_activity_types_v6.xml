@@ -1,0 +1,10 @@
+<odoo noupdate="1">
+    <record id="activity_type_sat_payment" model="mail.activity.type">
+        <field name="name">Cobrar reparación</field>
+        <field name="res_model">repair.order</field>
+    </record>
+    <record id="activity_type_sat_invoice" model="mail.activity.type">
+        <field name="name">Facturar reparación</field>
+        <field name="res_model">repair.order</field>
+    </record>
+</odoo>
