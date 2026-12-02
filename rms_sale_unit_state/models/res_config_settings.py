@@ -17,6 +17,7 @@ class ResConfigSettings(models.TransientModel):
 
     rms_sell_discontinued = fields.Boolean(string='Vender cajas nuevas de descontinuados')
     rms_only_in_stock = fields.Boolean(string='Ofrecer solo cajas en inventario')
+    rms_salesperson_boxes = fields.Boolean(string='Los comerciales pueden elegir cajas sin permiso de inventario')
     rms_safe_archive = fields.Boolean(string='Archivado seguro de descontinuados')
     rms_discontinued_discount = fields.Float(string='Descuento de descontinuados (%)', default=0.0)
 
@@ -42,7 +43,8 @@ class ResConfigSettings(models.TransientModel):
                       rms_discontinued_discount=discounts['discontinued'],
                       rms_sell_discontinued=_rms_feature_enabled(self.env, 'sell_discontinued'),
                       rms_only_in_stock=_rms_feature_enabled(self.env, 'only_in_stock'),
-                      rms_safe_archive=_rms_feature_enabled(self.env, 'safe_archive'))
+                      rms_safe_archive=_rms_feature_enabled(self.env, 'safe_archive'),
+                      rms_salesperson_boxes=_rms_feature_enabled(self.env, 'salesperson_boxes'))
         return result
 
     def set_values(self):
@@ -56,6 +58,7 @@ class ResConfigSettings(models.TransientModel):
             ('rms_sell_discontinued', 'sell_discontinued'),
             ('rms_only_in_stock', 'only_in_stock'),
             ('rms_safe_archive', 'safe_archive'),
+            ('rms_salesperson_boxes', 'salesperson_boxes'),
             ('rms_discontinued_discount', 'discontinued_discount'),
             ('rms_second_hand_discount', 'second_hand_discount'),
             ('rms_ex_demo_discount', 'ex_demo_discount'),

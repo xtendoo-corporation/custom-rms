@@ -1,6 +1,6 @@
 {
     'name': 'RMS Descuentos por estado de unidad',
-    'version': '19.0.1.1.1',
+    'version': '19.0.1.2.0',
     'summary': 'Descuentos configurables para unidades de 2ª Mano y Ex-Demo',
     'category': 'Sales/Sales',
     'author': 'RMS Pro Audio',

@@ -7,3 +7,5 @@ from . import stock_lot
 
 from . import product_template
 from . import stock_availability
+
+from . import salesperson_boxes
