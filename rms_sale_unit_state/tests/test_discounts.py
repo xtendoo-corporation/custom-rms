@@ -106,3 +106,108 @@ class TestSaleUnitStateDiscounts(TransactionCase):
         self._assert_discount(self._line(self.lot_second_hand), 0.0)
         settings = self.env['res.config.settings'].create({})
         self.assertAlmostEqual(settings.rms_second_hand_discount, 0.0)
+
+    def test_parameter_parsing_on_line_save(self):
+        params = self.env['ir.config_parameter'].sudo()
+        prefix = 'rms_sale_unit_state.'
+        params.set_param(prefix + 'second_hand_discount', '15')
+        for value, expected in (('true', 15), ('True', 15), ('1', 15),
+                                ('', 10), ('False', 10), ('0', 10)):
+            with self.subTest(value=value):
+                params.set_param(prefix + 'custom_discounts', value)
+                line = self._line(self.lot_second_hand)
+                self._assert_discount(line, expected)
+                line.serial_ids.unlink()
+        params.set_param(prefix + 'custom_discounts', 'true')
+        for value, expected in (('abc', 10), ('150', 10), ('15,5', 15.5),
+                                ('nan', 10), ('inf', 10), ('-1', 10)):
+            with self.subTest(value=value):
+                params.set_param(prefix + 'second_hand_discount', value)
+                line = self._line(self.lot_second_hand)
+                self._assert_discount(line, expected)
+                line.serial_ids.unlink()
+
+    def _triple_pricelist(self):
+        if 'discount1' not in self.env['sale.order.line']._fields:
+            self.skipTest('El descuento triple no está instalado')
+        selection = self.env['product.pricelist.item']._fields['compute_price'].selection
+        if callable(selection):
+            selection = selection(self.env['product.pricelist.item'])
+        if 'triple_discount' not in dict(selection):
+            self.skipTest('La tarifa de descuento triple no está instalada')
+        pricelist = self.env['product.pricelist'].create({
+            'name': 'Tarifa 30/10/0', 'currency_id': self.env.company.currency_id.id,
+        })
+        self.env['product.pricelist.item'].create({
+            'pricelist_id': pricelist.id, 'applied_on': '1_product',
+            'product_tmpl_id': self.product.product_tmpl_id.id,
+            'compute_price': 'triple_discount', 'discount1': 30, 'discount2': 10,
+            'discount3': 0, 'percent_price': 37, 'price_discount': 37,
+        })
+        self.order.pricelist_id = pricelist
+
+    def _reload_discounts(self, line):
+        fields = ['discount1', 'discount2', 'discount3', 'discount']
+        line.flush_recordset(fields)
+        line.invalidate_recordset(fields)
+
+    def test_update_prices_and_quantity_preserve_serial_discount(self):
+        self._triple_pricelist()
+        self._configure(True, second_hand=15)
+        line = self._line(self.lot_second_hand)
+        self.order.action_update_prices()
+        self._reload_discounts(line)
+        self._assert_discount(line, 15)
+        second_lot = self.env['stock.lot'].create({
+            'name': 'SERIE-SEGUNDA-MANO-2', 'product_id': self.product.id,
+            'product_state_id': self.lot_second_hand.product_state_id.id,
+            'custom_price': 60.0, 'company_id': self.env.company.id,
+        })
+        line.write({
+            'product_uom_qty': 2,
+            'serial_ids': [(0, 0, {'lot_id': second_lot.id})],
+        })
+        self._reload_discounts(line)
+        self._assert_discount(line, 15)
+
+    def test_update_prices_disabled_keeps_pricelist_behavior(self):
+        self._triple_pricelist()
+        self._configure(False)
+        line = self._line(self.lot_second_hand)
+        self._assert_discount(line, 10)
+        self.order.action_update_prices()
+        self._reload_discounts(line)
+        # Sin este módulo, actualizar precios aplica la tarifa 30/10/0 (total 37 %).
+        self.assertEqual((line.discount1, line.discount2, line.discount3), (30, 10, 0))
+        self.assertAlmostEqual(line.discount, 37)
+
+    def test_settings_without_changes_preserve_parameter_strings(self):
+        params = self.env['ir.config_parameter'].sudo()
+        originals = {
+            'rms_sale_unit_state.custom_discounts': 'True',
+            'rms_sale_unit_state.second_hand_discount': '15.50',
+            'rms_sale_unit_state.ex_demo_discount': '5.000',
+        }
+        for key, value in originals.items():
+            params.set_param(key, value)
+        self.env['res.config.settings'].create({}).execute()
+        for key, value in originals.items():
+            self.assertEqual(params.get_param(key), value)
+
+    def test_uninstall_hook_removes_only_own_parameters(self):
+        from odoo.addons.rms_sale_unit_state import uninstall_hook
+
+        params = self.env['ir.config_parameter'].sudo()
+        keys = [
+            'rms_sale_unit_state.custom_discounts',
+            'rms_sale_unit_state.second_hand_discount',
+            'rms_sale_unit_state.ex_demo_discount',
+        ]
+        for key in keys:
+            params.set_param(key, '1')
+        unrelated = 'rms_sale_unit_state_test.unrelated'
+        params.set_param(unrelated, 'keep')
+        uninstall_hook(self.env)
+        for key in keys:
+            self.assertFalse(params.search([('key', '=', key)]))
+        self.assertEqual(params.get_param(unrelated), 'keep')
