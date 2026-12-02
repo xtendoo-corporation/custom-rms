@@ -160,6 +160,26 @@ class TestSageFullCompanyImport(TransactionCase):
         self.assertEqual(unknown.unit_count, 4)
         self.assertEqual(set(snapshots.line_ids.mapped('warehouse_code')), {'AL1'})
 
+    def test_master_brand_takes_precedence_over_product_root(self):
+        other = self.env['product.category'].create({'name': 'Otra'})
+        moved_category = self.env['product.category'].create({
+            'name': 'Marca', 'parent_id': other.id,
+        })
+        self.digico.categ_id = moved_category
+        self.env['rms.sage.article'].create({
+            'code': 'DIG-SAGEFULL-DIG', 'name': 'Console',
+            'brand_categ_id': self.brands['DiGiCo'].id,
+        })
+        raw = (
+            'Almacén;Artículo;Lotes;Unidades;Precio\n'
+            'AL1;DIG-SAGEFULL-DIG;;1;2\n'
+        ).encode()
+        self._wizard(raw, scope='all').action_import()
+        snapshot = self._snapshots(raw)
+        self.assertEqual(len(snapshot), 1)
+        self.assertEqual(snapshot.brand_categ_id, self.brands['DiGiCo'])
+        self.assertEqual(snapshot.line_ids.product_id, self.digico)
+
     def test_replace_only_brands_in_file(self):
         old = self.env['rms.sage.snapshot'].create([
             {'name': 'Old ' + name, 'brand_categ_id': brand.id}

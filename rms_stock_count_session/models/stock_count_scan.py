@@ -798,6 +798,10 @@ class RmsStockCountScan(models.Model):
             "found_in_search": self.env.context.get("found_in_search", operator.search_mode),
         })
         inherited_product = vals.pop("_inherited_product", False)
+        request = operator.sudo().current_product_request_id
+        if (request and request.state == "pending" and vals["scan_type"] == "unknown"
+                and not vals.get("product_id")):
+            vals.update(product_request_id=request.id, message=request._pending_message())
         scan = self._create_scan(vals)
         if not self.env.context.get("sage_batch"):
             scan._compute_sage_suggestion()

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sage_product_request_list" model="ir.ui.view">
+        <field name="name">rms.sage.product.request.list</field><field name="model">rms.sage.product.request</field>
+        <field name="arch" type="xml"><list><field name="article_code"/><field name="article_name"/><field name="session_id"/><field name="operator_name"/><field name="state"/><field name="product_tmpl_id"/></list></field>
+    </record>
+    <record id="view_sage_product_request_form" model="ir.ui.view">
+        <field name="name">rms.sage.product.request.form</field><field name="model">rms.sage.product.request</field>
+        <field name="arch" type="xml"><form><header>
+            <button name="action_create_product" type="object" string="Dar de alta" class="btn-primary" invisible="state != 'pending' or not article_id"/>
+            <button name="action_use_product" type="object" string="Es este producto" invisible="state != 'pending'"/>
+            <button name="action_reject" type="object" string="Rechazar" invisible="state != 'pending'"/>
+            <field name="state" widget="statusbar"/>
+        </header><sheet><group><group><field name="article_id" readonly="1"/><field name="article_code" readonly="1"/><field name="article_name" readonly="1"/><field name="note" readonly="1"/></group>
+        <group><field name="session_id" readonly="1"/><field name="operator_name" readonly="1"/><field name="user_id" readonly="1"/><field name="product_tmpl_id" readonly="state != 'pending'"/><field name="rejection_reason" readonly="state != 'pending'"/></group></group>
+        <field name="scan_ids" readonly="1"><list><field name="code"/><field name="lot_name"/><field name="scan_type"/><field name="product_id"/><field name="message"/></list></field></sheet><chatter/></form></field>
+    </record>
+    <record id="view_sage_product_request_search" model="ir.ui.view"><field name="name">rms.sage.product.request.search</field><field name="model">rms.sage.product.request</field><field name="arch" type="xml"><search><field name="article_code"/><field name="article_name"/><filter name="pending" string="Pendientes" domain="[('state', '=', 'pending')]"/></search></field></record>
+    <record id="action_sage_product_requests" model="ir.actions.act_window"><field name="name">Altas pedidas</field><field name="res_model">rms.sage.product.request</field><field name="view_mode">list,form</field><field name="context">{'search_default_pending': 1}</field></record>
+    <menuitem id="menu_sage_product_requests" name="Altas pedidas" parent="menu_sage_root" action="action_sage_product_requests" sequence="15" groups="rms_stock_count_session.group_product_reviewer"/>
+</odoo>

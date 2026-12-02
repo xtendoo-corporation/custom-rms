@@ -182,7 +182,7 @@ patch(StockCountScan.prototype, {
             if (this.state.catalog && this.state.catalog.query === query) {
                 Object.assign(this.state.catalog, { loading: false, can_create: data.can_create, articles: data.articles });
                 if (data.articles.length === 1) {
-                    this.state.catalog.pick = data.articles[0];
+                    this.catalogPick(data.articles[0]);
                 }
             }
         } catch {
@@ -197,6 +197,9 @@ patch(StockCountScan.prototype, {
         const catalog = this.state.catalog;
         catalog.pick = catalog.pick && catalog.pick.id === article.id ? null : article;
         catalog.byQuantity = false;
+        catalog.tracking = "";
+        catalog.reference = article.reference;
+        catalog.name = article.name;
         catalog.note = null;
     },
 
@@ -205,7 +208,27 @@ patch(StockCountScan.prototype, {
         this.state.catalog = null;
     },
 
-    async catalogCreate() {
+    async catalogRequest(article = null) {
+        const catalog = this.state.catalog;
+        if (!catalog || catalog.busy) { return; }
+        catalog.busy = true;
+        try {
+            const op = this.state.operatorState.operator;
+            const result = await this._send(OPERATOR, "scanner_catalog_request", [[op.id], article ? article.id : false, catalog.requestNote || false]);
+            this.notification.add(result.message, { type: "warning" });
+            this.state.catalog = null;
+            this.state.panel = null;
+            this._scheduleProgress(0);
+        } catch (error) {
+            const kind = await this._errorKind(error);
+            catalog.note = kind === "user" ? ((error.data && error.data.message) || "No se puede pedir el alta.")
+                : "No se ha podido pedir el alta. Vuelve a intentarlo.";
+        } finally {
+            catalog.busy = false;
+        }
+    },
+
+    async catalogCreate(twinId = false) {
         const catalog = this.state.catalog;
         const article = catalog && catalog.pick;
         if (!article || catalog.busy) {
@@ -215,7 +238,7 @@ patch(StockCountScan.prototype, {
         catalog.busy = true;
         catalog.note = null;
         try {
-            const result = await this._send(OPERATOR, "scanner_catalog_create", [[op.id], article.id, catalog.byQuantity]);
+            const result = await this._send(OPERATOR, "scanner_catalog_create", [[op.id], article.id, catalog.tracking || false, catalog.reference, catalog.name, twinId || false]);
             if (result.status === "created" || result.status === "exists") {
                 this._applyState(result.state);
                 this.notification.add(

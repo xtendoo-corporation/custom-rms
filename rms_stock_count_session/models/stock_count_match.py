@@ -424,6 +424,14 @@ class RmsSageScannerProduct(models.Model):
     user_id = fields.Many2one("res.users", string="Creado por", readonly=True)
     by_quantity = fields.Boolean(string="Por cantidad (sin nº de serie)", readonly=True)
     reviewed = fields.Boolean(string="Revisado")
+    reviewed_by = fields.Many2one('res.users', string='Revisado por', readonly=True)
+    reviewed_date = fields.Datetime(string='Revisado el', readonly=True)
+
+    def write(self, vals):
+        if 'reviewed' in vals:
+            vals = dict(vals, reviewed_by=self.env.user.id if vals['reviewed'] else False,
+                        reviewed_date=fields.Datetime.now() if vals['reviewed'] else False)
+        return super().write(vals)
 
 
 class RmsStockCountOperator(models.Model):
@@ -440,7 +448,7 @@ class RmsStockCountOperator(models.Model):
         excluir por login en el parámetro
         rms_stock_count_session.no_scanner_create_logins (separados por comas)."""
         user = self.env.user
-        if not user.has_group("stock.group_stock_manager") or user.share:
+        if not user.has_group("rms_stock_count_session.group_product_reviewer") or user.share:
             return False
         blocked = self.env["ir.config_parameter"].sudo().get_param(
             "rms_stock_count_session.no_scanner_create_logins", "")
@@ -483,8 +491,11 @@ class RmsStockCountOperator(models.Model):
             info = Prepare._article_template(article, model)
             template = info["template"]
             product = template.with_context(active_test=False).product_variant_ids[:1]
+            defaults = self.env['rms.sage.product.create.wizard']._values_for_article(article)
+            wizard = self.env['rms.sage.product.create.wizard'].new(dict(defaults, article_id=article.id))
             result["articles"].append({
                 "id": article.id, "code": article.code, "name": article.name or "", "model": model,
+                "reference": defaults["reference"], "twins": [{"id": p._origin.id or p.id, "name": p.display_name} for p in wizard.twin_ids],
                 "brand": (article.brand_categ_id.name or brand_names.get(article.brand_name, Article.brand_categ_id).name
                           or (article.brand_name or "").title()),
                 "status": info["status"],  # missing | exists | archived | ambiguous
@@ -495,7 +506,7 @@ class RmsStockCountOperator(models.Model):
                 break
         return result
 
-    def scanner_catalog_create(self, article_id, by_quantity=False):
+    def scanner_catalog_create(self, article_id, tracking=False, reference=False, name=False, twin_id=False):
         """"Crear este producto": lo crea como "Preparar productos" (misma
         lógica), sin duplicar nunca; queda como producto actual del operario.
         Si ya existía, lo elige; si está archivado, lo dice y no lo reactiva."""
@@ -518,16 +529,23 @@ class RmsStockCountOperator(models.Model):
                     "message": "Hay varios productos con la referencia %s: elige el correcto en el buscador "
                                "o avisa al responsable. No se ha creado nada." % info["model"]}
         if status == "missing":
-            template = Prepare._create_from_article(article, by_quantity=bool(by_quantity))
-            status = "created"
-            template.sudo().message_post(body=(
-                "Creado desde el escáner del recuento %s por %s, artículo Sage %s"
-                % (self.session_id.name, self.env.user.name, article.code)))
-            self.env["rms.sage.scanner.product"].sudo().create({
-                "product_tmpl_id": template.id, "article_code": article.code, "article_name": article.name,
-                "session_id": self.session_id.id, "operator_name": self.name, "user_id": self.env.user.id,
-                "by_quantity": bool(by_quantity),
-            })
+            wizard_model = self.env['rms.sage.product.create.wizard']
+            defaults = wizard_model._values_for_article(article)
+            wizard = wizard_model.sudo().create(dict(defaults, article_id=article.id, operator_id=self.id,
+                reference=reference or defaults['reference'], name=name or defaults['name'], tracking_choice=tracking or False))
+            wizard = wizard.with_user(self.env.user)
+            if twin_id:
+                wizard.with_context(twin_id=twin_id).action_use_twin()
+                template = self.env['product.template'].sudo().browse(twin_id)
+                status = 'exists'
+            else:
+                wizard.action_create()
+                template = self.env['rms.sage.article.map'].sudo().search(
+                    [('article_code', '=', normalize_code(article.code))], limit=1).product_tmpl_id
+                status = 'created'
+                template.sudo().message_post(body=(
+                    "Creado desde el escáner del recuento %s por %s, artículo Sage %s"
+                    % (self.session_id.name, self.env.user.name, article.code)))
         product = template.product_variant_ids[:1]
         self.current_product_id = product
         return {"status": status, "product": self._product_payload(product),
