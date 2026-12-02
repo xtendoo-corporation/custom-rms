@@ -1,0 +1,7 @@
+<odoo>
+    <record id="unit_state_board_company_rule" model="ir.rule">
+        <field name="name">Equipos por estado: compañías permitidas</field>
+        <field name="model_id" ref="model_rms_unit_state_board"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

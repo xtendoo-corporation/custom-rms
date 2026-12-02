@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_unit_state_board_sales,unit.state.board.sales,model_rms_unit_state_board,sales_team.group_sale_salesman,1,0,0,0
+access_unit_state_board_stock,unit.state.board.stock,model_rms_unit_state_board,stock.group_stock_user,1,0,0,0

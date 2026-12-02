@@ -1,0 +1,63 @@
+<odoo>
+    <record id="unit_state_board_view_list" model="ir.ui.view">
+        <field name="name">rms.unit.state.board.list</field>
+        <field name="model">rms.unit.state.board</field>
+        <field name="arch" type="xml">
+            <list string="Equipos por estado" create="0" edit="0" delete="0" default_group_by="brand_id" open_form_view="0">
+                <field name="product_label"/>
+                <field name="serial"/>
+                <field name="warehouse_name"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="unit_price"/>
+                <field name="list_price"/>
+                <field name="situation" widget="badge" decoration-success="situation == 'free'" decoration-warning="situation == 'reserved'" decoration-danger="situation == 'not_for_sale'"/>
+                <field name="reserved_user_id"/>
+                <field name="reserved_until"/>
+                <field name="source" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="unit_state_board_view_form" model="ir.ui.view">
+        <field name="name">rms.unit.state.board.form</field>
+        <field name="model">rms.unit.state.board</field>
+        <field name="arch" type="xml">
+            <form string="Equipo por estado" create="0" edit="0" delete="0">
+                <sheet><group>
+                    <field name="product_label"/><field name="serial"/>
+                    <field name="board_state"/><field name="warehouse_name"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="unit_price"/><field name="list_price"/>
+                    <field name="situation"/><field name="reserved_user_id"/>
+                    <field name="reserved_until"/><field name="source"/>
+                </group></sheet>
+            </form>
+        </field>
+    </record>
+    <record id="unit_state_board_view_search" model="ir.ui.view">
+        <field name="name">rms.unit.state.board.search</field>
+        <field name="model">rms.unit.state.board</field>
+        <field name="arch" type="xml">
+            <search string="Equipos por estado">
+                <field name="product_name" string="Producto"/>
+                <field name="default_code"/>
+                <field name="serial"/>
+                <filter name="free" string="Solo libres" domain="[('situation', '=', 'free')]"/>
+                <filter name="stock" string="En stock" domain="[('source', '=', 'stock')]"/>
+                <filter name="count" string="Leído en recuento" domain="[('source', '=', 'count')]"/>
+                <searchpanel>
+                    <field name="board_state" select="one" enable_counters="1"/>
+                    <field name="brand_id" select="one" enable_counters="1"/>
+                    <field name="warehouse_id" select="one" enable_counters="1"/>
+                </searchpanel>
+            </search>
+        </field>
+    </record>
+    <record id="action_unit_state_board" model="ir.actions.act_window">
+        <field name="name">Equipos por estado</field>
+        <field name="res_model">rms.unit.state.board</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="unit_state_board_view_search"/>
+    </record>
+    <menuitem id="menu_unit_state_board_sales" name="Equipos por estado" parent="sale.sale_menu_root" action="action_unit_state_board" sequence="30" groups="sales_team.group_sale_salesman"/>
+    <menuitem id="menu_unit_state_board_stock" name="Equipos por estado" parent="stock.menu_warehouse_report" action="action_unit_state_board" sequence="90" groups="stock.group_stock_user"/>
+</odoo>
