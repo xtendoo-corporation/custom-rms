@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Solo se AÑADE el grupo a los menús existentes (los grupos originales siguen valiendo). -->
+    <record id="base.menu_administration" model="ir.ui.menu">
+        <field name="group_ids" eval="[(4, ref('rms_config_consulta.group_rms_config_consulta'))]"/>
+    </record>
+    <record id="account.menu_finance_configuration" model="ir.ui.menu">
+        <field name="group_ids" eval="[(4, ref('rms_config_consulta.group_rms_config_consulta'))]"/>
+    </record>
+    <record id="account.account_account_menu" model="ir.ui.menu">
+        <field name="group_ids" eval="[(4, ref('rms_config_consulta.group_rms_config_consulta'))]"/>
+    </record>
+    <record id="account.menu_action_account_journal_form" model="ir.ui.menu">
+        <field name="group_ids" eval="[(4, ref('rms_config_consulta.group_rms_config_consulta'))]"/>
+    </record>
+</odoo>

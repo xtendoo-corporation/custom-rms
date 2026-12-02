@@ -10,8 +10,8 @@ def intenta(label, fn, debe_pasar=True):
     sp = env.cr.savepoint()
     try:
         fn(); ok = True
-    except Exception:
-        ok = False
+    except Exception as ex:
+        ok = False; print('INFO', label, '->', repr(ex)[:150])
     finally:
         sp.rollback(); env.invalidate_all()
     chk(label + (' (permitido)' if debe_pasar else ' (denegado)'), ok == debe_pasar)
@@ -45,7 +45,7 @@ intenta('traspaso entre almacenes CON serie: crear y validar', traspaso(SQ.produ
 def ajuste():
     q = e['stock.quant'].with_context(inventory_mode=True).create({'product_id': NONE, 'location_id': src.id, 'inventory_quantity': 77})
     q.action_apply_inventory()
-    assert e['stock.quant'].with_context(inventory_mode=True).search([('product_id', '=', NONE), ('location_id', '=', src.id)]).quantity == 77
+    assert sum(e['stock.quant'].with_context(inventory_mode=True).search([('product_id', '=', NONE), ('location_id', '=', src.id), ('lot_id', '=', False)]).mapped('quantity')) == 77
 intenta('regularización: ajuste de stock aplicado', ajuste)
 def ajuste_serie():
     lot = e['stock.lot'].create({'name': 'ZZ-VERIF', 'product_id': SQ.product_id.id, 'company_id': 1})
@@ -57,10 +57,41 @@ intenta('crear ubicación', lambda: e['stock.location'].create({'name': 'zz', 'l
 intenta('editar ficha de producto', lambda: e['product.template'].browse(e['product.product'].browse(NONE).product_tmpl_id.id).write({'name': 'zz'}), False)
 intenta('categoría de producto (valoración)', lambda: e['product.category'].search([], limit=1).write({'name': 'zz'}), False)
 intenta('ajustes de Inventario (res.config.settings)', lambda: e['res.config.settings'].create({}).execute(), False)
-def borra_lote():
-    l = env['stock.lot'].sudo().create({'name': 'ZZ-DEL', 'product_id': SQ.product_id.id, 'company_id': 1})
-    e['stock.lot'].browse(l.id).unlink()
-intenta('borrar nº de serie (stock.lot unlink)', borra_lote, True)  # INFO: stock_user lo permite (ver informe)
+def lote_crear_modificar():
+    l = e['stock.lot'].create({'name': 'ZZ-CM', 'product_id': SQ.product_id.id, 'company_id': 1})
+    l.write({'name': 'ZZ-CM2', 'ref': 'x'})
+    assert l.name == 'ZZ-CM2'
+intenta('stock.lot: crear y modificar', lote_crear_modificar)
+def borra_lote_nuevo():
+    l = e['stock.lot'].create({'name': 'ZZ-DEL', 'product_id': SQ.product_id.id, 'company_id': 1})
+    l.unlink()
+intenta('stock.lot: borrar un lote que ella misma creó', borra_lote_nuevo, False)
+def borra_lote_ajeno():
+    e['stock.lot'].search([('quant_ids', '=', False)], limit=1).unlink()
+intenta('stock.lot: borrar un lote existente sin stock', borra_lote_ajeno, False)
+def borra_lote_manager():
+    l = env['stock.lot'].sudo().create({'name': 'ZZ-DEL2', 'product_id': SQ.product_id.id, 'company_id': 1})
+    l.with_user(env['res.users'].sudo().search([('group_ids', 'in', env.ref('stock.group_stock_manager').id), ('share', '=', False)], limit=1)).unlink()
+intenta('stock.lot: un Inventario/Administrador SÍ puede borrar', borra_lote_manager)
+chk('grupos: RMS - Consulta de configuración', env.ref('rms_config_consulta.group_rms_config_consulta') in user.group_ids)
+chk('grupos: NO Facturación/Administrador', env.ref('account.group_account_manager') not in user.group_ids)
+chk('grupos: NO Access Rights (erp_manager)', env.ref('base.group_erp_manager') not in user.group_ids)
+vis0 = e['ir.ui.menu']._visible_menu_ids()
+for x in ('base.menu_administration', 'base.menu_action_res_company_form', 'account.menu_finance_configuration', 'account.menu_action_account_form', 'account.menu_action_account_journal_form', 'account.menu_action_payment_term_form', 'account.account_analytic_def_account', 'account.menu_action_account_payment_mode_form' if env.ref('account.menu_action_account_payment_mode_form', raise_if_not_found=False) else 'account.menu_finance_configuration'):
+    chk('menú visible: ' + x, env.ref(x).id in vis0)
+chk('menú NO visible: Ajustes › Ajustes generales', env.ref('base.menu_config').id not in vis0 if env.ref('base.menu_config', raise_if_not_found=False) else True)
+chk('menú NO visible: Facturación › Configuración › Ajustes', env.ref('account.menu_account_config').id not in vis0)
+intenta('escribir en un diario', lambda: e['account.journal'].search([], limit=1).write({'name': 'zz'}), False)
+intenta('escribir en la compañía (SII)', lambda: e['res.company'].browse(1).write({'name': 'zz'}), False)
+intenta('escribir en plan contable', lambda: e['account.account'].search([], limit=1).write({'name': 'zz'}), False)
+intenta('escribir en condiciones de pago', lambda: e['account.payment.term'].search([], limit=1).write({'name': 'zz'}), False)
+intenta('crear usuario', lambda: e['res.users'].create({'name': 'zz', 'login': 'zz@zz.zz'}), False)
+intenta('dar grupos a su propio usuario', lambda: user.with_user(U).write({'group_ids': [(4, env.ref('base.group_system').id)]}), False)
+ctx_all = dict(e.context, allowed_company_ids=env['res.company'].sudo().search([]).ids)
+ee = env(user=U, context=ctx_all)
+chk('calendario fiscal: sigue los proyectos', len(ee['project.project'].search([('name', 'ilike', 'Calendario fiscal')])) >= 7)
+n = ee['project.task'].search_count([('project_id.name', 'ilike', 'Calendario fiscal')])
+chk('calendario fiscal: ve tareas (%d)' % n, n >= 78)
 vis = e['ir.ui.menu']._visible_menu_ids()
 chk('NO ve Inventario/Reporting ni Configuration (solo manager)', not any(env.ref(x).id in vis for x in ('stock.menu_stock_config_settings', 'stock.menu_warehouse_report')))
 print('RESUMEN fallos=%d' % fails)
