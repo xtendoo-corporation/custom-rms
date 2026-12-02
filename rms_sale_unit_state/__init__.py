@@ -2,9 +2,7 @@ from . import models
 
 
 def uninstall_hook(env):
-    keys = [
-        'rms_sale_unit_state.custom_discounts',
-        'rms_sale_unit_state.second_hand_discount',
-        'rms_sale_unit_state.ex_demo_discount',
-    ]
-    env['ir.config_parameter'].sudo().search([('key', 'in', keys)]).unlink()
+    params = env['ir.config_parameter'].search([
+        ('key', '=like', 'rms_sale_unit_state.%'),
+    ])
+    params.filtered(lambda param: param.key.startswith('rms_sale_unit_state.')).unlink()
