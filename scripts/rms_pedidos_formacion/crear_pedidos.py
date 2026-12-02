@@ -63,6 +63,8 @@ def find_partner(d):
     P = env["res.partner"]
     if d.get("partner_id"):
         return P.browse(d["partner_id"]).exists()
+    if not d.get("vat"):
+        return P
     return P.search([("vat", "=", d["vat"]), ("active", "=", True)], limit=1)
 
 
