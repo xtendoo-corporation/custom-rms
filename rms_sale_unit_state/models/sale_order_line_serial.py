@@ -19,7 +19,18 @@ class SaleOrderLineSerial(models.Model):
         if not _rms_feature_enabled(self.env, 'sell_discontinued'):
             return super().create(vals_list)
         records = super().create(vals_list)
-        for rec in records:
+        records._rms_check_box_price()
+        return records
+
+    def _rms_check_box_price(self):
+        for rec in self:
             if _rms_is_discontinued_box(rec.lot_id) and (not rec.lot_id.custom_price or not rec.price_unit):
                 raise ValidationError('Pon el precio de esta caja antes de presupuestarla')
-        return records
+
+    def write(self, vals):
+        if not _rms_feature_enabled(self.env, 'sell_discontinued'):
+            return super().write(vals)
+        result = super().write(vals)
+        if 'lot_id' in vals or 'price_unit' in vals:
+            self._rms_check_box_price()
+        return result

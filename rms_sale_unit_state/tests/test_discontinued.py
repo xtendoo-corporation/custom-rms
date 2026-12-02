@@ -238,7 +238,170 @@ class TestDiscontinuedSales(TransactionCase):
             self.params.set_param(key, '0')
         self.env['res.config.settings'].create({}).execute()
         self.assertEqual(self.params.get_param(full[1]), '0')
+        self.params.set_param('rms_sale_unit_state.extra_key', 'yes')
         self.params.set_param('rms_sale_unit_state_test.keep', 'yes')
+        self.env['res.config.settings'].create({}).execute()
+        self.assertEqual([self.params.get_param(key) for key in full], ['0'] * 4)
         uninstall_hook(self.env)
-        self.assertFalse(self.params.search([('key', 'in', full)]))
+        self.assertFalse(self.params.search([('key', '=like', 'rms_sale_unit_state.%')]))
         self.assertEqual(self.params.get_param('rms_sale_unit_state_test.keep'), 'yes')
+
+    def test_effective_states_cannot_be_mixed(self):
+        self._set('sell_discontinued', True)
+        demo = self._make_lot('DEMO-MEZCLA', self.product, 80,
+                              self.env.ref('rms_product_state.state_ex_demo'))
+        other_box = self._make_lot('CAJA-MEZCLA', self.product, 90)
+        line = self._line()
+        serial = self._serial(line, self.lot)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self._serial(line, demo)
+        other_line = self._line()
+        demo_serial = self._serial(other_line, demo)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            demo_serial.write({'sale_order_line_id': line.id})
+        demo2 = self._make_lot('DEMO-MEZCLA-2', self.product, 85,
+                               self.env.ref('rms_product_state.state_ex_demo'))
+        other_line.write({'product_uom_qty': 2, 'serial_ids': [(0, 0, {'lot_id': demo2.id})]})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            demo_serial.write({'lot_id': other_box.id})
+        # La validación explícita de la línea también debe detectar una mezcla
+        # preexistente, incluso si se hubiese insertado por una vía externa.
+        self.env.cr.execute('UPDATE sale_order_line_serial SET sale_order_line_id = %s WHERE id = %s',
+                            (line.id, demo_serial.id))
+        self.env.cr.execute('UPDATE sale_order_line SET product_uom_qty = 2 WHERE id = %s', (line.id,))
+        (line | other_line).invalidate_recordset(['serial_ids', 'product_uom_qty'])
+        demo_serial.invalidate_recordset(['sale_order_line_id'])
+        with self.assertRaises(ValidationError):
+            line._check_serial_ids_consistency()
+
+    def test_box_price_checked_on_write(self):
+        self._set('sell_discontinued', True)
+        serial = self._serial(self._line(), self.lot)
+        free = self._make_lot('CAJA-SIN-PRECIO-CAMBIO', self.product, 0)
+        with self.assertRaisesRegex(ValidationError, 'Pon el precio de esta caja'), self.env.cr.savepoint():
+            serial.write({'lot_id': free.id})
+        with self.assertRaisesRegex(ValidationError, 'Pon el precio de esta caja'), self.env.cr.savepoint():
+            serial.write({'price_unit': 0})
+        # El base sustituye el precio por custom_price si el comercial lo tiene bloqueado.
+        from unittest.mock import patch
+        with patch.object(type(serial), '_lock_prices', return_value=True):
+            with self.assertRaisesRegex(ValidationError, 'Pon el precio de esta caja'), self.env.cr.savepoint():
+                serial.write({'lot_id': free.id})
+
+    def test_only_in_stock_ignores_unrelated_write(self):
+        self._set('sell_discontinued', True)
+        self._set('only_in_stock', True)
+        self._stock(self.lot)
+        serial = self._serial(self._line(), self.lot)
+        self.env['stock.quant']._update_available_quantity(self.product, self.stock, -1, lot_id=self.lot)
+        serial.write({'price_unit': 110})
+        self.assertEqual(serial.price_unit, 110)
+        serial.write({'lot_id': self.lot.id})  # no ha cambiado realmente
+        empty = self._make_lot('OTRA-SIN-STOCK', self.product, 45)
+        with self.assertRaisesRegex(ValidationError, 'Este equipo no está en el inventario'), self.env.cr.savepoint():
+            serial.write({'lot_id': empty.id})
+
+    def test_stock_validation_groups_lots_per_company(self):
+        from unittest.mock import patch
+        from odoo.addons.rms_sale_unit_state.models import stock_availability
+
+        self._set('sell_discontinued', True)
+        self._set('only_in_stock', True)
+        lots = self.lot
+        for number in range(4):
+            lots |= self._make_lot('LOTE-AGRUPADO-%s' % number, self.product, 50)
+        for lot in lots:
+            self._stock(lot)
+        lines = [self._line() for _lot in lots]
+        vals = [{'sale_order_line_id': line.id, 'lot_id': lot.id} for line, lot in zip(lines, lots)]
+        original = stock_availability._lots_in_stock
+        with patch.object(stock_availability, '_lots_in_stock', wraps=original) as check:
+            self.env['sale.order.line.serial'].create(vals)
+        self.assertEqual(check.call_count, 1)
+
+    def test_archive_protection_queries_are_grouped(self):
+        from unittest.mock import patch
+        from odoo.sql_db import Cursor
+
+        self._set('safe_archive', True)
+        products = self.env['product.product'].create([{
+            'name': 'Agrupado %s' % number, 'is_storable': True,
+            'product_state_id': self.discontinued.id,
+        } for number in range(25)])
+        templates = products.product_tmpl_id
+        templates[5:].active = False
+        # Las protecciones se calculan una vez por tanda de productos (no por producto).
+        Template = type(self.env['product.template'])
+        original = Template._rms_archive_protection_sets
+        calls = []
+
+        def counted(records):
+            calls.append(len(records))
+            return original(records)
+
+        with patch.object(Template, '_rms_archive_protection_sets', counted):
+            self.env['product.template']._cron_archive_discontinued_products()
+            five = len(calls)
+            templates[5:].active = True
+            calls.clear()
+            self.env['product.template']._cron_archive_discontinued_products()
+            twenty_five = len(calls)
+        self.assertGreater(five, 0, 'No se ha calculado ninguna protección')
+        self.assertEqual(twenty_five, five, (five, twenty_five))
+        self.assertTrue(all(templates.mapped('active')), 'Sin movimientos no se archiva')
+
+    def test_computes_skip_sync_when_flags_off(self):
+        from unittest.mock import patch
+        self._set('sell_discontinued', True)
+        line = self._line()
+        self._serial(line, self.lot)
+        self._set('sell_discontinued', False)
+        with patch.object(type(line), '_sync_serial_state_discount', autospec=True) as sync:
+            line._compute_discount()
+            if 'discount1' in line._fields:
+                line._compute_discount1()
+        sync.assert_not_called()
+
+    def test_quantity_change_sync_is_bounded(self):
+        from unittest.mock import patch
+        self._set('sell_discontinued', True)
+        line = self._line()
+        self._serial(line, self.lot)
+        original = type(line)._sync_serial_state_discount
+        calls = []
+
+        def counted(records):
+            calls.append(records.ids)
+            return original(records)
+
+        with patch.object(type(line), '_sync_serial_state_discount', counted):
+            # Una cantidad distinta activaría la restricción de número de series;
+            # se devuelve al valor válido dentro de la misma escritura de series.
+            second = self._make_lot('CAJA-CONTADOR', self.product, 60)
+            line.write({'product_uom_qty': 2, 'serial_ids': [(0, 0, {'lot_id': second.id})]})
+            self.env.flush_all()
+        self.assertGreater(len(calls), 0)
+        self.assertLessEqual(len(calls), 12, 'Sincronizaciones: %s' % len(calls))
+
+    def test_salesperson_can_select_and_add_box(self):
+        from odoo.tests.common import new_test_user
+        self._set('sell_discontinued', True)
+        salesman = new_test_user(self.env, login='rms_box_salesperson',
+                                 groups='base.group_user,sales_team.group_sale_salesman,stock.group_stock_user')
+        # El selector de rms_product_state busca en stock.lot con los permisos del usuario: hoy
+        # un comercial necesita Inventario/Usuario para usarlo (limitación del módulo base).
+        self.order.user_id = salesman
+        line = self._line()
+        line = line.with_user(salesman)
+        action = line.action_open_serial_selector()
+        self.assertEqual(action['res_model'], 'sale.order.line.serial.selector.wizard')
+        wizard = self.env[action['res_model']].with_user(salesman).create({
+            'sale_order_line_id': line.id, 'state_code': 'discontinued',
+        })
+        self.assertIn(self.lot.id, [candidate['id'] for candidate in wizard.lot_candidates])
+        serial = self.env['sale.order.line.serial'].with_user(salesman).create({
+            'sale_order_line_id': line.id, 'lot_id': self.lot.id,
+        })
+        self.env.flush_all()
+        self.assertEqual(serial.price_unit, self.lot.custom_price)
+        self.assertEqual(line.price_unit, self.lot.custom_price)

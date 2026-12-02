@@ -2,6 +2,7 @@ import logging
 import math
 
 from odoo import api, models
+from odoo.exceptions import ValidationError
 from odoo.tools.misc import str2bool
 
 from .feature_flags import _rms_feature_enabled
@@ -32,6 +33,12 @@ def _rms_is_discontinued_box(lot):
                 and lot.product_state_id.code in (False, 'new'))
 
 
+def _rms_effective_serial_state(serial):
+    if _rms_is_discontinued_box(serial.lot_id):
+        return 'discontinued'
+    return serial.lot_id.product_state_id.code or 'new'
+
+
 def _rms_unit_state_settings(env):
     params = env['ir.config_parameter'].sudo()
     raw = params.get_param(PARAM_PREFIX + 'custom_discounts', 'False')
@@ -47,22 +54,41 @@ def _rms_unit_state_settings(env):
 class SaleOrderLine(models.Model):
     _inherit = 'sale.order.line'
 
+    def _rms_common_serial_state(self):
+        self.ensure_one()
+        states = {_rms_effective_serial_state(serial) for serial in self.serial_ids}
+        if len(states) > 1:
+            raise ValidationError('Todos los números de serie de la línea deben estar en el mismo estado.')
+        return next(iter(states), False)
+
+    @api.constrains('serial_ids', 'product_uom_qty')
+    def _check_serial_ids_consistency(self):
+        if not _rms_feature_enabled(self.env, 'sell_discontinued'):
+            return super()._check_serial_ids_consistency()
+        for line in self:
+            line._rms_common_serial_state()
+        return super()._check_serial_ids_consistency()
+
     @api.depends('product_id', 'product_uom_id', 'product_uom_qty', 'serial_ids', 'serial_ids.price_unit')
     def _compute_price_unit(self):
         if not _rms_feature_enabled(self.env, 'sell_discontinued'):
             return super()._compute_price_unit()
+        for line in self:
+            line._rms_common_serial_state()
         result = super()._compute_price_unit()
-        for line in self.filtered(lambda l: l.serial_ids and all(
-                _rms_is_discontinued_box(serial.lot_id) for serial in l.serial_ids)):
+        for line in self.filtered(lambda l: l._rms_common_serial_state() == 'discontinued'):
             price = sum(line.serial_ids.mapped('price_unit')) / len(line.serial_ids)
             line.price_unit = price
             line.technical_price_unit = price
         return result
 
     def _sync_serial_state_discount(self):
+        discontinued_active = _rms_feature_enabled(self.env, 'sell_discontinued')
+        if discontinued_active:
+            for line in self:
+                line._rms_common_serial_state()
         result = super()._sync_serial_state_discount()
         active, discounts = _rms_unit_state_settings(self.env)
-        discontinued_active = _rms_feature_enabled(self.env, 'sell_discontinued')
         if not active and not discontinued_active:
             return result
         if discontinued_active:
@@ -77,10 +103,9 @@ class SaleOrderLine(models.Model):
                 line.price_unit
                 line.write({'price_unit': 0.0, 'technical_price_unit': 0.0})
                 continue
-            state = line.serial_ids[0].product_state_id.code if line.serial_ids else False
-            if discontinued_active and line.serial_ids and all(
-                    _rms_is_discontinued_box(serial.lot_id) for serial in line.serial_ids):
-                state = 'discontinued'
+            state = (line._rms_common_serial_state() if discontinued_active else
+                     (line.serial_ids[0].product_state_id.code if line.serial_ids else False))
+            if discontinued_active and state == 'discontinued':
                 price = sum(line.serial_ids.mapped('price_unit')) / len(line.serial_ids)
                 # Resolver primero cualquier recálculo pendiente del precio.
                 line.price_unit
@@ -99,12 +124,13 @@ class SaleOrderLine(models.Model):
     def _compute_discount1(self):
         result = super()._compute_discount1()
         active, _discounts = _rms_unit_state_settings(self.env)
+        discontinued_active = _rms_feature_enabled(self.env, 'sell_discontinued')
+        if not active and not discontinued_active:
+            return result
         if not self.env.context.get('rms_syncing_serial_state_discount'):
             lines = self.filtered('serial_ids')
             if not active:
-                lines = lines.filtered(lambda line: _rms_feature_enabled(
-                    self.env, 'sell_discontinued') and all(
-                        _rms_is_discontinued_box(serial.lot_id) for serial in line.serial_ids))
+                lines = lines.filtered(lambda line: line._rms_common_serial_state() == 'discontinued')
             if lines:
                 lines.with_context(rms_syncing_serial_state_discount=True)._sync_serial_state_discount()
         return result
@@ -113,12 +139,13 @@ class SaleOrderLine(models.Model):
     def _compute_discount(self):
         result = super()._compute_discount()
         active, _discounts = _rms_unit_state_settings(self.env)
+        discontinued_active = _rms_feature_enabled(self.env, 'sell_discontinued')
+        if not active and not discontinued_active:
+            return result
         if not self.env.context.get('rms_syncing_serial_state_discount'):
             lines = self.filtered('serial_ids')
             if not active:
-                lines = lines.filtered(lambda line: _rms_feature_enabled(
-                    self.env, 'sell_discontinued') and all(
-                        _rms_is_discontinued_box(serial.lot_id) for serial in line.serial_ids))
+                lines = lines.filtered(lambda line: line._rms_common_serial_state() == 'discontinued')
             if lines:
                 lines.with_context(rms_syncing_serial_state_discount=True)._sync_serial_state_discount()
         return result

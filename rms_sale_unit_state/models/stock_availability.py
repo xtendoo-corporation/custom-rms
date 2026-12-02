@@ -10,25 +10,24 @@ def _lots_in_stock(env, lots, company):
     """Existencias físicas netas por lote en ubicaciones internas de la empresa."""
     if not lots or not company:
         return set()
-    quants = env['stock.quant'].sudo().search([
+    groups = env['stock.quant']._read_group([
         ('lot_id', 'in', lots.ids),
         ('location_id.usage', '=', 'internal'),
         ('location_id.company_id', '=', company.id),
-    ])
-    quantities = defaultdict(float)
-    for quant in quants:
-        quantities[quant.lot_id.id] += quant.quantity
-    return {lot_id for lot_id, qty in quantities.items() if qty > 0}
+    ], ['lot_id'], ['quantity:sum'])
+    return {lot.id for lot, qty in groups if lot and qty > 0}
 
 
 class SaleOrderLineSerial(models.Model):
     _inherit = 'sale.order.line.serial'
 
     def _rms_check_stock(self):
+        by_company = defaultdict(lambda: self.env['sale.order.line.serial'])
         for rec in self:
-            if rec.lot_id.id not in _lots_in_stock(
-                self.env, rec.lot_id, rec.sale_order_line_id.order_id.company_id
-            ):
+            by_company[rec.sale_order_line_id.order_id.company_id] |= rec
+        for company, records in by_company.items():
+            available = _lots_in_stock(self.env, records.mapped('lot_id'), company)
+            if any(rec.lot_id.id not in available for rec in records):
                 raise ValidationError('Este equipo no está en el inventario: no se puede presupuestar')
 
     @api.model_create_multi
@@ -42,8 +41,14 @@ class SaleOrderLineSerial(models.Model):
     def write(self, vals):
         if not _rms_feature_enabled(self.env, 'only_in_stock'):
             return super().write(vals)
+        if not {'lot_id', 'sale_order_line_id'} & vals.keys():
+            return super().write(vals)
+        previous = {rec.id: (rec.lot_id.id, rec.sale_order_line_id.order_id.company_id.id)
+                    for rec in self}
         result = super().write(vals)
-        self._rms_check_stock()
+        changed = self.filtered(lambda rec: previous[rec.id] != (
+            rec.lot_id.id, rec.sale_order_line_id.order_id.company_id.id))
+        changed._rms_check_stock()
         return result
 
 

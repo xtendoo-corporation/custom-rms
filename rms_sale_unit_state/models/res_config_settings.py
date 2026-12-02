@@ -50,7 +50,7 @@ class ResConfigSettings(models.TransientModel):
         self._check_unit_state_discounts()
         current = self.get_values()
         result = super().set_values()
-        params = self.env['ir.config_parameter'].sudo()
+        params = self.env['ir.config_parameter']
         for field, key in (
             ('rms_custom_discounts', 'custom_discounts'),
             ('rms_sell_discontinued', 'sell_discontinued'),
