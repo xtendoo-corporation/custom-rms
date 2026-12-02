@@ -41,7 +41,7 @@ DEFS = [
                 ("MOD-DMI-AVB", 1, 607.46, 0), ("MOD-DMI-DANTE2", 2, 607.465, 0)],
          exp=(34742.59, 0.0, 34742.59)),
     dict(key="12-MEYER", partner_id=MEYER_PARTNER_ID, cur="USD", date="2026-11-12 10:00:00",
-         partner_ref="102313", rms="4407", fp_name="Extra-community",
+         partner_ref="102313", rms="4407",
          lines=[("40.274.969.01", 12, 64.00, 3), ("09.274.001.01", 12, 1468.00, 3),
                 ("09.297.001.07", 12, 2284.00, 3)],
          exp=(44418.24, 0.0, 44418.24)),
@@ -85,11 +85,35 @@ def snapshot(po):
                         l.tax_ids.mapped("name"), l.price_subtotal) for l in po.order_line])
 
 
+# Ficha del tercero de Meyer: valores previos (snapshot en ~/backups/rms) que restaura el revert
+FICHA_PRE = {23394: dict(fp=False, cur=False)}
+FICHA_PAYABLE_ID = 816  # cuenta a pagar 400000000: no se toca, solo se comprueba
+
+
+def ajustar_ficha(partner):
+    """Posición fiscal Extra-community y divisa de compra USD, sin tocar nada más."""
+    pc = partner.with_company(CO)
+    fp = env["account.fiscal.position"].search([("name", "=", "Extra-community"), ("company_id", "=", 1)], limit=1)
+    usd = env["res.currency"].search([("name", "=", "USD")], limit=1)
+    payable = pc.property_account_payable_id.id
+    if not pc.property_account_position_id:
+        pc.property_account_position_id = fp
+    if not pc.property_purchase_currency_id:
+        pc.property_purchase_currency_id = usd
+    if pc.property_account_payable_id.id != payable:
+        raise ValueError("la cuenta a pagar ha cambiado")
+    rep.setdefault("ficha", []).append((partner.id, pc.property_account_position_id.name,
+                                        pc.property_purchase_currency_id.name,
+                                        pc.property_account_payable_id.code))
+
+
 def create(d):
     partner = find_partner(d)
     if not partner:
         rep["pending"].append((d["key"], "tercero no encontrado / no indicado"))
         return
+    if d.get("partner_id") and not find_po(d, partner):
+        ajustar_ficha(partner)
     if find_po(d, partner):
         rep["skipped"].append((d["key"], find_po(d, partner).name))
         return
@@ -104,9 +128,6 @@ def create(d):
     vals = dict(partner_id=partner.id, currency_id=cur.id, date_order=d["date"],
                 partner_ref=d["partner_ref"], origin=origin_of(d), note=NOTE % d["rms"],
                 company_id=1, user_id=dani.id, order_line=lines)
-    if d.get("fp_name") and not partner.with_company(CO).property_account_position_id:
-        fp = env["account.fiscal.position"].search([("name", "=", d["fp_name"]), ("company_id", "=", 1)], limit=1)
-        vals["fiscal_position_id"] = fp.id
     po = PO.create(vals)
     po.flush_recordset()
     got = (po.amount_untaxed, po.amount_tax, po.amount_total)
@@ -184,6 +205,13 @@ elif MODE == "revert":
         pickings.unlink()
         po.unlink()
         rep["created"].append(dict(deleted=info))
+    for pid, pre in FICHA_PRE.items():  # restaura la ficha si seguimos viendo lo que puso el script
+        pc = env["res.partner"].browse(pid).with_company(CO)
+        if pc.property_account_position_id.name == "Extra-community" and not pre["fp"]:
+            pc.property_account_position_id = False
+        if pc.property_purchase_currency_id.name == "USD" and not pre["cur"]:
+            pc.property_purchase_currency_id = False
+        rep.setdefault("ficha_restaurada", []).append(pid)
     env.cr.commit()
     rep["after"] = counts()
 print("@@JSON@@" + json.dumps(rep, default=str, ensure_ascii=False) + "@@END@@")
