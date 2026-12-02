@@ -88,6 +88,35 @@ class RmsTrainingLesson(models.Model):
         self.ensure_one()
         self.write({"video_file": base64.b64encode(data_bytes), "video_filename": filename})
 
+    # Odoo guarda el binario con el tipo que adivina del contenido y para los MP4
+    # suele quedar "application/octet-stream": Chrome los reproduce igual, pero
+    # Safari (Mac, iPhone, iPad) no. Se fija el tipo según la extensión.
+    VIDEO_MIMETYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+
+    def _rms_fix_video_mimetype(self):
+        attachments = self.env["ir.attachment"].sudo().search([
+            ("res_model", "=", self._name), ("res_id", "in", self.ids), ("res_field", "=", "video_file")])
+        names = {lesson.id: (lesson.video_filename or "").lower() for lesson in self}
+        for attachment in attachments:
+            name = names.get(attachment.res_id, "")
+            mimetype = next((m for ext, m in self.VIDEO_MIMETYPES.items() if name.endswith(ext)), None)
+            if mimetype and attachment.mimetype != mimetype:
+                attachment.mimetype = mimetype
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        lessons = super().create(vals_list)
+        # Sin leer el binario (puede pesar varios MB): basta con buscar su adjunto.
+        if any(vals.get("video_file") for vals in vals_list):
+            lessons._rms_fix_video_mimetype()
+        return lessons
+
+    def write(self, vals):
+        result = super().write(vals)
+        if "video_file" in vals or "video_filename" in vals:
+            self._rms_fix_video_mimetype()
+        return result
+
     # --- A quién se le muestra -------------------------------------------
     # No hay rutas "por departamento": cada lección declara qué permiso
     # real de Odoo hace falta para poder hacer lo que explica, y cada

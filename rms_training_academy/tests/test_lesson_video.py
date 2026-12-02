@@ -41,3 +41,16 @@ class TestLessonVideo(TransactionCase):
         self.assertEqual(self.lesson.with_user(self.internal).video_file, base64.b64encode(b'fake mp4'))
         with self.assertRaises(AccessError):
             self.lesson.with_user(self.portal).read(['video_file'])
+
+    def test_video_mimetype_follows_extension(self):
+        """Safari no reproduce application/octet-stream: el tipo sale de la extensión."""
+        Attachment = self.env['ir.attachment'].sudo()
+
+        def mimetype():
+            return Attachment.search([('res_model', '=', 'rms.training.lesson'), ('res_id', '=', self.lesson.id),
+                                      ('res_field', '=', 'video_file')]).mimetype
+
+        self.lesson._rms_set_video('formacion.mp4', b'\x00\x00\x00\x18ftypmp42 contenido de prueba')
+        self.assertEqual(mimetype(), 'video/mp4')
+        self.lesson._rms_set_video('formacion.webm', b'\x1aE\xdf\xa3 contenido de prueba')
+        self.assertEqual(mimetype(), 'video/webm')
