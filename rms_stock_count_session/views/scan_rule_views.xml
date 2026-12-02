@@ -93,6 +93,7 @@
         <field name="inherit_id" ref="product.product_template_form_view"/>
         <field name="arch" type="xml">
             <page name="inventory" position="inside">
+                <group><field name="rms_sage_references" readonly="1"/></group>
                 <group string="Códigos alternativos de escaneo" name="rms_scan_alias">
                     <field name="rms_scan_alias_ids" nolabel="1" colspan="2">
                         <list editable="bottom">

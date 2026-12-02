@@ -13,3 +13,5 @@ from . import sage_checklist
 from . import sage_checklist_qty
 from . import stock_count_list
 from . import stock_count_match
+
+from . import sage_product_request

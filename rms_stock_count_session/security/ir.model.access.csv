@@ -34,3 +34,7 @@ access_rms_sage_serial_move_manager,rms.sage.serial.move.manager,model_rms_sage_
 access_rms_sage_sync_run_manager,rms.sage.sync.run.manager,model_rms_sage_sync_run,stock.group_stock_manager,1,1,1,0
 access_rms_sage_mismatch_export_manager,rms.sage.mismatch.export.manager,model_rms_sage_mismatch_export,stock.group_stock_manager,1,1,1,1
 access_rms_sage_scanner_product_manager,rms.sage.scanner.product.manager,model_rms_sage_scanner_product,stock.group_stock_manager,1,1,0,1
+
+access_rms_sage_product_request_reviewer,rms.sage.product.request.reviewer,model_rms_sage_product_request,rms_stock_count_session.group_product_reviewer,1,1,1,0
+access_rms_sage_product_create_wizard_reviewer,rms.sage.product.create.wizard.reviewer,model_rms_sage_product_create_wizard,rms_stock_count_session.group_product_reviewer,1,1,1,1
+access_rms_sage_product_create_twin_reviewer,rms.sage.product.create.twin.reviewer,model_rms_sage_product_create_twin,rms_stock_count_session.group_product_reviewer,1,1,1,1

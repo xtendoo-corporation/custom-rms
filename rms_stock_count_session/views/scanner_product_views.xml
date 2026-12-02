@@ -19,6 +19,8 @@
                 <field name="operator_name"/>
                 <field name="user_id"/>
                 <field name="reviewed"/>
+                <field name="reviewed_by" optional="show"/>
+                <field name="reviewed_date" optional="show"/>
             </list>
         </field>
     </record>
@@ -56,5 +58,22 @@
 
     <menuitem id="menu_sage_scanner_products" name="Productos creados desde el escáner"
               parent="menu_sage_group_config" action="action_sage_scanner_products" sequence="15"
-              groups="stock.group_stock_manager"/>
+              groups="rms_stock_count_session.group_product_reviewer"/>
+    <record id="view_category_sage_ref_mask" model="ir.ui.view">
+        <field name="name">product.category.sage.ref.mask</field><field name="model">product.category</field>
+        <field name="inherit_id" ref="product.product_category_form_view"/>
+        <field name="arch" type="xml"><xpath expr="//field[@name='parent_id']" position="after"><field name="rms_ref_mask" invisible="parent_id"/></xpath></field>
+    </record>
+    <record id="view_sage_product_create_wizard_form" model="ir.ui.view">
+        <field name="name">rms.sage.product.create.wizard.form</field>
+        <field name="model">rms.sage.product.create.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Dar de alta">
+                <group><field name="article_id"/><field name="request_id" invisible="1"/><field name="operator_id" invisible="1"/>
+                    <field name="reference"/><field name="name"/><field name="brand_id"/><field name="tracking_choice" widget="radio" required="1"/></group>
+                <field name="twin_line_ids" readonly="1"><list><field name="product_tmpl_id"/><button name="action_use_twin" type="object" string="Es este"/></list></field>
+                <footer><button name="action_create" type="object" string="Dar de alta" class="btn-primary"/><button string="Cancelar" special="cancel"/></footer>
+            </form>
+        </field>
+    </record>
 </odoo>

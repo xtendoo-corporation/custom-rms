@@ -157,6 +157,47 @@ class ProductTemplate(models.Model):
         "rms.product.scan.alias", "product_tmpl_id", string="Códigos alternativos de escaneo",
     )
 
+    rms_sage_references = fields.Char(
+        string="Referencias en Sage", compute="_compute_rms_sage_references",
+    )
+
+    def _compute_rms_sage_references(self):
+        mappings = self.env["rms.sage.article.map"].sudo().search([
+            ("product_tmpl_id", "in", self.ids),
+        ], order="article_code")
+        for template in self:
+            template.rms_sage_references = ", ".join(
+                mappings.filtered(lambda mapping: mapping.product_tmpl_id == template).mapped("article_code")
+            )
+
+    def _rms_preserve_sage_references(self, products, new_code):
+        """Guarda las correspondencias existentes antes de cambiar la referencia."""
+        Line = self.env["rms.sage.stock.line"].sudo()
+        Map = self.env["rms.sage.article.map"].sudo()
+        Alias = self.env["rms.product.scan.alias"].sudo()
+        for product in products:
+            template = product.product_tmpl_id
+            old_code = product.default_code
+            normalized = normalize_code(old_code)
+            if normalized and normalize_code(new_code) and not Alias.search_count([
+                ("product_tmpl_id", "=", template.id), ("code_normalized", "=", normalized),
+            ]):
+                Alias.create({"product_tmpl_id": template.id, "code": old_code,
+                              "note": "Referencia anterior"})
+            codes = set(Line.search([("product_id", "=", product.id)]).mapped("article_normalized")) - {False, ""}
+            existing = set(Map.search([("article_code", "in", list(codes))]).mapped("article_code"))
+            for code in codes - existing:
+                Map.create({"article_code": code, "product_tmpl_id": template.id})
+
+    def write(self, vals):
+        if "default_code" in vals:
+            templates = self.with_context(active_test=False).filtered(
+                lambda template: len(template.product_variant_ids) == 1
+                and template.product_variant_ids.default_code != vals["default_code"]
+            )
+            self._rms_preserve_sage_references(templates.mapped("product_variant_ids"), vals["default_code"])
+        return super().write(vals)
+
 
 class ProductProduct(models.Model):
     _inherit = "product.product"
@@ -164,6 +205,12 @@ class ProductProduct(models.Model):
     rms_default_code_normalized = fields.Char(
         compute="_compute_rms_default_code_normalized", store=True, index=True,
     )
+
+    def write(self, vals):
+        if "default_code" in vals:
+            changed = self.filtered(lambda product: product.default_code != vals["default_code"])
+            changed.product_tmpl_id._rms_preserve_sage_references(changed, vals["default_code"])
+        return super().write(vals)
 
     @api.depends("default_code")
     def _compute_rms_default_code_normalized(self):

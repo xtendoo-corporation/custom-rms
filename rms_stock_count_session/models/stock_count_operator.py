@@ -725,11 +725,20 @@ class RmsStockCountOperator(models.Model):
         query = (query or "").strip()
         domain = [("is_storable", "=", True)]
         if query:
+            normalized = normalize_code(query)
+            aliases = self.env["rms.product.scan.alias"].sudo().search([
+                ("code_normalized", "ilike", normalized),
+            ]) if normalized else self.env["rms.product.scan.alias"]
+            mappings = self.env["rms.sage.article.map"].sudo().search([
+                ("article_code", "ilike", normalized),
+            ]) if normalized else self.env["rms.sage.article.map"]
+            template_ids = (aliases.product_tmpl_id | mappings.product_tmpl_id).ids
             domain += [
-                "|", "|",
+                "|", "|", "|",
                 ("name", "ilike", query),
                 ("default_code", "ilike", query),
                 ("barcode", "ilike", query),
+                ("product_tmpl_id", "in", template_ids),
             ]
         products = self.env["product.product"].search(domain, limit=limit, order="name")
         return [self._product_payload(p) for p in products]

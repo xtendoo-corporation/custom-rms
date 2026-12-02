@@ -150,8 +150,8 @@ class StockCountSageImport(models.TransientModel):
             match = resolved[(val['article_code'], val['model_code'], val['state'])]
             val.update(match, sage_warehouse_id=wh_map.get(val['warehouse_code'], False))
             brand = self.brand_categ_id.id if self.scope == 'brand' else (
-                product_brands.get(match['product_id'])
-                or master_brands.get(normalize_code(val['article_code']))
+                master_brands.get(normalize_code(val['article_code']))
+                or product_brands.get(match['product_id'])
                 or prefix_brands.get(article_prefix(val['article_code'])))
             if not brand:
                 if not unknown:

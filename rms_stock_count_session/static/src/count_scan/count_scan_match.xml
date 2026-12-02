@@ -60,7 +60,11 @@
                 </div>
                 <div t-elif="!cat.articles.length" class="o_rms_cs_catalog_warn o_rms_cs_catalog_missing" role="alert">
                     <i class="fa fa-exclamation-triangle"/>
-                    No está en el catálogo de Sage. Apunta la referencia de la caja y avisa al responsable.
+                    No está en el catálogo de Sage. Describe el producto para pedir su alta.
+                    <input class="form-control" placeholder="Referencia o descripción del producto" t-att-value="cat.requestNote or ''"
+                           t-on-input="(ev) => { cat.requestNote = ev.target.value; }"/>
+                    <button class="btn btn-warning" t-att-disabled="cat.busy or !cat.requestNote" t-on-click="() => this.catalogRequest()">Pedir alta</button>
+                    <div t-if="cat.note" t-esc="cat.note"/>
                 </div>
                 <ul t-else="" class="list-group list-group-flush">
                     <t t-foreach="cat.articles" t-as="article" t-key="article.id">
@@ -91,19 +95,28 @@
                                 <b t-esc="article.model"/>: avisa al responsable.
                             </div>
                             <t t-elif="cat.can_create">
-                                <div>Este producto no existe en Odoo. Se creará como <b t-esc="article.name or article.model"/>
-                                    (referencia <b t-esc="article.model"/><t t-if="article.brand">, marca <t t-esc="article.brand"/></t>).</div>
-                                <label class="o_rms_cs_catalog_check">
-                                    <input type="checkbox" t-att-checked="cat.byQuantity"
-                                           t-on-change="(ev) => { this.state.catalog.byQuantity = ev.target.checked; }"/>
-                                    Va por cantidad, sin nº de serie
+                                <div>Confirma los datos del producto:</div>
+                                <label>Referencia <input class="form-control" t-model="cat.reference"/></label>
+                                <label>Nombre <input class="form-control" t-model="cat.name"/></label>
+                                <div>Marca: <b t-esc="article.brand"/></div>
+                                <label>Seguimiento
+                                    <select class="form-select" t-model="cat.tracking">
+                                        <option value="">Elige el seguimiento</option>
+                                        <option value="serial">Con nº de serie</option>
+                                        <option value="none">Por cantidad</option>
+                                    </select>
                                 </label>
-                                <button class="btn btn-success btn-lg o_rms_cs_catalog_create" t-att-disabled="cat.busy" t-on-click="catalogCreate">
+                                <div t-if="article.twins.length">Posibles gemelos:
+                                    <div t-foreach="article.twins" t-as="twin" t-key="twin.id">
+                                        <t t-esc="twin.name"/> <button class="btn btn-outline-primary" t-att-disabled="cat.busy" t-on-click="() => this.catalogCreate(twin.id)">Es este</button>
+                                    </div>
+                                </div>
+                                <button class="btn btn-success btn-lg o_rms_cs_catalog_create" t-att-disabled="cat.busy" t-on-click="() => this.catalogCreate()">
                                     <i class="fa" t-att-class="cat.busy ? 'fa-circle-o-notch fa-spin' : 'fa-plus'"/> Crear este producto</button>
                             </t>
                             <div t-else="" class="o_rms_cs_catalog_warn o_rms_cs_catalog_ask" role="alert">
-                                <i class="fa fa-exclamation-triangle"/> Este producto no existe en Odoo: avisa al responsable.
-                                Mientras tanto puedes seguir leyendo otras cosas.
+                                <i class="fa fa-exclamation-triangle"/> Este producto no existe en Odoo.
+                                <button class="btn btn-warning" t-att-disabled="cat.busy" t-on-click="() => this.catalogRequest(article)">Pedir alta</button>
                             </div>
                             <div t-if="cat.note" class="o_rms_cs_catalog_warn o_rms_cs_catalog_note" role="alert" t-esc="cat.note"/>
                         </li>

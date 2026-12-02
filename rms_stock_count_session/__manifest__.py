@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'RMS Recuento cruzado (varios operarios)',
-    'version': '19.0.2.19.1',
+    'version': '19.0.2.20.1',
     'category': 'Inventory/Inventory',
     'summary': (
         'Varias personas recorren el almacén escaneando con PDA o móvil y '
@@ -33,6 +33,7 @@ Recuento cruzado con varios operarios
         'security/ir.model.access.csv',
         'data/sage_warehouse_data.xml',
         'data/sage_brand_prefix_data.xml',
+        'data/sage_reference_mask_data.xml',
         'data/ir_sequence_data.xml',
         'data/rms_scan_rule_data.xml',
         'report/stock_count_cross_report.xml',
@@ -45,6 +46,7 @@ Recuento cruzado con varios operarios
         'views/sage_article_views.xml',
         'views/sage_live_views.xml',
         'views/sage_menus.xml',
+        'views/sage_product_request_views.xml',
         'views/sage_mismatch_views.xml',
         'views/sage_qty_views.xml',
         'views/scanner_product_views.xml',

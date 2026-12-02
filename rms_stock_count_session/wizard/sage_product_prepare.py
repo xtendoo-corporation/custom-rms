@@ -3,6 +3,7 @@
 (caso 3: el checklist necesita que cada nº de serie de Sage tenga producto y
 que ese producto se siga por nº de serie)."""
 from collections import defaultdict
+import re
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
@@ -166,7 +167,7 @@ class SageProductPrepare(models.TransientModel):
         return {'model': model, 'template': Template.browse(), 'status': 'missing'}
 
     @api.model
-    def _create_from_article(self, article, by_quantity=False):
+    def _create_from_article(self, article, by_quantity=False, reference=None, name=None):
         """Crea el producto de un artículo del maestro de Sage que no tiene
         existencias (no hay líneas de las que partir), igual que
         action_create_products: nombre y marca del maestro, alias apuntado y
@@ -181,13 +182,36 @@ class SageProductPrepare(models.TransientModel):
             article.code_normalized)
         brand = self.env['product.category'].sudo().browse(brand_id) if brand_id else sudo._unknown_brand()
         template = self.env['product.template'].sudo().create(
-            self._new_template_vals(model, article.name or model, brand, not by_quantity))
+            dict(self._new_template_vals(reference or model, name or article.name or model, brand, not by_quantity),
+                 product_state_id=self.env.ref('rms_product_state.state_discontinued').id))
         Map = self.env['rms.sage.article.map'].sudo()
         code = normalize_code(article.code)
         if code and not Map.search_count([('article_code', '=', code)], limit=1):
             Map.create({'article_code': code, 'product_tmpl_id': template.id})
-        lines = self.env['rms.sage.stock.line'].sudo().search(
-            ['|', ('article_normalized', '=', code), ('model_normalized', '=', normalize_code(model))])
+        # La identidad es el código completo sin la marca de estado, no el
+        # modelo sin prefijo de marca: dos marcas pueden compartir modelo.
+        def base_code(value):
+            value = (value or '').strip()
+            value = re.sub(r'^(?:D-|2M-|DEMO-)', '', value, flags=re.IGNORECASE)
+            value = re.sub(r'[-. ]DEMO$', '', value, flags=re.IGNORECASE)
+            return normalize_code(value)
+
+        base = base_code(article.code)
+        Article = self.env['rms.sage.article'].sudo()
+        related_articles = Article.search([]).filtered(lambda a: base_code(a.code) == base)
+        brands = Article._brands_by_article(related_articles.mapped('code'))
+        codes = {code}
+        if brand_id:
+            codes.update(a.code_normalized for a in related_articles
+                         if brands.get(a.code_normalized) == brand_id)
+        line_domain = [('brand_categ_id', '=', brand_id)] if brand_id else [('article_normalized', '=', code)]
+        lines = self.env['rms.sage.stock.line'].sudo().search(line_domain).filtered(
+            lambda line: base_code(line.article_code) == base
+            and (not brands.get(line.article_normalized) or brands[line.article_normalized] == brand_id))
+        codes.update(lines.mapped('article_normalized'))
+        for related_code in codes - {False, ''}:
+            if not Map.search_count([('article_code', '=', related_code)], limit=1):
+                Map.create({'article_code': related_code, 'product_tmpl_id': template.id})
         if lines:
             lines._resolve_products()
             self.env['rms.stock.count.scan'].sudo()._refresh_sage_suggestions(
@@ -242,3 +266,142 @@ class SageStockLine(models.Model):
             'views': [(False, 'form')], 'target': 'new',
             'context': {'default_line_ids': [(6, 0, lines.ids)]},
         }
+
+
+class SageProductCreateWizard(models.TransientModel):
+    _name = 'rms.sage.product.create.wizard'
+    _description = 'Dar de alta un producto de Sage'
+
+    article_id = fields.Many2one('rms.sage.article', required=True, readonly=True)
+    request_id = fields.Many2one('rms.sage.product.request', readonly=True)
+    operator_id = fields.Many2one('rms.stock.count.operator', readonly=True)
+    reference = fields.Char(string='Referencia', required=True)
+    name = fields.Char(string='Nombre', required=True)
+    brand_id = fields.Many2one('product.category', string='Marca', readonly=True)
+    tracking_choice = fields.Selection([('serial', 'Con nº de serie'), ('none', 'Por cantidad')], string='Seguimiento')
+    twin_ids = fields.Many2many('product.template', compute='_compute_twins', string='Posibles gemelos')
+    twin_line_ids = fields.One2many('rms.sage.product.create.twin', 'wizard_id', string='Posibles gemelos')
+
+    @api.model
+    def _values_for_article(self, article):
+        model = self.env['rms.sage.product.prepare']._article_template(article)['model']
+        brand_id = self.env['rms.sage.article'].sudo()._brands_by_article([article.code]).get(article.code_normalized)
+        brand = self.env['product.category'].sudo().browse(brand_id)
+        while brand.parent_id:
+            brand = brand.parent_id
+        mask = brand.rms_ref_mask or ''
+        if model.isdigit() and mask.count('#') == len(model):
+            digits = iter(model)
+            model = ''.join(next(digits) if c == '#' else c for c in mask)
+        return {'reference': model, 'name': article.name or model, 'brand_id': brand.id or False}
+
+    @api.model
+    def default_get(self, names):
+        vals = super().default_get(names)
+        article = self.env['rms.sage.article'].sudo().browse(vals.get('article_id') or self.env.context.get('default_article_id')).exists()
+        if article:
+            vals.update({k: v for k, v in self._values_for_article(article).items() if k in names})
+        return vals
+
+    @api.depends('article_id', 'brand_id')
+    def _compute_twins(self):
+        for wizard in self:
+            words = set(re.findall(r'[A-Z0-9]+', ((wizard.article_id.name or '') + ' ' + (wizard.article_id.code or '')).upper()))
+            words = {w for w in words if len(w) >= 2}
+            candidates = self.env['product.template'].sudo().search([('active', '=', True), ('categ_id', 'child_of', wizard.brand_id.id)]) if wizard.brand_id else self.env['product.template']
+            scored = []
+            for product in candidates:
+                root = product.categ_id
+                while root.parent_id:
+                    root = root.parent_id
+                if root != wizard.brand_id:
+                    continue
+                shared = words & set(re.findall(r'[A-Z0-9]+', ((product.name or '') + ' ' + (product.default_code or '')).upper()))
+                if len(shared) >= 2:
+                    scored.append((len(shared), product.id))
+            wizard.twin_ids = [fields.Command.set([pid for _, pid in sorted(scored, key=lambda x: (-x[0], x[1]))[:5]])]
+
+    def _check_reviewer(self):
+        if not self.env['rms.stock.count.operator']._can_create_products():
+            raise UserError('Solo los revisores de productos pueden resolver esta solicitud.')
+
+    def _link_product(self, template):
+        self.ensure_one()
+        code = normalize_code(self.article_id.code)
+        mapping = self.env['rms.sage.article.map'].sudo().search([('article_code', '=', code)], limit=1)
+        if mapping and mapping.product_tmpl_id != template:
+            raise UserError('Este artículo de Sage ya está enlazado a otro producto.')
+        if not mapping:
+            self.env['rms.sage.article.map'].sudo().create({'article_code': code, 'product_tmpl_id': template.id})
+        lines = self.env['rms.sage.stock.line'].sudo().search([('article_normalized', '=', code)])
+        lines._resolve_products()
+        if self.request_id:
+            self.request_id._resolve_product(template)
+        if self.operator_id:
+            self.operator_id.current_product_id = template.product_variant_id
+        return template
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        wizards = super().create(vals_list)
+        for wizard in wizards:
+            wizard.twin_line_ids = [fields.Command.create({'product_tmpl_id': product.id}) for product in wizard.twin_ids]
+        return wizards
+
+    def action_use_twin(self):
+        self.ensure_one()
+        self._check_reviewer()
+        template = self.env['product.template'].browse(self.env.context.get('twin_id')).exists()
+        if not template or template not in self.twin_ids:
+            raise UserError('Elige uno de los posibles gemelos.')
+        self._link_product(template)
+        return {'type': 'ir.actions.act_window_close'}
+
+    def action_create(self):
+        self.ensure_one()
+        self._check_reviewer()
+        if not self.tracking_choice:
+            raise UserError('Elige el seguimiento del producto.')
+        key = normalize_code(self.reference)
+        if not key:
+            raise UserError('Indica una referencia válida.')
+        products = self.env['product.product'].sudo().search([
+            ('active', '=', True), ('rms_default_code_normalized', '=', key)], limit=1)
+        if products:
+            raise UserError('Ya existe un producto activo con esta referencia.')
+        prepare = self.env['rms.sage.product.prepare']
+        if prepare._article_template(self.article_id)['status'] != 'missing':
+            raise UserError('Este artículo ya tiene producto o presenta varias coincidencias.')
+        template = prepare._create_from_article(self.article_id, by_quantity=self.tracking_choice == 'none', reference=self.reference, name=self.name)
+        self._link_product(template)
+        request = self.request_id
+        operator = self.operator_id
+        self.env['rms.sage.scanner.product'].sudo().create({
+            'product_tmpl_id': template.id, 'article_code': self.article_id.code, 'article_name': self.article_id.name,
+            'session_id': (request.session_id or operator.session_id).id, 'operator_name': request.operator_name or operator.name,
+            'user_id': self.env.user.id, 'by_quantity': self.tracking_choice == 'none'})
+        return {'type': 'ir.actions.act_window_close'}
+
+
+class ProductCategory(models.Model):
+    _inherit = 'product.category'
+
+    rms_ref_mask = fields.Char(string='Máscara de referencia')
+
+    @api.model
+    def _seed_meyer_ref_mask(self):
+        brand = self.search([('name', '=', 'Meyer Sound'), ('parent_id', '=', False)], limit=1)
+        if brand and not brand.rms_ref_mask:
+            brand.rms_ref_mask = '##.###.###.##'
+
+
+class SageProductCreateTwin(models.TransientModel):
+    _name = 'rms.sage.product.create.twin'
+    _description = 'Posible gemelo de un producto de Sage'
+
+    wizard_id = fields.Many2one('rms.sage.product.create.wizard', required=True, ondelete='cascade')
+    product_tmpl_id = fields.Many2one('product.template', string='Producto', required=True, readonly=True)
+
+    def action_use_twin(self):
+        self.ensure_one()
+        return self.wizard_id.with_context(twin_id=self.product_tmpl_id.id).action_use_twin()

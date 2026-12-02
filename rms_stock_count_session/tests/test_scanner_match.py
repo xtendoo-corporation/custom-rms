@@ -85,6 +85,25 @@ class TestScannerMatch(TransactionCase):
     # Qué se parece y qué no
     # ------------------------------------------------------------------
 
+    def test_reference_change_preserves_sage_articles_and_search(self):
+        demo = self._line(self.fc, 'DEMO-REFERENCE')
+        demo.write({'article_code': 'D-MT-FC8ST', 'state': 'demo', 'is_current': False})
+        self.fc.write({'default_code': 'MT-NEW-REF'})
+        (self.l_real | demo)._resolve_products()
+        self.assertEqual((self.l_real | demo).mapped('product_id'), self.fc)
+        mappings = self.env['rms.sage.article.map'].search([
+            ('product_tmpl_id', '=', self.fc.product_tmpl_id.id),
+        ])
+        self.assertTrue({'MTFC8ST', 'DMTFC8ST'}.issubset(set(mappings.mapped('article_code'))))
+        self.assertIn('DMTFC8ST', self.fc.product_tmpl_id.rms_sage_references)
+        for query in ('MT-FC8ST', 'D-MT-FC8ST'):
+            self.assertIn(self.fc.id, [p['id'] for p in self.operator.scanner_search_products(query)])
+        self.fc.product_tmpl_id.write({'default_code': 'MT-SECOND-REF'})
+        self.assertIn(self.fc.id, [p['id'] for p in self.operator.scanner_search_products('MT-NEW-REF')])
+        self.assertEqual(self.env['rms.product.scan.alias'].search_count([
+            ('product_tmpl_id', '=', self.fc.product_tmpl_id.id), ('code_normalized', '=', 'MTFC8ST'),
+        ]), 1)
+
     def test_similar_serials(self):
         self.assertTrue(similar_serials('DQ703190152400014', 'DQ7031901524040014'))   # de más
         self.assertTrue(similar_serials('KX123945', 'KX12345'))                       # de menos
@@ -431,7 +450,7 @@ class TestScannerCatalog(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.manager = new_test_user(cls.env, 'match_manager', groups='stock.group_stock_manager')
+        cls.manager = new_test_user(cls.env, 'match_manager', groups='rms_stock_count_session.group_product_reviewer')
         cls.worker = new_test_user(cls.env, 'match_worker', groups='stock.group_stock_user')
         warehouse = cls.env['stock.warehouse'].create({'name': 'CATALOGO RMS7', 'code': 'RMS7'})
         Article = cls.env['rms.sage.article']
@@ -467,7 +486,7 @@ class TestScannerCatalog(TransactionCase):
         self.assertFalse(self.Template.search([('default_code', '=ilike', 'NOEXISTE-999')]))
 
     def test_manager_creates_product(self):
-        result = self._as(self.manager).scanner_catalog_create(self.article.id)
+        result = self._as(self.manager).scanner_catalog_create(self.article.id, 'serial')
         self.assertEqual(result['status'], 'created')
         template = self.Template.search([('default_code', '=', 'AA120')])
         self.assertEqual(len(template), 1)
@@ -491,8 +510,8 @@ class TestScannerCatalog(TransactionCase):
         self.assertEqual((log.article_code, log.user_id, log.session_id, log.operator_name),
                          ('A-AA120', self.manager, self.session, 'Resp'))
         # Idempotente: pulsar otra vez (o desde la demo del mismo modelo) no crea otro.
-        self.assertEqual(self._as(self.manager).scanner_catalog_create(self.article.id)['status'], 'exists')
-        self.assertEqual(self._as(self.manager).scanner_catalog_create(self.demo.id)['status'], 'exists')
+        self.assertEqual(self._as(self.manager).scanner_catalog_create(self.article.id, 'serial')['status'], 'exists')
+        self.assertEqual(self._as(self.manager).scanner_catalog_create(self.demo.id, 'serial')['status'], 'exists')
         self.assertEqual(len(self.Template.search([('default_code', '=ilike', 'AA120')])), 1)
         self.assertEqual(len(self.env['rms.sage.scanner.product'].search([])), 1)
         self.assertEqual(self._as(self.worker).scanner_catalog_search('AA120')['articles'][0]['status'], 'exists')
@@ -504,22 +523,22 @@ class TestScannerCatalog(TransactionCase):
 
     def test_worker_cannot_create(self):
         with self.assertRaises(UserError):
-            self._as(self.worker).scanner_catalog_create(self.article.id)
+            self._as(self.worker).scanner_catalog_create(self.article.id, 'serial')
         self.assertFalse(self.Template.search([('default_code', '=ilike', 'AA120')]))
         # Tampoco un usuario técnico con permisos, si está en la lista de excluidos.
         self.env['ir.config_parameter'].sudo().set_param(
             'rms_stock_count_session.no_scanner_create_logins', 'sage_sync, match_manager')
         with self.assertRaises(UserError):
-            self._as(self.manager).scanner_catalog_create(self.article.id)
+            self._as(self.manager).scanner_catalog_create(self.article.id, 'serial')
         with self.assertRaises(UserError):
-            self._as(self.manager).sudo().scanner_catalog_create(self.article.id)   # sudo no se salta el grupo
+            self._as(self.manager).sudo().scanner_catalog_create(self.article.id, 'serial')   # sudo no se salta el grupo
         self.assertFalse(self.Template.search([('default_code', '=ilike', 'AA120')]))
 
     def test_never_duplicates_active_product(self):
         existing = self.env['product.template'].create({'name': 'Ya estaba', 'default_code': 'aa120'})
         self.assertEqual(self._as(self.worker).scanner_catalog_search('AA120')['articles'][0]['product_id'],
                          existing.product_variant_id.id)
-        result = self._as(self.manager).scanner_catalog_create(self.article.id)
+        result = self._as(self.manager).scanner_catalog_create(self.article.id, 'serial')
         self.assertEqual(result['status'], 'exists')
         self.assertEqual(result['product']['id'], existing.product_variant_id.id)
         self.assertEqual(self.Template.search([('default_code', '=ilike', 'AA120')]), existing)
@@ -528,7 +547,7 @@ class TestScannerCatalog(TransactionCase):
     def test_archived_product_is_reported_not_reactivated(self):
         archived = self.env['product.template'].create({'name': 'Archivado', 'default_code': 'AA120', 'active': False})
         self.assertEqual(self._as(self.worker).scanner_catalog_search('AA120')['articles'][0]['status'], 'archived')
-        result = self._as(self.manager).scanner_catalog_create(self.article.id)
+        result = self._as(self.manager).scanner_catalog_create(self.article.id, 'serial')
         self.assertEqual(result['status'], 'archived')
         self.assertIn('archivado', result['message'])
         self.assertFalse(archived.active)
@@ -538,15 +557,67 @@ class TestScannerCatalog(TransactionCase):
     def test_respects_existing_alias(self):
         target = self.env['product.template'].create({'name': 'Producto con alias', 'default_code': 'OTRA-REF'})
         self.env['rms.sage.article.map'].create({'article_code': 'A-AA120', 'product_tmpl_id': target.id})
-        result = self._as(self.manager).scanner_catalog_create(self.article.id)
+        result = self._as(self.manager).scanner_catalog_create(self.article.id, 'serial')
         self.assertEqual(result['status'], 'exists')
         self.assertEqual(result['product']['id'], target.product_variant_id.id)
         self.assertFalse(self.Template.search([('default_code', '=ilike', 'AA120')]))
 
     def test_by_quantity(self):
-        result = self._as(self.manager).scanner_catalog_create(self.cable.id, True)
+        result = self._as(self.manager).scanner_catalog_create(self.cable.id, 'none')
         self.assertEqual(result['status'], 'created')
         template = self.Template.search([('default_code', '=', 'CBL77')])
         self.assertEqual(template.tracking, 'none')
         self.assertTrue(template.is_storable)
         self.assertTrue(self.env['rms.sage.scanner.product'].search([('product_tmpl_id', '=', template.id)]).by_quantity)
+
+    def test_request_product_and_resolve_readings(self):
+        reviewer = new_test_user(self.env, 'request_reviewer', groups='rms_stock_count_session.group_product_reviewer')
+        scan = self.env['rms.stock.count.scan'].create({
+            'session_id': self.session.id, 'operator_id': self.operator.id,
+            'code': 'REQUESTSERIAL001', 'lot_name': 'REQUESTSERIAL001', 'scan_type': 'unknown'})
+        result = self._as(self.worker).scanner_catalog_request(self.article.id)
+        self.assertEqual(result['status'], 'requested')
+        request = self.env['rms.sage.product.request'].sudo().search([('article_id', '=', self.article.id), ('state', '=', 'pending')])
+        self.assertEqual(len(request), 1)
+        self.assertEqual(scan.product_request_id, request)
+        self._as(self.worker).scanner_catalog_request(self.article.id)
+        self.assertEqual(self.env['rms.sage.product.request'].sudo().search_count([('article_id', '=', self.article.id), ('state', '=', 'pending')]), 1)
+        self.assertEqual(self.env['mail.activity'].sudo().search_count([('res_model', '=', request._name), ('res_id', '=', request.id), ('user_id', '=', reviewer.id)]), 1)
+        with self.assertRaises(UserError):
+            request.with_user(self.worker).action_create_product()
+        wizard = self.env['rms.sage.product.create.wizard'].with_user(reviewer).create({
+            'article_id': self.article.id, 'request_id': request.id,
+            'reference': 'REQUEST-REF', 'name': self.article.name, 'tracking_choice': 'serial'})
+        wizard.action_create()
+        self.assertEqual(request.state, 'done')
+        self.assertEqual(scan.product_id.product_tmpl_id, request.product_tmpl_id)
+        self.assertEqual(scan.scan_type, 'serial')
+        self.assertEqual(scan.lot_name, 'REQUESTSERIAL001')
+
+    def test_creation_reference_mask_tracking_and_duplicate(self):
+        brand = self.env['product.category'].create({'name': 'Meyer Sound', 'rms_ref_mask': '##.###.###.##'})
+        article = self.env['rms.sage.article'].create({'code': 'Meyer Sound-0916302001', 'name': 'Meyer unidad prueba', 'brand_name': 'Meyer Sound', 'brand_categ_id': brand.id})
+        wizard_model = self.env['rms.sage.product.create.wizard']
+        defaults = wizard_model._values_for_article(article)
+        self.assertEqual(defaults['reference'], '09.163.020.01')
+        with self.assertRaises(UserError):
+            self._as(self.manager).scanner_catalog_create(article.id, False, 'REF EDITADA')
+        self.env['product.template'].create({'name': 'Duplicado', 'default_code': 'REF-DUP'})
+        with self.assertRaises(UserError):
+            self._as(self.manager).scanner_catalog_create(article.id, 'serial', 'ref.dup')
+        result = self._as(self.manager).scanner_catalog_create(article.id, 'serial', 'REF EDITADA', 'Nombre elegido')
+        product = self.env['product.product'].browse(result['product']['id'])
+        self.assertEqual(product.default_code, 'REF EDITADA')
+        self.assertEqual(product.name, 'Nombre elegido')
+        self.assertEqual(product.product_tmpl_id.product_state_id.code, 'discontinued')
+        self.assertEqual(self.env['rms.sage.article.map'].search([('article_code', '=', article.code_normalized)]).product_tmpl_id, product.product_tmpl_id)
+
+    def test_twin_is_linked_without_creation(self):
+        brand = self.env['product.category'].create({'name': 'Marca Gemelos'})
+        article = self.env['rms.sage.article'].create({'code': 'A20-HH-TX', 'name': 'HH TX Handheld', 'brand_name': 'Marca Gemelos', 'brand_categ_id': brand.id})
+        twin = self.env['product.template'].create({'name': 'Astral HH TX', 'categ_id': brand.id})
+        data = self._as(self.manager).scanner_catalog_search('Handheld')['articles'][0]
+        self.assertIn(twin.id, [candidate['id'] for candidate in data['twins']])
+        result = self._as(self.manager).scanner_catalog_create(article.id, twin_id=twin.id)
+        self.assertEqual(result['product']['id'], twin.product_variant_id.id)
+        self.assertEqual(self.env['rms.sage.article.map'].search([('article_code', '=', article.code_normalized)]).product_tmpl_id, twin)

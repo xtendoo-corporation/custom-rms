@@ -798,6 +798,10 @@ class RmsStockCountScan(models.Model):
             "found_in_search": self.env.context.get("found_in_search", operator.search_mode),
         })
         inherited_product = vals.pop("_inherited_product", False)
+        request = operator.sudo().current_product_request_id
+        if (request and request.state == "pending" and vals["scan_type"] == "unknown"
+                and not vals.get("product_id")):
+            vals.update(product_request_id=request.id, message=request._pending_message())
         scan = self._create_scan(vals)
         if not self.env.context.get("sage_batch"):
             scan._compute_sage_suggestion()
@@ -1080,6 +1084,14 @@ class RmsStockCountScan(models.Model):
         product = self.env["product.product"].browse(product_id or []).exists()
         if not product:
             raise UserError("Elige un producto.")
+        self._check_assignment_duplicate(product)
+        self.product_id = product
+        self.action_assign_product()
+        self.message = "Producto elegido a mano por %s: %s" % (self.env.user.name, product.display_name)
+        return self._scanner_payload()
+
+    def _check_assignment_duplicate(self, product):
+        self.ensure_one()
         serial = self.lot_name or self.code
         if product.tracking != "none":
             again = self.search([
@@ -1091,10 +1103,6 @@ class RmsStockCountScan(models.Model):
                 raise UserError(
                     "%s con nº de serie %s ya está leído en este recuento: borra esta lectura repetida."
                     % (product.display_name, serial))
-        self.product_id = product
-        self.action_assign_product()
-        self.message = "Producto elegido a mano por %s: %s" % (self.env.user.name, product.display_name)
-        return self._scanner_payload()
 
     def action_learn_product_code(self):
         """El código desconocido era una referencia del producto (part number
