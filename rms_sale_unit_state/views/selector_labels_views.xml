@@ -7,6 +7,9 @@
             <xpath expr="//field[@name='order_line']/list/field[@name='serial_state_name']" position="after">
                 <field name="rms_serial_label" column_invisible="1"/><field name="rms_serial_title" column_invisible="1"/>
             </xpath>
+            <xpath expr="//field[@name='order_line']/list/field[@name='serial_count']" position="attributes">
+                <attribute name="width">210px</attribute>
+            </xpath>
             <xpath expr="//field[@name='order_line']/form//field[@name='serial_state_name']" position="after">
                 <field name="rms_serial_label" invisible="1"/><field name="rms_serial_title" invisible="1"/>
             </xpath>

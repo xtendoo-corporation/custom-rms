@@ -9,17 +9,6 @@ class SaleOrderLine(models.Model):
     rms_serial_label = fields.Char(compute='_compute_rms_serial_label')
     rms_serial_title = fields.Char(compute='_compute_rms_serial_label')
 
-    def action_open_serial_selector(self):
-        action = super().action_open_serial_selector()
-        if isinstance(action, dict) and isinstance(action.get('context', {}), dict):
-            # Clave sin prefijo default_: el cliente sí la envía al cargar la vista del selector.
-            action['context'] = dict(
-                action.get('context') or {},
-                rms_selector_discontinued_product=(
-                    self.product_id.product_tmpl_id.product_state_id.code == 'discontinued'),
-            )
-        return action
-
     @api.depends('serial_ids', 'serial_ids.lot_id', 'serial_ids.lot_id.name',
                  'serial_ids.lot_id.product_state_id', 'product_id.product_tmpl_id.product_state_id')
     def _compute_rms_serial_label(self):

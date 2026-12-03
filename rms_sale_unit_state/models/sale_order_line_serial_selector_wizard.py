@@ -17,16 +17,17 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
             options.append(('discontinued', 'Descontinuado (caja nueva)'))
         return options
 
-    @api.model
-    def fields_get(self, allfields=None, attributes=None):
-        result = super().fields_get(allfields, attributes)
-        state = result.get('state_code')
-        if state and 'selection' in state:
-            # El cliente no envía las claves default_* al cargar la vista: la acción que abre
-            # el selector marca expresamente si el producto es Descontinuado. Sin marca, no se filtra.
-            if self.env.context.get('rms_selector_discontinued_product') is False:
-                state['selection'] = [item for item in state['selection'] if item[0] != 'discontinued']
-        return result
+    # El navegador no envía el contexto de la acción al cargar la vista, así que las
+    # opciones no se pueden filtrar en fields_get: el widget rms_state_radio oculta
+    # «Descontinuado» según este campo.
+    rms_product_discontinued = fields.Boolean(compute='_compute_rms_product_discontinued')
+
+    @api.depends('sale_order_line_id')
+    def _compute_rms_product_discontinued(self):
+        enabled = _rms_feature_enabled(self.env, 'sell_discontinued')
+        for wizard in self:
+            wizard.rms_product_discontinued = bool(
+                enabled and wizard.sale_order_line_id.product_id.product_tmpl_id.product_state_id.code == 'discontinued')
 
     @api.constrains('state_code', 'sale_order_line_id')
     def _check_discontinued_product(self):

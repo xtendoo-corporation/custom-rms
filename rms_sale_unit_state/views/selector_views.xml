@@ -8,6 +8,12 @@
             <field name="product_id" position="attributes">
                 <attribute name="string">Producto</attribute>
             </field>
+            <field name="state_code" position="attributes">
+                <attribute name="widget">rms_state_radio</attribute>
+            </field>
+            <field name="state_code" position="after">
+                <field name="rms_product_discontinued" invisible="1"/>
+            </field>
         </field>
     </record>
 </odoo>
