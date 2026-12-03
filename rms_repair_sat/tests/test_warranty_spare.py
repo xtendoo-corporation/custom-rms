@@ -34,7 +34,10 @@ class TestWarrantySpare(TransactionCase):
             'outcome': outcome, 'check_note': 'Comprobado'}).action_confirm()
 
     def test_warranty_flow_and_ra(self):
+        self.product.rms_meyer_ra_section = 'module'
+        equipment = self.env['product.product'].create({'name': 'Altavoz del cliente'})
         rec = self._spare()
+        rec.write({'equipment_product_id': equipment.id, 'equipment_lot_name': 'ALT-1'})
         self.assertEqual(rec.user_id, self.env.user)
         self._receive(rec)
         self.assertEqual(rec.delivery_picking_id.state, 'done')
@@ -45,6 +48,9 @@ class TestWarrantySpare(TransactionCase):
         self._review(rec)
         rec.action_close()
         self.assertEqual(rec.state, 'done')
+        self.assertEqual(rec.ra_repair_id.rms_host_product_name, 'Altavoz del cliente')
+        self.assertEqual(rec.ra_repair_id.rms_host_serial, 'ALT-1')
+        self.assertEqual(rec.ra_repair_id.rms_meyer_ra_section, 'module')
         self.assertEqual(rec.ra_repair_id.rms_owner_type, 'company')
         self.assertEqual(rec.ra_repair_id.lot_id, rec.returned_lot_id)
         self.assertTrue(rec.ra_repair_id.rms_in_sat)

@@ -1,6 +1,8 @@
 import base64
 import io
+import os
 
+import openpyxl
 import xlsxwriter
 
 from odoo import api, fields, models, _
@@ -17,6 +19,7 @@ class FactoryShipment(models.Model):
     factory_partner_id = fields.Many2one('res.partner', string='Fábrica / fabricante', required=True, tracking=True)
     date = fields.Date(string='Fecha', required=True, default=fields.Date.context_today)
     tracking_ref = fields.Char(string='Nº de envío')
+    ra_number = fields.Char(string='Nº RA (global)', copy=False, tracking=True)
     currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id, required=True)
     shipping_cost = fields.Monetary(string='Coste del porte', currency_field='currency_id')
     note = fields.Text(string='Nota')
@@ -47,13 +50,14 @@ class FactoryShipment(models.Model):
                 raise UserError(_('Solo se puede enviar un borrador.'))
             if not shipment.line_ids:
                 raise UserError(_('Añade alguna reparación al envío.'))
-            missing = shipment.line_ids.filtered(lambda r: not (r.rms_rma_number or '').strip())
+            missing = shipment.line_ids.filtered(
+                lambda r: not ((r.rms_rma_number or '').strip() or (shipment.ra_number or '').strip()))
             if missing:
                 raise UserError(_('Falta el RMA en: %s') % ', '.join(missing.mapped('name')))
             shipment.line_ids._rms_validate_shipment_candidates(shipment, linked=True)
             cost = shipment.shipping_cost / len(shipment.line_ids)
             for repair in shipment.line_ids:
-                repair._rms_send_to_factory(shipment.factory_partner_id, repair.rms_rma_number,
+                repair._rms_send_to_factory(shipment.factory_partner_id, (repair.rms_rma_number or '').strip() or (shipment.ra_number or '').strip(),
                                             shipment.date, shipment.tracking_ref, cost, shipment.note)
             shipment.state = 'sent'
         return True
@@ -76,6 +80,59 @@ class FactoryShipment(models.Model):
         workbook.close()
         self.write({'export_file': base64.b64encode(stream.getvalue()), 'export_filename': '%s.xlsx' % self.name.replace('/', '-')})
         return {'type': 'ir.actions.act_url', 'url': '/web/content/rms.factory.shipment/%s/export_file/%s?download=true' % (self.id, self.export_filename), 'target': 'self'}
+
+    def action_export_meyer_xlsx(self):
+        self.ensure_one()
+        missing = self.line_ids.filtered(lambda repair: not repair.rms_meyer_ra_section)
+        if missing:
+            raise UserError(_('Falta la sección RA Meyer en: %s') % ', '.join(missing.mapped('name')))
+        sections = {
+            'hf': ('HF DRIVERS', list(range(9, 40)) + list(range(43, 80))),
+            'lf': ('LF DRIVERS', list(range(9, 39)) + list(range(42, 79))),
+            'module': ('ELEC MODULES', list(range(9, 72))),
+            'repair': ('REPAIRS', list(range(9, 36))),
+        }
+        for section, (sheet_name, rows) in sections.items():
+            if len(self.line_ids.filtered(lambda repair: repair.rms_meyer_ra_section == section)) > len(rows):
+                raise UserError(_('Demasiadas reparaciones para la hoja %s del formulario Meyer.') % sheet_name)
+
+        template = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', 'templates', 'meyer_ra_template.xlsx')
+        workbook = openpyxl.load_workbook(template)
+        for sheet_name, cell in [('HF DRIVERS', 'H2'), ('LF DRIVERS', 'G2'),
+                                 ('ELEC MODULES', 'G2'), ('REPAIRS', 'C3')]:
+            workbook[sheet_name][cell] = self.ra_number or ''
+        for section, (sheet_name, rows) in sections.items():
+            sheet = workbook[sheet_name]
+            repairs = self.line_ids.filtered(lambda repair: repair.rms_meyer_ra_section == section)
+            for repair, row in zip(repairs, rows):
+                product = repair.product_id
+                fault = ' '.join((repair.rms_fault or '').split())[:120]
+                serial = repair.lot_id.name or repair.rms_serial_in or ''
+                if section == 'repair':
+                    values = [product.name or '', serial, fault]
+                else:
+                    values = [product.name or '', product.default_code or '', serial,
+                              repair.rms_host_product_name or '', repair.rms_host_serial or '',
+                              'W' if repair.under_warranty else 'NW']
+                    if section == 'hf':
+                        values.append('')
+                    values.append(fault)
+                    if section in ('hf', 'module'):
+                        values.append(repair.partner_id.commercial_partner_id.name or '')
+                for column, value in enumerate(values, 1):
+                    cell = sheet.cell(row=row, column=column, value=value)
+                    if isinstance(value, str) and value.startswith('='):
+                        cell.data_type = 's'
+        stream = io.BytesIO()
+        workbook.save(stream)
+        filename = 'RA %s Meyer.xlsx' % (self.ra_number or self.name).replace('/', '-')
+        attachment = self.env['ir.attachment'].create({
+            'name': filename, 'type': 'binary', 'datas': base64.b64encode(stream.getvalue()),
+            'res_model': self._name, 'res_id': self.id,
+            'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        })
+        self.message_post(body=_('Formulario RA Meyer exportado.'), attachment_ids=attachment.ids)
+        return {'type': 'ir.actions.act_url', 'url': '/web/content/%s?download=true' % attachment.id, 'target': 'self'}
 
 
 class RepairOrder(models.Model):
