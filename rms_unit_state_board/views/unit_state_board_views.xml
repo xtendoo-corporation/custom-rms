@@ -6,6 +6,7 @@
             <list string="Equipos por estado" create="0" edit="0" delete="0" default_group_by="brand_id" open_form_view="0">
                 <field name="product_label"/>
                 <field name="serial"/>
+                <field name="board_state" widget="badge" decoration-info="board_state == 'ex_demo'" decoration-warning="board_state == 'second_hand'" decoration-muted="board_state == 'discontinued'" decoration-danger="board_state == 'demo'"/>
                 <field name="warehouse_name"/>
                 <field name="currency_id" column_invisible="True"/>
                 <field name="unit_price"/>
@@ -38,7 +39,7 @@
         <field name="model">rms.unit.state.board</field>
         <field name="arch" type="xml">
             <search string="Equipos por estado">
-                <field name="product_name" string="Producto"/>
+                <field name="product_name" string="Producto" filter_domain="['|', '|', ('product_name', 'ilike', self), ('default_code', 'ilike', self), ('serial', 'ilike', self)]"/>
                 <field name="default_code"/>
                 <field name="serial"/>
                 <filter name="free" string="Solo libres" domain="[('situation', '=', 'free')]"/>

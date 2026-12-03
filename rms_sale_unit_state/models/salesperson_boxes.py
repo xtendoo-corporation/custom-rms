@@ -1,6 +1,5 @@
 from odoo import SUPERUSER_ID, api, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools.misc import str2bool
 
 from .feature_flags import _rms_feature_enabled
 from .sale_order_line import _rms_is_discontinued_box
@@ -84,14 +83,8 @@ def _commands(line, commands):
 
 
 def _rms_box_lock_enabled(env):
-    """Hay algún camino nuevo de asignación de cajas encendido (C1 o C2)."""
-    if _rms_feature_enabled(env, 'salesperson_boxes'):
-        return True
-    raw = env['ir.config_parameter'].sudo().get_param('rms_unit_state_board.add_to_quote', 'False')
-    try:
-        return str2bool(raw, default=False)
-    except (ValueError, TypeError, AttributeError):
-        return False
+    """La exclusión de cajas es una garantía de seguridad siempre activa."""
+    return True
 
 
 def _rms_lock_boxes(env, ids):
@@ -297,7 +290,7 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
                                   if nested is not None else lots.ids)
         for row in rows:
             if 'lot_candidates' in row:
-                row['lot_candidates'] = [{k: v for k, v in item.items() if k in ('id', 'name', 'location', 'reserved_by')}
+                row['lot_candidates'] = [{k: v for k, v in item.items() if k in ('id', 'name', 'location', 'reserved_by', 'reserved_in_order')}
                                          for item in (row['lot_candidates'] or [])]
         return rows
 
@@ -319,22 +312,53 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
                                             else elevated.serial_ids[0].product_state_id.code)
                 if 'lot_ids' in fields_list:
                     result['lot_ids'] = [(6, 0, elevated.serial_ids.lot_id.ids)]
+            elif ('state_code' in fields_list and _rms_feature_enabled(self.env, 'sell_discontinued')
+                  and elevated.product_id.product_tmpl_id.product_state_id.code == 'discontinued'):
+                result['state_code'] = 'discontinued'
         return result
 
     @api.depends('product_id', 'state_code', 'sale_order_line_id')
+    @api.depends_context('uid')
     def _compute_lot_candidates(self):
         if not _rms_salesperson_needs_boxes(self.env):
-            return super()._compute_lot_candidates()
-        self.mapped('sale_order_line_id').check_access('read')
-        # Se ha comprobado lectura de todas las líneas del selector.
-        elevated = _rms_safe_sudo(self)
-        super(SaleOrderLineSerialSelectorWizard, elevated)._compute_lot_candidates()
-        for wizard in elevated:
+            super()._compute_lot_candidates()
+        else:
+            self.mapped('sale_order_line_id').check_access('read')
+            # Solo se eleva después de comprobar el acceso a la línea.
+            elevated = _rms_safe_sudo(self)
+            super(SaleOrderLineSerialSelectorWizard, elevated)._compute_lot_candidates()
+            for wizard, elevated_wizard in zip(self, elevated):
+                candidates = elevated_wizard.lot_candidates or []
+                lots = elevated.env['stock.lot'].browse([item['id'] for item in candidates]).exists()
+                permitted = {lot.id for lot in lots if not lot.company_id or lot.company_id == elevated_wizard.sale_order_line_id.order_id.company_id}
+                wizard.lot_candidates = [{k: v for k, v in item.items() if k in ('id', 'name', 'location', 'reserved_by')}
+                                         for item in candidates if item['id'] in permitted]
+        # Las reservas son globales, pero los nombres solo se revelan tras aplicar
+        # las reglas de lectura del usuario original, nunca del entorno elevado.
+        for wizard in self:
             candidates = wizard.lot_candidates or []
-            lots = elevated.env['stock.lot'].browse([item['id'] for item in candidates]).exists()
-            permitted = {lot.id for lot in lots if not lot.company_id or lot.company_id == wizard.sale_order_line_id.order_id.company_id}
-            wizard.lot_candidates = [{k: v for k, v in item.items() if k in ('id', 'name', 'location', 'reserved_by')}
-                                     for item in candidates if item['id'] in permitted]
+            reserved_ids = [item['id'] for item in candidates if item.get('reserved_by')]
+            reservations = self.env['sale.order.line.serial'].sudo().search([
+                ('lot_id', 'in', reserved_ids),
+                ('sale_order_line_id.order_id.state', '!=', 'cancel'),
+                ('sale_order_line_id', '!=', wizard.sale_order_line_id.id),
+            ])
+            orders = reservations.sale_order_line_id.order_id
+            if self.env.uid != SUPERUSER_ID:
+                orders = orders.with_env(self.env(su=False))._filtered_access('read')
+            readable = set(orders.ids)
+            by_lot = {s.lot_id.id: s.sale_order_line_id.order_id for s in reservations
+                      if s.sale_order_line_id.order_id.id in readable}
+            updated = []
+            for item in candidates:
+                item = dict(item)
+                order = by_lot.get(item['id'])
+                if order:
+                    item['reserved_by'] = ('en tu presupuesto ' if order.user_id.id == self.env.uid
+                                           else 'en el presupuesto ') + order.name
+                    item['reserved_in_order'] = True
+                updated.append(item)
+            wizard.lot_candidates = updated
 
     def action_confirm(self):
         if not _rms_salesperson_needs_boxes(self.env):

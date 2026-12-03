@@ -148,7 +148,6 @@ class TestSalespersonBoxes(TransactionCase):
             serial.write({'lot_id': self.lot.id})
 
     def test_cancelled_order_cannot_bring_back_a_reserved_box(self):
-        self._enable()
         Serial = self.env['sale.order.line.serial']
         old_order = self.env['sale.order'].create({'partner_id': self.partner.id})
         old_line = self.env['sale.order.line'].create({'order_id': old_order.id, 'product_id': self.product.id})
@@ -167,6 +166,33 @@ class TestSalespersonBoxes(TransactionCase):
         self.line.serial_ids.unlink()
         old_order.action_draft()
         self.assertEqual(old_order.state, 'draft')
+
+    def test_serial_label_single_multiple_and_without_lot_access(self):
+        self._enable()
+        self._create()
+        line = self.line.with_user(self.salesman)
+        self.assertEqual(line.rms_serial_label, '2ª Mano · COMERCIAL-001')
+        self.assertEqual(line.rms_serial_title, 'COMERCIAL-001')
+        second = self.lot.copy({'name': 'COMERCIAL-002'})
+        line.write({'product_uom_qty': 2, 'serial_ids': [(0, 0, {'lot_id': second.id})]})
+        self.assertEqual(line.rms_serial_label, '2ª Mano · 2 cajas')
+        self.assertIn('COMERCIAL-001', line.rms_serial_title)
+        self.assertIn('COMERCIAL-002', line.rms_serial_title)
+
+    def test_candidate_reservation_shows_only_readable_orders(self):
+        self._enable()
+        own_order = self.env['sale.order'].create({'partner_id': self.partner.id, 'user_id': self.salesman.id})
+        own_line = self.env['sale.order.line'].create({'order_id': own_order.id, 'product_id': self.product.id})
+        self.env['sale.order.line.serial'].create({'sale_order_line_id': own_line.id, 'lot_id': self.lot.id})
+        candidate = next(c for c in (self._wizard().lot_candidates or []) if c['id'] == self.lot.id)
+        self.assertEqual(candidate['reserved_by'], 'en tu presupuesto ' + own_order.name)
+        self.assertTrue(candidate['reserved_in_order'])
+        own_order.user_id = self.other
+        candidate = next(c for c in (self._wizard().lot_candidates or []) if c['id'] == self.lot.id)
+        self.assertNotIn(own_order.name, candidate['reserved_by'])
+        self.assertFalse(candidate.get('reserved_in_order'))
+        candidate = next(c for c in (self._wizard().with_user(self.env.ref('base.user_admin')).lot_candidates or []) if c['id'] == self.lot.id)
+        self.assertEqual(candidate['reserved_by'], 'en el presupuesto ' + own_order.name)
 
     def test_inventory_user_uses_normal_path(self):
         self._enable()
@@ -254,7 +280,7 @@ class TestSalespersonBoxes(TransactionCase):
         for lot in row['lot_ids']:
             self.assertLessEqual(set(lot), {'id', 'display_name'})
         for candidate in (row['lot_candidates'] or []):
-            self.assertLessEqual(set(candidate), {'id', 'name', 'location', 'reserved_by'})
+            self.assertLessEqual(set(candidate), {'id', 'name', 'location', 'reserved_by', 'reserved_in_order'})
 
     def test_serial_create_rejects_context_defaults_and_forces_price(self):
         self._enable()
