@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-inherit="rms_product_state.SerialSelectorButton" t-inherit-mode="extension">
+        <xpath expr="//button" position="attributes">
+            <attribute name="t-att-title">props.record.data.rms_serial_title || 'Vender como 2ª Mano / Ex-Demo'</attribute>
+        </xpath>
+        <xpath expr="//t[@t-esc='label']" position="attributes">
+            <attribute name="t-esc">props.record.data.rms_serial_label || label</attribute>
+        </xpath>
+    </t>
+    <t t-inherit="rms_product_state.SerialAvailabilityPicker" t-inherit-mode="extension">
+        <xpath expr="//span[@t-if='candidate.reserved_by']" position="replace">
+            <span t-if="candidate.reserved_by" class="badge text-bg-warning">
+                <t t-if="candidate.reserved_in_order">Reservada: </t>
+                <t t-else="">Reservado por </t><t t-esc="candidate.reserved_by"/>
+            </span>
+        </xpath>
+    </t>
+</templates>

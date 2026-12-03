@@ -9,3 +9,4 @@ from . import product_template
 from . import stock_availability
 
 from . import salesperson_boxes
+from . import selector_label

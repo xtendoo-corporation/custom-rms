@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 from .feature_flags import _rms_feature_enabled
 from .sale_order_line import _rms_is_discontinued_box
@@ -17,12 +18,39 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         return options
 
     @api.model
+    def fields_get(self, allfields=None, attributes=None):
+        result = super().fields_get(allfields, attributes)
+        state = result.get('state_code')
+        if state and 'selection' in state:
+            # El cliente no envía las claves default_* al cargar la vista: la acción que abre
+            # el selector marca expresamente si el producto es Descontinuado. Sin marca, no se filtra.
+            if self.env.context.get('rms_selector_discontinued_product') is False:
+                state['selection'] = [item for item in state['selection'] if item[0] != 'discontinued']
+        return result
+
+    @api.constrains('state_code', 'sale_order_line_id')
+    def _check_discontinued_product(self):
+        for wizard in self:
+            if wizard.state_code == 'discontinued' and (
+                not _rms_feature_enabled(self.env, 'sell_discontinued')
+                or wizard.product_id.product_tmpl_id.product_state_id.code != 'discontinued'
+            ):
+                raise UserError('El estado Descontinuado solo está disponible para productos descontinuados con la venta habilitada.')
+
+    @api.model
     def default_get(self, fields_list):
-        if not _rms_feature_enabled(self.env, 'sell_discontinued'):
-            return super().default_get(fields_list)
         result = super().default_get(fields_list)
+        if not _rms_feature_enabled(self.env, 'sell_discontinued'):
+            # Una línea que conserva cajas de Descontinuado con la venta apagada no debe
+            # proponer un estado que el selector no ofrece.
+            if result.get('state_code') not in (None, False, 'second_hand', 'ex_demo'):
+                result.pop('state_code')
+            return result
         line = self.env['sale.order.line'].browse(result.get('sale_order_line_id'))
-        if line.serial_ids and all(_rms_is_discontinued_box(s.lot_id) for s in line.serial_ids):
+        if line and (
+            (line.serial_ids and all(_rms_is_discontinued_box(s.lot_id) for s in line.serial_ids))
+            or (not line.serial_ids and line.product_id.product_tmpl_id.product_state_id.code == 'discontinued')
+        ):
             result['state_code'] = 'discontinued'
         return result
 

@@ -1,4 +1,4 @@
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
@@ -55,8 +55,12 @@ class TestDiscontinuedSales(TransactionCase):
             'sale_order_line_id': line.id, 'state_code': state,
         })
 
-    def _selection(self):
-        return dict(self.env['sale.order.line.serial.selector.wizard'].fields_get(['state_code'])['state_code']['selection'])
+    def _selection(self, line=None):
+        wizard = self.env['sale.order.line.serial.selector.wizard']
+        if line:
+            # Mismo contexto que recibe el navegador al abrir el selector desde la línea.
+            wizard = wizard.with_context(**line.action_open_serial_selector()['context'])
+        return dict(wizard.fields_get(['state_code'])['state_code']['selection'])
 
     def _discount(self, line, value):
         self.assertAlmostEqual(line.discount, value)
@@ -71,6 +75,13 @@ class TestDiscontinuedSales(TransactionCase):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self._serial(self._line(), self.lot)
         self.assertEqual(set(self._selection()), {'second_hand', 'ex_demo'})
+
+    def test_discontinued_box_label(self):
+        self._set('sell_discontinued', True)
+        line = self._line()
+        self._serial(line, self.lot)
+        self.assertEqual(line.rms_serial_label, 'Descontinuado · CAJA-1')
+        self.assertEqual(line.rms_serial_title, 'CAJA-1')
 
     def test_price_discount_pricelist_and_update_prices(self):
         self._set('sell_discontinued', True)
@@ -131,7 +142,7 @@ class TestDiscontinuedSales(TransactionCase):
         self._serial(line, self.lot)
         other = self.env['sale.order'].create({'partner_id': self.partner.id})
         wizard = self._wizard(self._line(order=other))
-        self.assertIn('discontinued', self._selection())
+        self.assertIn('discontinued', self._selection(wizard.sale_order_line_id))
         candidate = next(c for c in (wizard.lot_candidates or []) if c['id'] == self.lot.id)
         self.assertTrue(candidate['reserved_by'])
         defaults = self.env['sale.order.line.serial.selector.wizard'].with_context(
@@ -405,3 +416,41 @@ class TestDiscontinuedSales(TransactionCase):
         self.env.flush_all()
         self.assertEqual(serial.price_unit, self.lot.custom_price)
         self.assertEqual(line.price_unit, self.lot.custom_price)
+
+    def test_selector_options_and_rpc_validation(self):
+        self._set('sell_discontinued', True)
+        line = self._line()
+        normal = self.env['product.product'].create({'name': 'Normal'})
+        normal_line = self._line(normal)
+        self.assertIn('discontinued', self._selection(line))
+        self.assertNotIn('discontinued', self._selection(normal_line))
+        defaults = self.env['sale.order.line.serial.selector.wizard'].with_context(
+            default_sale_order_line_id=line.id).default_get(['sale_order_line_id', 'state_code'])
+        self.assertEqual(defaults['state_code'], 'discontinued')
+        with self.assertRaisesRegex(UserError, 'solo está disponible'), self.env.cr.savepoint():
+            self._wizard(normal_line)
+        self._set('sell_discontinued', False)
+        self.assertNotIn('discontinued', self._selection(line))
+
+    def test_resolve_selector_line_position(self):
+        from odoo.tests.common import new_test_user
+        first = self._line()
+        second_product = self.env['product.product'].create({'name': 'Otro producto'})
+        second = self._line(second_product)
+        self.assertEqual(self.order.rms_line_for_selector(0, self.product.id), first.id)
+        self.assertEqual(self.order.rms_line_for_selector(1, second_product.id), second.id)
+        duplicate = self._line()
+        self.assertFalse(self.order.rms_line_for_selector(0, self.product.id))
+        duplicate.unlink()
+        self.assertFalse(self.order.rms_line_for_selector(2, self.product.id))
+        self.assertFalse(self.order.rms_line_for_selector(0, self.product.id + 999999))
+        user = new_test_user(self.env, login='selector_no_sale_access', groups='base.group_user')
+        with self.assertRaises(AccessError):
+            self.order.with_user(user).rms_line_for_selector(0, self.product.id)
+
+    def test_selector_product_label_is_spanish(self):
+        from lxml import etree
+        wizard = self.env['sale.order.line.serial.selector.wizard']
+        view = self.env.ref('rms_product_state.view_sale_order_line_serial_selector_wizard_form')
+        arch = etree.fromstring(wizard.get_view(view_id=view.id, view_type='form')['arch'])
+        self.assertEqual(arch.xpath("//field[@name='product_id']")[0].get('string'), 'Producto')

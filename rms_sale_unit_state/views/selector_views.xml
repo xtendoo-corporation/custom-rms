@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_serial_selector_wizard_spanish" model="ir.ui.view">
+        <field name="name">sale.order.line.serial.selector.wizard.spanish</field>
+        <field name="model">sale.order.line.serial.selector.wizard</field>
+        <field name="inherit_id" ref="rms_product_state.view_sale_order_line_serial_selector_wizard_form"/>
+        <field name="arch" type="xml">
+            <field name="product_id" position="attributes">
+                <attribute name="string">Producto</attribute>
+            </field>
+        </field>
+    </record>
+</odoo>

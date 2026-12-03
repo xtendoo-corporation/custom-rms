@@ -1,6 +1,9 @@
+from lxml import etree
+
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
+from odoo.tools.safe_eval import safe_eval
 
 
 @tagged('post_install', '-at_install')
@@ -63,6 +66,25 @@ class TestUnitStateBoard(TransactionCase):
         }
         vals.update(values)
         return self.env['rms.stock.count.scan'].create(vals)
+
+    def test_board_list_state_and_default_search(self):
+        lot = self._lot('BUSQUEDA-SERIE-ESPECIAL', 'ex_demo')
+        row = self._rows(lot.name)
+        board = self.env['rms.unit.state.board']
+        list_arch = etree.fromstring(board.get_view(view_type='list')['arch'])
+        state = list_arch.xpath("//field[@name='board_state']")
+        self.assertEqual(len(state), 1)
+        self.assertEqual(state[0].get('widget'), 'badge')
+        self.assertTrue(any(key.startswith('decoration-') for key in state[0].attrib))
+
+        search_arch = etree.fromstring(board.get_view(view_type='search')['arch'])
+        first_field = search_arch.xpath('//search/field')[0]
+        self.assertEqual(first_field.get('name'), 'product_name')
+        filter_domain = first_field.get('filter_domain')
+        for term in ('Equipo tablero', 'TABLERO-01', 'BUSQUEDA-SERIE-ESPECIAL'):
+            domain = safe_eval(filter_domain, {'self': term})
+            self.assertIn(row, board.search(domain))
+        self.assertNotIn(row, board.search(safe_eval(filter_domain, {'self': 'NO-COINCIDE'})))
 
     def test_ex_demo_and_reservation(self):
         lot = self._lot('BOARD-EX', 'ex_demo', price=725)
@@ -226,7 +248,7 @@ class TestUnitStateBoard(TransactionCase):
             self.env['stock.lot'].with_user(self.salesman).check_access('read')
         fields = [
             'product_label', 'serial', 'warehouse_name', 'currency_id', 'unit_price',
-            'list_price', 'situation', 'reserved_user_id', 'reserved_until', 'source',
+            'list_price', 'board_state', 'situation', 'reserved_user_id', 'reserved_until', 'source',
         ]
         board = self.env['rms.unit.state.board'].with_user(self.salesman)
         rows = board.search_read([('id', '=', row.id)], fields=fields)
