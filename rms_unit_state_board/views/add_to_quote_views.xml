@@ -1,0 +1,31 @@
+<odoo>
+    <record id="unit_board_add_wizard_form" model="ir.ui.view">
+        <field name="name">rms.unit.board.add.wizard.form</field>
+        <field name="model">rms.unit.board.add.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Añadir a presupuesto">
+                <group><field name="board_id" invisible="1"/><field name="company_id" invisible="1"/>
+                    <field name="product_id"/><field name="serial"/><field name="board_state"/>
+                    <field name="currency_id" invisible="1"/><field name="unit_price"/>
+                </group>
+                <group><field name="destination" widget="radio"/>
+                    <field name="order_id" invisible="destination != 'existing'" required="destination == 'existing'"/>
+                    <field name="partner_id" invisible="destination != 'new'" required="destination == 'new'"/>
+                </group>
+                <footer><button name="action_confirm" type="object" string="Añadir" class="btn-primary"/>
+                    <button string="Cancelar" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="res_config_settings_view_form_add_to_quote" model="ir.ui.view">
+        <field name="name">res.config.settings.form.add.to.quote</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="rms_sale_unit_state.res_config_settings_view_form_sale_unit_state"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='rms_sale_unit_state_settings']" position="inside">
+                <setting string="Añadir cajas a presupuesto desde Equipos por estado"><field name="rms_add_to_quote"/></setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -132,7 +132,7 @@ class TestDiscontinuedSales(TransactionCase):
         other = self.env['sale.order'].create({'partner_id': self.partner.id})
         wizard = self._wizard(self._line(order=other))
         self.assertIn('discontinued', self._selection())
-        candidate = next(c for c in wizard.lot_candidates if c['id'] == self.lot.id)
+        candidate = next(c for c in (wizard.lot_candidates or []) if c['id'] == self.lot.id)
         self.assertTrue(candidate['reserved_by'])
         defaults = self.env['sale.order.line.serial.selector.wizard'].with_context(
             default_sale_order_line_id=line.id).default_get(['sale_order_line_id', 'state_code', 'lot_ids'])
@@ -398,7 +398,7 @@ class TestDiscontinuedSales(TransactionCase):
         wizard = self.env[action['res_model']].with_user(salesman).create({
             'sale_order_line_id': line.id, 'state_code': 'discontinued',
         })
-        self.assertIn(self.lot.id, [candidate['id'] for candidate in wizard.lot_candidates])
+        self.assertIn(self.lot.id, [candidate['id'] for candidate in (wizard.lot_candidates or [])])
         serial = self.env['sale.order.line.serial'].with_user(salesman).create({
             'sale_order_line_id': line.id, 'lot_id': self.lot.id,
         })
