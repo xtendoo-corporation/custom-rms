@@ -109,10 +109,12 @@ class TestAddToQuote(TransactionCase):
         order = self.env['sale.order'].create({'partner_id': self.partner.id})
         line = self.env['sale.order.line'].create({'order_id': order.id, 'product_id': self.product.id})
         self.env['sale.order.line.serial'].create({'sale_order_line_id': line.id, 'lot_id': lot.id})
-        count = self.env['sale.order'].search_count([])
+        orders = self.env['sale.order'].search_count([])
+        lines = self.env['sale.order.line'].search_count([])
         with self.assertRaises(UserError):
             wizard.action_confirm()
-        self.assertEqual(self.env['sale.order'].search_count([]), count)
+        self.assertEqual(self.env['sale.order'].search_count([]), orders)
+        self.assertEqual(self.env['sale.order.line'].search_count([]), lines)
 
     def test_failed_serial_validation_rolls_back_order_and_line(self):
         self._enable()

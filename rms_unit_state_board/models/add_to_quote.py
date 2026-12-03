@@ -95,7 +95,27 @@ class UnitBoardAddWizard(models.TransientModel):
             # La vista SQL no recibe invalidaciones automáticas al cambiar reservas.
             self.env.flush_all()
             row.invalidate_recordset()
-            if not row.exists() or not row.can_add_to_quote:
+            if not row.exists() or not row.lot_id:
+                raise UserError('Esta caja ya no está disponible para añadirla a un presupuesto.')
+            # Serializa la reserva incluso cuando el otro pedido pertenece a otro comercial.
+            lot_id = row.lot_id.id
+            self.env.cr.execute(
+                'SELECT id FROM stock_lot WHERE id = ANY(%s) ORDER BY id FOR UPDATE',
+                ([lot_id],),
+            )
+            if not self.env.cr.fetchone():
+                raise UserError('Esta caja ya no está disponible para añadirla a un presupuesto.')
+            self.env.cr.execute("""
+                SELECT 1 FROM sale_order_line_serial serial
+                JOIN sale_order_line line ON line.id = serial.sale_order_line_id
+                JOIN sale_order sale ON sale.id = line.order_id
+                WHERE serial.lot_id = %s AND sale.state != 'cancel'
+                LIMIT 1
+            """, (lot_id,))
+            if self.env.cr.fetchone():
+                raise UserError('Esta caja ya no está disponible para añadirla a un presupuesto.')
+            row.invalidate_recordset()
+            if not row.can_add_to_quote:
                 raise UserError('Esta caja ya no está disponible para añadirla a un presupuesto.')
             if self.destination == 'existing':
                 order = self.order_id

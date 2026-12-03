@@ -1,4 +1,4 @@
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
 
@@ -145,6 +145,120 @@ class TestSalespersonBoxes(TransactionCase):
         defaults = self.env['sale.order.line.serial.selector.wizard'].with_user(self.salesman).with_context(
             default_sale_order_line_id=line.id).default_get(['sale_order_line_id', 'state_code', 'lot_ids'])
         self.assertEqual(defaults['state_code'], 'discontinued')
+
+    def test_selector_rejects_mutating_lot_commands_and_extra_fields(self):
+        self._enable()
+        wizard = self._wizard()
+        for command in ((1, self.lot.id, {'custom_price': 1}), (2, self.lot.id, 0)):
+            for operation in ('create', 'write', 'web_save'):
+                with self.subTest(command=command[0], operation=operation):
+                    with self.assertRaises(AccessError), self.env.cr.savepoint():
+                        vals = {'lot_ids': [command]}
+                        if operation == 'create':
+                            self.env['sale.order.line.serial.selector.wizard'].with_user(self.salesman).create(
+                                dict(vals, sale_order_line_id=self.line.id, state_code='second_hand'))
+                        elif operation == 'write':
+                            wizard.write(vals)
+                        else:
+                            wizard.web_save(vals, {'state_code': {}, 'lot_ids': {}})
+                    self.lot.invalidate_recordset()
+                    self.assertTrue(self.lot.exists())
+                    self.assertEqual(self.lot.custom_price, 125)
+        for operation in ('create', 'write', 'web_save'):
+            with self.subTest(operation=operation):
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    if operation == 'create':
+                        self.env['sale.order.line.serial.selector.wizard'].with_user(self.salesman).create({
+                            'sale_order_line_id': self.line.id, 'state_code': 'second_hand', 'product_id': self.product.id})
+                    elif operation == 'write':
+                        wizard.write({'product_id': self.product.id})
+                    else:
+                        wizard.web_save({'product_id': self.product.id}, {'state_code': {}})
+
+    def test_selector_rejects_wrong_product_and_state(self):
+        self._enable()
+        other_product = self.env['product.product'].create({'name': 'Otro producto', 'tracking': 'serial'})
+        wrong_product = self.env['stock.lot'].create({
+            'name': 'OTRO-PRODUCTO', 'product_id': other_product.id, 'company_id': self.env.company.id,
+            'product_state_id': self.env.ref('rms_product_state.state_second_hand').id, 'custom_price': 50})
+        wrong_state = self.env['stock.lot'].create({
+            'name': 'ESTADO-NO-PERMITIDO', 'product_id': self.product.id, 'company_id': self.env.company.id,
+            'product_state_id': self.env.ref('rms_product_state.state_discontinued').id, 'custom_price': 50})
+        wizard = self._wizard()
+        for lot in (wrong_product, wrong_state):
+            with self.subTest(lot=lot.name):
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    wizard.write({'lot_ids': [(4, lot.id)]})
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    self._create(lot=lot)
+
+    def test_selector_web_read_does_not_disclose_lot_fields(self):
+        self._enable()
+        wizard = self._wizard()
+        wizard.write({'lot_ids': [(4, self.lot.id)]})
+        row = wizard.web_read({'lot_ids': {'fields': {'custom_price': {}, 'note': {}}},
+                               'lot_candidates': {}})[0]
+        for lot in row['lot_ids']:
+            self.assertLessEqual(set(lot), {'id', 'display_name'})
+        for candidate in (row['lot_candidates'] or []):
+            self.assertLessEqual(set(candidate), {'id', 'name', 'location', 'reserved_by'})
+
+    def test_serial_create_rejects_context_defaults_and_forces_price(self):
+        self._enable()
+        model = self.env['sale.order.line.serial'].with_user(self.salesman).with_context(
+            default_lot_id=self.lot.id, default_sale_order_line_id=self.line.id, default_price_unit=1)
+        for vals in ({}, {'sale_order_line_id': self.line.id}, {'lot_id': self.lot.id}):
+            with self.subTest(vals=vals):
+                with self.assertRaises(AccessError), self.env.cr.savepoint():
+                    model.create(vals)
+        serial = model.create({'sale_order_line_id': self.line.id, 'lot_id': self.lot.id, 'price_unit': 1})
+        self.assertEqual(serial.price_unit, self.lot.custom_price)
+
+    def test_serial_write_cannot_move_or_take_reserved_lot(self):
+        self._enable()
+        serial = self._create()
+        other_order = self.env['sale.order'].create({'partner_id': self.partner.id, 'user_id': self.salesman.id})
+        other_line = self.env['sale.order.line'].create({'order_id': other_order.id, 'product_id': self.product.id})
+        other_lot = self.lot.copy({'name': 'RESERVADA-OTRO-PEDIDO'})
+        self.env['sale.order.line.serial'].create({'sale_order_line_id': other_line.id, 'lot_id': other_lot.id})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            serial.write({'sale_order_line_id': other_line.id})
+        with self.assertRaisesRegex(ValidationError, 'ya está asignado'), self.env.cr.savepoint():
+            serial.write({'lot_id': other_lot.id})
+        self.assertEqual(serial.lot_id.id, self.lot.id)
+
+    def test_closed_or_locked_order_rejects_all_box_changes(self):
+        self._enable()
+        serial = self._create()
+        wizard = self._wizard()
+        wizard.write({'lot_ids': [(4, self.lot.id)]})
+        states = [('state', 'sale')]
+        if 'locked' in self.order._fields:
+            states.append(('locked', True))
+        for field, value in states:
+            with self.subTest(field=field):
+                with self.env.cr.savepoint():
+                    self.order.write({field: value})
+                    for operation in (
+                        lambda: self._create(), lambda: serial.write({'price_unit': 1}), serial.unlink,
+                        wizard.action_confirm, wizard.action_clear,
+                    ):
+                        with self.assertRaisesRegex(UserError, 'Solo se pueden cambiar las cajas'), self.env.cr.savepoint():
+                            operation()
+                    self.order.write({field: False if field == 'locked' else 'draft'})
+
+    def test_selector_rejects_other_company_even_without_stock_filter(self):
+        self._enable()
+        company = self.env['res.company'].create({'name': 'Empresa ajena cajas'})
+        lot = self.env['stock.lot'].create({
+            'name': 'CAJA-OTRA-EMPRESA', 'product_id': self.product.id, 'company_id': company.id,
+            'product_state_id': self.env.ref('rms_product_state.state_second_hand').id, 'custom_price': 125})
+        wizard = self._wizard()
+        self.assertNotIn(lot.id, [c['id'] for c in (wizard.lot_candidates or [])])
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            wizard.write({'lot_ids': [(4, lot.id)]})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            self._create(lot=lot)
 
     def test_settings(self):
         settings = self.env['res.config.settings'].create({'rms_salesperson_boxes': True})

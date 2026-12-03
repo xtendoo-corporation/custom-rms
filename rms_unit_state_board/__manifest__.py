@@ -1,6 +1,6 @@
 {
     'name': 'RMS Equipos por estado',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.1.1',
     'category': 'Sales/Sales',
     'summary': 'Consulta de unidades por estado',
     'license': 'LGPL-3',

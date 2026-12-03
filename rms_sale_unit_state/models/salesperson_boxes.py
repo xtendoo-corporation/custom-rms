@@ -2,10 +2,10 @@ from odoo import api, models
 from odoo.exceptions import AccessError, UserError
 
 from .feature_flags import _rms_feature_enabled
+from .sale_order_line import _rms_is_discontinued_box
 
 
 def _rms_salesperson_needs_boxes(env):
-    """El bypass solo cubre comerciales internos sin ACL de lectura de lotes."""
     if not _rms_feature_enabled(env, 'salesperson_boxes') or env.su:
         return False
     if env.user.share or not env.user.has_group('sales_team.group_sale_salesman'):
@@ -17,6 +17,74 @@ def _rms_salesperson_needs_boxes(env):
     return False
 
 
+def _rms_safe_sudo(records):
+    context = {k: records.env.context[k] for k in (
+        'lang', 'tz', 'allowed_company_ids', 'rms_syncing_serial_state_discount'
+    ) if k in records.env.context}
+    # El llamador comprueba antes el acceso del usuario a la línea correspondiente.
+    return records.sudo().with_context(context)
+
+
+def _line(env, line_id, mode='read'):
+    if not isinstance(line_id, int) or isinstance(line_id, bool) or not line_id:
+        raise AccessError('Se necesita una línea de venta accesible.')
+    line = env['sale.order.line'].browse(line_id).exists()
+    if not line:
+        raise AccessError('Se necesita una línea de venta accesible.')
+    line.check_access(mode)
+    return line
+
+
+def _editable(lines):
+    for line in lines:
+        order = line.order_id
+        if order.state not in ('draft', 'sent') or ('locked' in order._fields and order.locked):
+            raise UserError('Solo se pueden cambiar las cajas de un presupuesto en borrador o enviado')
+
+
+def _lots(line, ids):
+    if any(not isinstance(i, int) or isinstance(i, bool) or i <= 0 for i in ids):
+        raise AccessError('Los números de serie indicados no son válidos.')
+    # La línea y el acceso del usuario se han comprobado antes de consultar los lotes.
+    lots = _rms_safe_sudo(line.env['stock.lot']).browse(ids).exists()
+    if set(lots.ids) != set(ids):
+        raise AccessError('Los números de serie indicados no son válidos.')
+    for lot in lots:
+        state = lot.product_state_id.code
+        allowed = state in ('second_hand', 'ex_demo') or (
+            _rms_feature_enabled(line.env, 'sell_discontinued') and _rms_is_discontinued_box(lot))
+        if lot.product_id.id != line.product_id.id or not allowed or (
+                lot.company_id and lot.company_id.id != line.order_id.company_id.id):
+            raise AccessError('La caja no pertenece al producto, estado o empresa del presupuesto.')
+    return lots
+
+
+def _commands(line, commands):
+    if not isinstance(commands, (list, tuple)):
+        raise AccessError('Comandos de cajas no permitidos.')
+    clean = []
+    for command in commands:
+        if not isinstance(command, (list, tuple)) or not command:
+            raise AccessError('Comandos de cajas no permitidos.')
+        op = command[0]
+        if op == 6 and len(command) == 3 and command[1] == 0 and isinstance(command[2], (list, tuple)):
+            ids = list(command[2]); _lots(line, ids)
+            clean.append((6, 0, ids))
+        elif op in (3, 4) and len(command) in (2, 3) and (len(command) == 2 or command[2] == 0):
+            _lots(line, [command[1]])
+            clean.append((op, command[1], 0))
+        elif op == 5 and len(command) in (1, 3) and (len(command) == 1 or tuple(command[1:]) == (0, 0)):
+            clean.append((5, 0, 0))
+        else:
+            raise AccessError('Comandos de cajas no permitidos.')
+    return clean
+
+
+def _lock(env, ids):
+    if ids:
+        env.cr.execute('SELECT id FROM stock_lot WHERE id = ANY(%s) ORDER BY id FOR UPDATE', [sorted(set(ids))])
+
+
 class SaleOrderLineSerial(models.Model):
     _inherit = 'sale.order.line.serial'
 
@@ -25,40 +93,49 @@ class SaleOrderLineSerial(models.Model):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().create(vals_list)
         self.check_access('create')
-        vals_list = [dict(vals) for vals in vals_list]
-        default_line = self.default_get(['sale_order_line_id']).get('sale_order_line_id')
+        clean = []
         for vals in vals_list:
-            if not vals.get('sale_order_line_id') and default_line:
-                vals['sale_order_line_id'] = default_line
-        lines = self.env['sale.order.line'].browse([v.get('sale_order_line_id') for v in vals_list if v.get('sale_order_line_id')])
-        lines.check_access('write')
-        for vals in vals_list:
-            if vals.get('lot_id'):
-                # Solo se lee el precio del lote elegido; nunca se acepta el precio del RPC.
-                vals['price_unit'] = self.env['stock.lot'].sudo().browse(vals['lot_id']).custom_price
-        # Odoo 19: sudo() quita del contexto los valores por defecto (default_*); se restauran.
-        return super(SaleOrderLineSerial, self.sudo().with_context(self.env.context)).create(
-            vals_list).with_env(self.env)
+            if set(vals) - {'sale_order_line_id', 'lot_id', 'price_unit'} or not vals.get('sale_order_line_id') or not vals.get('lot_id'):
+                raise AccessError('Indica únicamente la línea y la caja explícitamente.')
+            line = _line(self.env, vals['sale_order_line_id'], 'write')
+            _editable(line)
+            lot = _lots(line, [vals['lot_id']])
+            clean.append({'sale_order_line_id': line.id, 'lot_id': lot.id, 'price_unit': lot.custom_price})
+        _lock(self.env, [v['lot_id'] for v in clean])
+        # Se han comprobado escritura, estado y pertenencia de cada línea y caja.
+        return super(SaleOrderLineSerial, _rms_safe_sudo(self)).create(clean).with_env(self.env)
 
     def write(self, vals):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().write(vals)
         self.check_access('write')
-        self.sale_order_line_id.check_access('write')
-        if vals.get('sale_order_line_id'):
-            self.env['sale.order.line'].browse(vals['sale_order_line_id']).check_access('write')
+        if set(vals) - {'lot_id', 'price_unit'}:
+            raise AccessError('Solo se puede cambiar la caja.')
+        prepared = []
         for serial in self:
-            lot_id = vals.get('lot_id') or serial.lot_id.id
-            price = self.env['stock.lot'].sudo().browse(lot_id).custom_price
-            super(SaleOrderLineSerial, serial.sudo()).write(dict(vals, price_unit=price))
+            line = _line(self.env, serial.sale_order_line_id.id, 'write')
+            _editable(line)
+            lot = _lots(line, [vals['lot_id'] if 'lot_id' in vals else serial.lot_id.id])
+            prepared.append((serial, lot))
+        if 'lot_id' in vals:
+            _lock(self.env, [lot.id for _, lot in prepared])
+        for serial, lot in prepared:
+            clean = {'price_unit': lot.custom_price}
+            if 'lot_id' in vals:
+                clean['lot_id'] = lot.id
+            # Se han comprobado escritura, estado y pertenencia de la línea y la caja.
+            super(SaleOrderLineSerial, _rms_safe_sudo(serial)).write(clean)
         return True
 
     def unlink(self):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().unlink()
         self.check_access('unlink')
-        self.sale_order_line_id.check_access('write')
-        return super(SaleOrderLineSerial, self.sudo()).unlink()
+        lines = self.sale_order_line_id
+        lines.check_access('write')
+        _editable(lines)
+        # Se han comprobado escritura y estado de todas las líneas.
+        return super(SaleOrderLineSerial, _rms_safe_sudo(self)).unlink()
 
 
 class SaleOrderLine(models.Model):
@@ -69,20 +146,23 @@ class SaleOrderLine(models.Model):
         if not _rms_salesperson_needs_boxes(self.env):
             return super()._check_serial_ids_consistency()
         self.check_access('write')
-        return super(SaleOrderLine, self.sudo())._check_serial_ids_consistency()
+        # Se ha comprobado escritura sobre todas las líneas.
+        super(SaleOrderLine, _rms_safe_sudo(self))._check_serial_ids_consistency()
 
     @api.constrains('product_id')
     def _check_serial_product(self):
         if not _rms_salesperson_needs_boxes(self.env):
             return super()._check_serial_product()
         self.check_access('write')
-        return super(SaleOrderLine, self.sudo())._check_serial_product()
+        # Se ha comprobado escritura sobre todas las líneas.
+        super(SaleOrderLine, _rms_safe_sudo(self))._check_serial_product()
 
     def _rms_common_serial_state(self):
         if not _rms_salesperson_needs_boxes(self.env):
             return super()._rms_common_serial_state()
         self.check_access('read')
-        return super(SaleOrderLine, self.sudo())._rms_common_serial_state()
+        # Se ha comprobado lectura sobre la línea.
+        return super(SaleOrderLine, _rms_safe_sudo(self))._rms_common_serial_state()
 
 
 class SaleOrderLineSerialSelectorWizard(models.TransientModel):
@@ -93,39 +173,60 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().create(vals_list)
         self.check_access('create')
-        default_line = self.default_get(['sale_order_line_id']).get('sale_order_line_id')
-        vals_list = [dict(vals, sale_order_line_id=vals.get('sale_order_line_id') or default_line)
-                     for vals in vals_list]
+        clean = []
         for vals in vals_list:
-            if not vals['sale_order_line_id']:
-                raise AccessError('Se necesita una línea de venta accesible.')
-            self.env['sale.order.line'].browse(vals['sale_order_line_id']).check_access('read')
-        return super(SaleOrderLineSerialSelectorWizard, self.sudo().with_context(self.env.context)).create(
-            vals_list).with_env(self.env)
+            if set(vals) - {'sale_order_line_id', 'state_code', 'lot_ids'}:
+                raise AccessError('Campos del selector no permitidos.')
+            line = _line(self.env, vals['sale_order_line_id'] if 'sale_order_line_id' in vals
+                         else self.env.context.get('default_sale_order_line_id'))
+            item = {'sale_order_line_id': line.id}
+            if 'state_code' in vals:
+                item['state_code'] = vals['state_code']
+            if 'lot_ids' in vals:
+                item['lot_ids'] = _commands(line, vals['lot_ids'])
+            clean.append(item)
+        # Se ha comprobado lectura de cada línea y validado cada comando de caja.
+        return super(SaleOrderLineSerialSelectorWizard, _rms_safe_sudo(self)).create(clean).with_env(self.env)
 
     def write(self, vals):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().write(vals)
         self.check_access('write')
-        self.mapped('sale_order_line_id').check_access('read')
-        if 'sale_order_line_id' in vals:
-            if not vals['sale_order_line_id']:
-                raise AccessError('Se necesita una línea de venta accesible.')
-            self.env['sale.order.line'].browse(vals['sale_order_line_id']).check_access('read')
-        return super(SaleOrderLineSerialSelectorWizard, self.sudo()).write(vals)
+        if set(vals) - {'sale_order_line_id', 'state_code', 'lot_ids'}:
+            raise AccessError('Campos del selector no permitidos.')
+        for wizard in self:
+            _line(self.env, wizard.sale_order_line_id.id)
+            line = _line(self.env, vals.get('sale_order_line_id', wizard.sale_order_line_id.id))
+            if 'sale_order_line_id' in vals:
+                # Se ha comprobado lectura de ambas líneas antes de revisar las cajas existentes.
+                _lots(line, _rms_safe_sudo(wizard).lot_ids.ids)
+            clean = {k: vals[k] for k in ('sale_order_line_id', 'state_code') if k in vals}
+            if 'lot_ids' in vals:
+                clean['lot_ids'] = _commands(line, vals['lot_ids'])
+            # Se ha comprobado lectura de la línea y validado cada comando de caja.
+            super(SaleOrderLineSerialSelectorWizard, _rms_safe_sudo(wizard)).write(clean)
+        return True
 
     def web_read(self, specification):
-        if not _rms_salesperson_needs_boxes(self.env) or 'lot_ids' not in specification:
+        if not _rms_salesperson_needs_boxes(self.env):
             return super().web_read(specification)
         self.check_access('read')
         self.mapped('sale_order_line_id').check_access('read')
-        ordinary = {key: value for key, value in specification.items() if key != 'lot_ids'}
+        ordinary = {k: v for k, v in specification.items() if k != 'lot_ids'}
         rows = super().web_read(ordinary)
-        lots = super(SaleOrderLineSerialSelectorWizard, self.sudo()).web_read(
-            {'lot_ids': specification['lot_ids']})
-        by_id = {row['id']: row['lot_ids'] for row in lots}
+        if 'lot_ids' in specification:
+            # Se ha comprobado lectura del asistente y de sus líneas.
+            elevated = _rms_safe_sudo(self)
+            by_id = {w.id: w.lot_ids for w in elevated}
+            nested = specification['lot_ids'].get('fields')
+            for row in rows:
+                lots = by_id[row['id']]
+                row['lot_ids'] = ([{'id': lot.id, 'display_name': lot.display_name} for lot in lots]
+                                  if nested is not None else lots.ids)
         for row in rows:
-            row['lot_ids'] = by_id[row['id']]
+            if 'lot_candidates' in row:
+                row['lot_candidates'] = [{k: v for k, v in item.items() if k in ('id', 'name', 'location', 'reserved_by')}
+                                         for item in (row['lot_candidates'] or [])]
         return rows
 
     @api.model
@@ -133,31 +234,59 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().default_get(fields_list)
         line_id = self.env.context.get('default_sale_order_line_id')
+        result = {}
         if line_id:
-            self.env['sale.order.line'].browse(line_id).check_access('read')
-        return super(SaleOrderLineSerialSelectorWizard, self.sudo().with_context(self.env.context)).default_get(
-            fields_list)
+            line = _line(self.env, line_id)
+            if 'sale_order_line_id' in fields_list:
+                result['sale_order_line_id'] = line.id
+            # Se ha comprobado lectura de la línea antes de leer sus cajas.
+            elevated = _rms_safe_sudo(line)
+            if elevated.serial_ids:
+                if 'state_code' in fields_list:
+                    result['state_code'] = ('discontinued' if all(_rms_is_discontinued_box(s.lot_id) for s in elevated.serial_ids)
+                                            else elevated.serial_ids[0].product_state_id.code)
+                if 'lot_ids' in fields_list:
+                    result['lot_ids'] = [(6, 0, elevated.serial_ids.lot_id.ids)]
+        return result
 
     @api.depends('product_id', 'state_code', 'sale_order_line_id')
     def _compute_lot_candidates(self):
         if not _rms_salesperson_needs_boxes(self.env):
             return super()._compute_lot_candidates()
         self.mapped('sale_order_line_id').check_access('read')
-        return super(SaleOrderLineSerialSelectorWizard, self.sudo())._compute_lot_candidates()
+        # Se ha comprobado lectura de todas las líneas del selector.
+        elevated = _rms_safe_sudo(self)
+        super(SaleOrderLineSerialSelectorWizard, elevated)._compute_lot_candidates()
+        for wizard in elevated:
+            candidates = wizard.lot_candidates or []
+            lots = elevated.env['stock.lot'].browse([item['id'] for item in candidates]).exists()
+            permitted = {lot.id for lot in lots if not lot.company_id or lot.company_id == wizard.sale_order_line_id.order_id.company_id}
+            wizard.lot_candidates = [{k: v for k, v in item.items() if k in ('id', 'name', 'location', 'reserved_by')}
+                                     for item in candidates if item['id'] in permitted]
 
     def action_confirm(self):
         if not _rms_salesperson_needs_boxes(self.env):
             return super().action_confirm()
         self.ensure_one()
         self.check_access('write')
-        line = self.sale_order_line_id
-        line.check_access('write')
-        lot_ids = self.lot_ids.ids
+        line = _line(self.env, self.sale_order_line_id.id, 'write')
+        _editable(line)
+        # Se ha comprobado escritura y estado de la línea antes de leer sus cajas.
+        lot_ids = _rms_safe_sudo(self).lot_ids.ids
+        _lots(line, lot_ids)
         if not lot_ids:
             raise UserError('Selecciona al menos un número de serie.')
         line.serial_ids.unlink()
         line.product_uom_qty = len(lot_ids)
-        self.env['sale.order.line.serial'].create([{
-            'sale_order_line_id': line.id, 'lot_id': lot_id,
-        } for lot_id in lot_ids])
+        self.env['sale.order.line.serial'].create([{'sale_order_line_id': line.id, 'lot_id': lot_id} for lot_id in lot_ids])
+        return {'type': 'ir.actions.act_window_close'}
+
+    def action_clear(self):
+        if not _rms_salesperson_needs_boxes(self.env):
+            return super().action_clear()
+        self.ensure_one()
+        self.check_access('write')
+        line = _line(self.env, self.sale_order_line_id.id, 'write')
+        _editable(line)
+        line.serial_ids.unlink()
         return {'type': 'ir.actions.act_window_close'}
