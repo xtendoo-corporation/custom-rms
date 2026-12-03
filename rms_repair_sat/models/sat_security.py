@@ -24,6 +24,11 @@ class RepairOrderSecurity(models.Model):
         _check(self, level)
 
     def _rms_readonly_commercial(self):
+        # Solo bloquea a un comercial que toca reparaciones él mismo. Odoo escribe en
+        # repair.order con sudo (o sobre un conjunto vacío) al cancelar o modificar un
+        # presupuesto/albarán: eso no es el comercial editando una reparación.
+        if self.env.su:
+            return False
         group = self.env.ref('custom.comerciales', raise_if_not_found=False)
         return bool(group and self.env.user in group.all_user_ids and
                     not self.env.user.has_group('rms_repair_sat.group_sat_warehouse') and
@@ -36,12 +41,12 @@ class RepairOrderSecurity(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if self._rms_readonly_commercial():
+        if self and self._rms_readonly_commercial():
             raise AccessError('Los comerciales solo pueden consultar reparaciones.')
         return super().write(vals)
 
     def unlink(self):
-        if self._rms_readonly_commercial():
+        if self and self._rms_readonly_commercial():
             raise AccessError('Los comerciales solo pueden consultar reparaciones.')
         return super().unlink()
 
