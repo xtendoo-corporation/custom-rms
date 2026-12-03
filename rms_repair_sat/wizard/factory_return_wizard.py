@@ -6,7 +6,7 @@ class RepairFactoryReturnWizard(models.TransientModel):
     _name = 'rms.repair.factory.return.wizard'
     _description = 'Vuelta de fábrica'
 
-    repair_id = fields.Many2one('repair.order', required=True)
+    repair_id = fields.Many2one('repair.order', string='Reparación', required=True)
     result = fields.Selection([('repaired', 'Reparado'), ('replaced', 'Sustituido por otro'),
                                ('credited', 'Abonado por la fábrica')], string='Resultado', required=True, default='repaired')
     new_serial = fields.Char(string='Nº de serie nuevo')

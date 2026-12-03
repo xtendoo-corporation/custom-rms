@@ -1,0 +1,12 @@
+<odoo>
+    <record id="view_rms_sat_settings" model="ir.ui.view">
+        <field name="name">rms.sat.settings.form</field><field name="model">rms.sat.settings</field>
+        <field name="arch" type="xml"><form string="Ajustes del SAT"><group>
+            <group string="Avisos"><field name="reminder_1_days"/><field name="reminder_2_days"/><field name="reminder_3_days"/><field name="admin_user_ids" widget="many2many_tags"/></group>
+            <group string="Condiciones"><field name="default_return_shipping"/><field name="parts_discount"/><field name="used_extra_discount"/><field name="default_warranty_months"/><field name="spare_return_days"/></group>
+            <field name="receipt_terms" widget="html"/>
+        </group><footer><button name="action_save" string="Guardar" type="object" class="btn-primary"/><button string="Cancelar" special="cancel"/></footer></form></field>
+    </record>
+    <record id="action_rms_sat_settings" model="ir.actions.act_window"><field name="name">Ajustes del SAT</field><field name="res_model">rms.sat.settings</field><field name="view_mode">form</field><field name="target">new</field></record>
+    <menuitem id="menu_rms_sat_simple_settings" name="Ajustes del SAT" parent="menu_rms_sat_config" action="action_rms_sat_settings" sequence="29" groups="group_sat_manager"/>
+</odoo>

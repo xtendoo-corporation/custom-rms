@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'RMS SAT (reparaciones y despiece)',
-    'version': '19.0.2.5.0',
+    'version': '19.0.3.0.0',
     'category': 'Inventory/Inventory',
     'summary': 'SAT de RMS sobre Reparaciones de Odoo: fases con días, equipo del cliente '
                'fuera de la valoración, envíos a fábrica, alternativa con piezas de 2ª mano y despiece.',
@@ -34,6 +34,7 @@ SAT de RMS (Madrid y Sevilla) sobre la app Reparaciones de Odoo y OCA
         'security/sat_groups.xml',
         'security/ir.model.access.csv',
         'data/sat_data.xml',
+        'data/warranty_spare.xml',
         'data/sat_activity_types_v6.xml',
         'data/sat_notifications.xml',
         'data/restrict_standard_access.xml',
@@ -43,11 +44,15 @@ SAT de RMS (Madrid y Sevilla) sobre la app Reparaciones de Odoo y OCA
         'views/wizard_views.xml',
         'views/res_config_settings_views.xml',
         'views/sat_menus.xml',
+        'views/sat_settings_views.xml',
+        'views/factory_shipment_views.xml',
         'views/fixed_price_menu.xml',
         'security/sat_menus_security.xml',
         'views/sat_payment_views.xml',
         'views/sat_notifications_views.xml',
         'views/sat_panel_views.xml',
+        'views/warranty_spare_views.xml',
+        'views/sat_waiver_views.xml',
         'views/sat_factory_v4.xml',
         'report/repair_report.xml',
         'data/sat_receipt_v4.xml',

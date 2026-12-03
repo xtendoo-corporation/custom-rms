@@ -136,3 +136,15 @@ class TestReceptionV5(TransactionCase):
         (first | second)._compute_rms_warranty()
         self.assertEqual(first.rms_sale_date, fields.Date.today() - timedelta(days=10))
         self.assertEqual(second.rms_sale_date, fields.Date.today() - timedelta(days=20))
+
+    def test_reentry_serial_from_supplier_location(self):
+        lot = self.env['stock.lot'].create({'name': 'SERIE-EXTERNA', 'product_id': self.serial_product.id,
+                                            'company_id': self.env.company.id})
+        supplier = self.env.ref('stock.stock_location_suppliers')
+        customer = self.env.ref('stock.stock_location_customers')
+        self.env['stock.quant']._update_available_quantity(self.serial_product, supplier, 1, lot_id=lot)
+        self.env['stock.quant']._update_available_quantity(self.serial_product, customer, -1, lot_id=lot)
+        repair = self._repair(lot_id=lot.id)
+        repair.action_rms_register_entry()
+        self.assertEqual(repair.rms_entry_move_id.location_id, supplier)
+        self.assertTrue(repair.rms_in_sat)

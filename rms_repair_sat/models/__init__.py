@@ -13,3 +13,8 @@ from . import sat_payment
 from . import sat_notifications
 from . import sat_factory_v4
 from . import sat_receipt_v4
+
+from . import sat_settings
+from . import warranty_spare
+from . import factory_shipment
+from . import sat_waiver

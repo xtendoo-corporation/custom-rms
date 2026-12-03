@@ -23,3 +23,15 @@ access_repair_tags_sat_commercial,repair.tags SAT comercial,repair.model_repair_
 access_rms_accessory_commercial,rms.repair.accessory SAT comercial,model_rms_repair_accessory,custom.comerciales,1,0,0,0
 access_rms_fixed_price_commercial,rms.repair.fixed.price SAT comercial,model_rms_repair_fixed_price,custom.comerciales,1,0,0,0
 access_stock_lot_sat_commercial,stock.lot SAT comercial (solo lectura),stock.model_stock_lot,custom.comerciales,1,0,0,0
+access_rms_sat_settings_manager,rms.sat.settings manager,model_rms_sat_settings,rms_repair_sat.group_sat_manager,1,1,1,1
+access_warranty_spare_tech,rms.warranty.spare technician,model_rms_warranty_spare,rms_repair_sat.group_sat_technician,1,1,1,0
+access_warranty_spare_manager,rms.warranty.spare manager,model_rms_warranty_spare,rms_repair_sat.group_sat_manager,1,1,1,1
+access_warranty_spare_check,rms.warranty.spare.check.wizard,model_rms_warranty_spare_check_wizard,rms_repair_sat.group_sat_technician,1,1,1,1
+access_factory_shipment_tech,rms.factory.shipment technician,model_rms_factory_shipment,rms_repair_sat.group_sat_technician,1,1,1,0
+access_factory_shipment_manager,rms.factory.shipment manager,model_rms_factory_shipment,rms_repair_sat.group_sat_manager,1,1,1,1
+access_factory_shipment_add_wizard,rms.factory.shipment.add.wizard,model_rms_factory_shipment_add_wizard,rms_repair_sat.group_sat_technician,1,1,1,1
+access_sat_waiver_wizard_tech,rms.sat.waiver.wizard technician,model_rms_sat_waiver_wizard,rms_repair_sat.group_sat_technician,1,1,1,1
+access_sat_waiver_wizard_sales,rms.sat.waiver.wizard sales,model_rms_sat_waiver_wizard,custom.comerciales,1,1,1,1
+access_warranty_spare_sales,rms.warranty.spare sales,model_rms_warranty_spare,custom.comerciales,1,0,0,0
+access_waiver_approver_spare,rms.warranty.spare approver,model_rms_warranty_spare,rms_repair_sat.group_sat_waiver_approver,1,0,0,0
+access_waiver_approver_repair,repair.order approver,repair.model_repair_order,rms_repair_sat.group_sat_waiver_approver,1,0,0,0

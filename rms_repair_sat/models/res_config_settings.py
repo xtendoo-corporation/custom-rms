@@ -13,6 +13,7 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='rms_repair_sat.used_extra_discount', default=50)
 
     rms_sat_default_warranty_months = fields.Integer(string='Garantía por defecto (meses)', config_parameter='rms_repair_sat.default_warranty_months', default=24)
+    rms_sat_spare_return_days = fields.Integer(string='Plazo de devolución del repuesto (días)', config_parameter='rms_repair_sat.spare_return_days', default=30)
     rms_sat_receipt_terms = fields.Html(string='Condiciones del resguardo')
 
     def get_values(self):
