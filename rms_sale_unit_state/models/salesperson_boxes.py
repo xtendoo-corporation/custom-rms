@@ -135,7 +135,11 @@ class SaleOrderLineSerial(models.Model):
 
     def write(self, vals):
         if not _rms_salesperson_needs_boxes(self.env):
-            return super().write(vals)
+            result = super().write(vals)
+            # Mover una serie a otra línea (p. ej. desde un pedido cancelado) también es asignar la caja.
+            if 'sale_order_line_id' in vals and 'lot_id' not in vals and _rms_box_lock_enabled(self.env):
+                self._check_lot_not_sold_elsewhere()
+            return result
         self.check_access('write')
         if set(vals) - {'lot_id', 'price_unit'}:
             raise AccessError('Solo se puede cambiar la caja.')
@@ -189,6 +193,21 @@ class SaleOrderLineSerial(models.Model):
                 f"El número de serie '{rec.lot_id.name}' ya está asignado en otro presupuesto/pedido "
                 f"activo{detail}."
             )
+
+
+class SaleOrder(models.Model):
+    _inherit = 'sale.order'
+
+    def write(self, vals):
+        if vals.get('state') in (None, 'cancel') or not _rms_box_lock_enabled(self.env):
+            return super().write(vals)
+        # Un pedido cancelado no reserva cajas: al reactivarlo hay que volver a comprobarlas.
+        revived = self.filtered(lambda order: order.state == 'cancel')
+        result = super().write(vals)
+        serials = revived.sudo().order_line.serial_ids
+        if serials:
+            serials._check_lot_not_sold_elsewhere()
+        return result
 
 
 class SaleOrderLine(models.Model):

@@ -147,6 +147,27 @@ class TestSalespersonBoxes(TransactionCase):
         with self.assertRaisesRegex(ValidationError, 'ya está asignado'), self.env.cr.savepoint():
             serial.write({'lot_id': self.lot.id})
 
+    def test_cancelled_order_cannot_bring_back_a_reserved_box(self):
+        self._enable()
+        Serial = self.env['sale.order.line.serial']
+        old_order = self.env['sale.order'].create({'partner_id': self.partner.id})
+        old_line = self.env['sale.order.line'].create({'order_id': old_order.id, 'product_id': self.product.id})
+        old_serial = Serial.create({'sale_order_line_id': old_line.id, 'lot_id': self.lot.id})
+        old_order.action_cancel()
+        self.assertEqual(old_order.state, 'cancel')
+        # Cancelado el primero, la caja queda libre y la toma otro presupuesto.
+        Serial.create({'sale_order_line_id': self.line.id, 'lot_id': self.lot.id})
+        with self.assertRaisesRegex(ValidationError, 'ya está asignado'), self.env.cr.savepoint():
+            old_order.action_draft()
+        third = self.env['sale.order'].create({'partner_id': self.partner.id})
+        third_line = self.env['sale.order.line'].create({'order_id': third.id, 'product_id': self.product.id})
+        with self.assertRaisesRegex(ValidationError, 'ya está asignado'), self.env.cr.savepoint():
+            old_serial.write({'sale_order_line_id': third_line.id})
+        # Si la caja vuelve a estar libre, el pedido cancelado sí se puede reactivar.
+        self.line.serial_ids.unlink()
+        old_order.action_draft()
+        self.assertEqual(old_order.state, 'draft')
+
     def test_inventory_user_uses_normal_path(self):
         self._enable()
         self.order.user_id = self.stock_user
