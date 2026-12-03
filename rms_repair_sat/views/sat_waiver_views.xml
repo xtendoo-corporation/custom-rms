@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sat_waiver_wizard" model="ir.ui.view">
+        <field name="name">rms.sat.waiver.wizard.form</field><field name="model">rms.sat.waiver.wizard</field>
+        <field name="arch" type="xml"><form string="Pedir perdonar el cargo"><group>
+            <field name="res_model" invisible="1"/><field name="res_id" invisible="1"/><field name="reason"/>
+        </group><footer><button name="action_confirm" type="object" string="Solicitar" class="btn-primary"/>
+            <button string="Cancelar" special="cancel"/></footer></form></field>
+    </record>
+    <record id="view_repair_waiver_form" model="ir.ui.view">
+        <field name="name">repair.order.waiver.form</field><field name="model">repair.order</field>
+        <field name="inherit_id" ref="repair.view_repair_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_rms_create_charge_invoice" type="object" string="Facturar al cliente" invisible="not rms_warranty_rejected or (not rms_swap_done and sale_order_id) or rms_charge_invoice_id" groups="rms_repair_sat.group_sat_technician"/>
+                <button name="action_rms_request_waiver" type="object" string="Pedir perdonar el cargo" invisible="not rms_charge_invoice_id or rms_waiver_state in ('requested', 'approved')" groups="rms_repair_sat.group_sat_technician,custom.comerciales"/>
+                <button name="action_rms_approve_waiver" type="object" string="Autorizar" invisible="rms_waiver_state != 'requested'" groups="rms_repair_sat.group_sat_waiver_approver"/>
+                <button name="action_rms_reject_waiver" type="object" string="Rechazar" invisible="rms_waiver_state != 'requested'" groups="rms_repair_sat.group_sat_waiver_approver"/>
+            </xpath>
+            <xpath expr="//sheet" position="inside"><group string="Cargo y condonación">
+                <field name="rms_charge_invoice_id"/><field name="rms_waiver_state" readonly="1"/>
+                <field name="rms_waiver_reason" readonly="1"/><field name="rms_waiver_approver_id"/><field name="rms_waiver_date"/>
+            </group></xpath>
+        </field>
+    </record>
+    <record id="view_warranty_spare_waiver_form" model="ir.ui.view">
+        <field name="name">rms.warranty.spare.waiver.form</field><field name="model">rms.warranty.spare</field>
+        <field name="inherit_id" ref="view_rms_warranty_spare_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_rms_request_waiver" type="object" string="Pedir perdonar el cargo" invisible="not invoice_id or rms_waiver_state in ('requested', 'approved')" groups="rms_repair_sat.group_sat_technician,custom.comerciales"/>
+                <button name="action_rms_approve_waiver" type="object" string="Autorizar" invisible="rms_waiver_state != 'requested'" groups="rms_repair_sat.group_sat_waiver_approver"/>
+                <button name="action_rms_reject_waiver" type="object" string="Rechazar" invisible="rms_waiver_state != 'requested'" groups="rms_repair_sat.group_sat_waiver_approver"/>
+            </xpath>
+            <xpath expr="//sheet" position="inside"><group string="Condonación">
+                <field name="rms_waiver_state" readonly="1"/><field name="rms_waiver_reason" readonly="1"/>
+                <field name="rms_waiver_approver_id"/><field name="rms_waiver_date"/>
+            </group></xpath>
+        </field>
+    </record>
+</odoo>

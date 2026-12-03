@@ -355,3 +355,16 @@ class TestRmsRepairSat(TransactionCase):
             ('location_id', '=', self.warehouse.rms_sat_location_id.id), ('quantity', '>', 0)])
         self.assertTrue(quant)
         self.assertFalse(quant.owner_id)
+
+    def test_warranty_removed_part_goes_to_ra_without_owner(self):
+        repair = self._repair()
+        repair.action_rms_register_entry()
+        repair.under_warranty = True
+        part = self.env['product.product'].create({'name': 'Pieza averiada', 'is_storable': True})
+        move = self.env['stock.move'].create({'product_id': part.id, 'product_uom': part.uom_id.id,
+            'product_uom_qty': 1, 'quantity': 1, 'repair_id': repair.id, 'repair_line_type': 'remove',
+            'location_id': self.warehouse.rms_sat_location_id.id,
+            'location_dest_id': self.stock.id, 'company_id': self.company.id})
+        repair.action_repair_done()
+        self.assertEqual(move.location_dest_id, self.warehouse.rms_ra_location_id)
+        self.assertFalse(move.move_line_ids.owner_id)

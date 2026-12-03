@@ -20,3 +20,8 @@ from . import test_discount_factory_v5
 from . import test_form_access_v5
 from . import test_payment_flow_v6
 from . import test_reports_v6
+
+from . import test_sat_settings_v7
+from . import test_warranty_spare
+from . import test_factory_shipment
+from . import test_waiver_v7

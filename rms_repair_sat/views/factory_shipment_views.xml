@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="seq_factory_shipment" model="ir.sequence">
+        <field name="name">Envío a fábrica</field><field name="code">rms.factory.shipment</field>
+        <field name="prefix">EF/%(year)s/</field><field name="padding">5</field>
+    </record>
+    <record id="view_factory_shipment_list" model="ir.ui.view">
+        <field name="name">rms.factory.shipment.list</field><field name="model">rms.factory.shipment</field>
+        <field name="arch" type="xml"><list><field name="name"/><field name="factory_partner_id"/><field name="date"/><field name="tracking_ref"/><field name="state"/></list></field>
+    </record>
+    <record id="view_factory_shipment_form" model="ir.ui.view">
+        <field name="name">rms.factory.shipment.form</field><field name="model">rms.factory.shipment</field>
+        <field name="arch" type="xml"><form>
+            <header><button name="action_send" type="object" string="Enviar" class="oe_highlight" invisible="state != 'draft'"/><field name="state" widget="statusbar"/></header>
+            <sheet><div class="oe_title"><h1><field name="name"/></h1></div>
+                <group><group><field name="factory_partner_id" readonly="state != 'draft'"/><field name="date" readonly="state != 'draft'"/><field name="tracking_ref" readonly="state != 'draft'"/></group>
+                <group><field name="currency_id" invisible="1"/><field name="shipping_cost" readonly="state != 'draft'"/><field name="note"/></group></group>
+                <button name="action_add_repairs" type="object" string="Añadir reparaciones" invisible="state != 'draft'"/>
+                <button name="action_export_xlsx" type="object" string="Exportar lista (Excel)"/>
+                <field name="line_ids" readonly="state != 'draft'"><list editable="bottom" create="0" delete="0"><field name="name" readonly="1"/><field name="product_id" readonly="1"/><field name="lot_id" readonly="1"/><field name="partner_id" readonly="1"/><field name="rms_rma_number"/></list></field>
+            </sheet><chatter/></form></field>
+    </record>
+    <record id="action_factory_shipments" model="ir.actions.act_window"><field name="name">Envíos a fábrica</field><field name="res_model">rms.factory.shipment</field><field name="view_mode">list,form</field></record>
+    <menuitem id="menu_factory_shipments" name="Envíos a fábrica" parent="menu_rms_sat_root" action="action_factory_shipments" sequence="25" groups="rms_repair_sat.group_sat_technician"/>
+    <record id="view_factory_shipment_add_wizard_form" model="ir.ui.view">
+        <field name="name">rms.factory.shipment.add.wizard.form</field><field name="model">rms.factory.shipment.add.wizard</field>
+        <field name="arch" type="xml"><form string="Añadir reparaciones"><group><field name="shipment_id"/><field name="available_repair_ids" invisible="1"/><field name="repair_ids" widget="many2many_tags"/></group><footer><button name="action_confirm" type="object" string="Añadir" class="btn-primary"/><button string="Cancelar" special="cancel"/></footer></form></field>
+    </record>
+    <record id="action_repair_add_factory_shipment" model="ir.actions.server">
+        <field name="name">Añadir a envío a fábrica</field><field name="model_id" ref="repair.model_repair_order"/><field name="binding_model_id" ref="repair.model_repair_order"/><field name="binding_view_types">list</field><field name="state">code</field><field name="code">action = records.action_rms_add_to_factory_shipment()</field>
+    </record>
+    <record id="view_repair_form_factory_shipment" model="ir.ui.view">
+        <field name="name">repair.order.form.factory.shipment</field><field name="model">repair.order</field><field name="inherit_id" ref="rms_repair_sat.view_repair_order_form_sat"/>
+        <field name="arch" type="xml"><xpath expr="//field[@name='rms_site']" position="after"><field name="rms_factory_shipment_id" readonly="1" invisible="not rms_factory_shipment_id"/></xpath></field>
+    </record>
+</odoo>

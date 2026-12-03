@@ -6,7 +6,7 @@ class RmsRepairFactoryWizard(models.TransientModel):
     _name = 'rms.repair.factory.wizard'
     _description = 'Enviar equipo a fábrica (RA)'
 
-    repair_id = fields.Many2one('repair.order', required=True)
+    repair_id = fields.Many2one('repair.order', string='Reparación', required=True)
     partner_id = fields.Many2one('res.partner', string='Fábrica / fabricante', required=True)
     rma_number = fields.Char(string='Nº RMA del fabricante')
     date = fields.Date(string='Fecha de envío', required=True, default=fields.Date.context_today)

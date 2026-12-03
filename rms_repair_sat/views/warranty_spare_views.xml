@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_rms_warranty_spare_list" model="ir.ui.view">
+        <field name="name">rms.warranty.spare.list</field><field name="model">rms.warranty.spare</field>
+        <field name="arch" type="xml"><list><field name="name"/><field name="partner_id"/><field name="spare_product_id"/><field name="spare_lot_id"/><field name="return_due_date"/><field name="user_id"/><field name="state"/></list></field>
+    </record>
+    <record id="view_rms_warranty_spare_search" model="ir.ui.view">
+        <field name="name">rms.warranty.spare.search</field><field name="model">rms.warranty.spare</field>
+        <field name="arch" type="xml"><search><field name="name"/><field name="partner_id"/><field name="spare_product_id"/>
+            <filter name="pending_return" string="Pendientes de devolver" domain="[('state', '=', 'sent')]"/>
+            <filter name="overdue" string="Vencidos" domain="[('state', '=', 'sent'), ('return_due_date', '&lt;', context_today().strftime('%Y-%m-%d'))]"/>
+        </search></field>
+    </record>
+    <record id="view_rms_warranty_spare_form" model="ir.ui.view">
+        <field name="name">rms.warranty.spare.form</field><field name="model">rms.warranty.spare</field>
+        <field name="arch" type="xml"><form><header>
+            <button name="action_send" string="Enviar repuesto" type="object" class="oe_highlight" invisible="state != 'draft'"/>
+            <button name="action_receive" string="Recibir pieza averiada" type="object" class="oe_highlight" invisible="state != 'sent'"/>
+            <button name="action_review" string="Revisión" type="object" class="oe_highlight" invisible="state != 'returned'"/>
+            <button name="action_close" string="Cerrar" type="object" class="oe_highlight" invisible="state != 'checked'"/>
+            <button name="action_cancel" string="Cancelar" type="object" invisible="state != 'draft'"/>
+            <field name="state" widget="statusbar" statusbar_visible="draft,sent,returned,checked,done"/>
+        </header><sheet><div class="oe_title"><h1><field name="name"/></h1></div><group><group>
+            <field name="partner_id"/><field name="contact_id"/><field name="user_id"/><field name="site"/><field name="company_id" groups="base.group_multi_company"/>
+        </group><group><field name="equipment_product_id"/><field name="equipment_lot_name"/><field name="fault"/></group></group>
+        <group string="Repuesto"><field name="spare_product_id" readonly="state != 'draft'"/><field name="spare_lot_id" readonly="state != 'draft'"/><field name="return_due_date"/><field name="returned_lot_name" readonly="state not in ['draft', 'sent']"/><field name="returned_lot_id"/></group>
+        <group string="Revisión"><field name="check_result" readonly="1"/><field name="check_note" readonly="1"/><field name="outcome" readonly="state != 'checked'"/></group>
+        <group string="Documentos"><field name="delivery_picking_id"/><field name="return_picking_id"/><field name="ra_repair_id"/><field name="invoice_id"/></group>
+        </sheet><chatter/></form></field>
+    </record>
+    <record id="view_rms_warranty_spare_check_form" model="ir.ui.view">
+        <field name="name">rms.warranty.spare.check.form</field><field name="model">rms.warranty.spare.check.wizard</field>
+        <field name="arch" type="xml"><form string="Revisión"><group><field name="spare_id" invisible="1"/><field name="check_result"/><field name="check_note"/><field name="outcome"/></group><footer><button name="action_confirm" type="object" string="Confirmar" class="btn-primary"/><button string="Cancelar" special="cancel"/></footer></form></field>
+    </record>
+    <record id="action_rms_warranty_spare" model="ir.actions.act_window"><field name="name">Repuestos en garantía</field><field name="res_model">rms.warranty.spare</field><field name="view_mode">list,form</field></record>
+    <menuitem id="menu_rms_warranty_spare" name="Repuestos en garantía" parent="menu_rms_sat_root" action="action_rms_warranty_spare" sequence="25" groups="rms_repair_sat.group_sat_technician"/>
+    <menuitem id="menu_rms_panel_warranty_spare" name="Repuestos en garantía" parent="menu_rms_panel" action="action_rms_warranty_spare" sequence="25"/>
+</odoo>

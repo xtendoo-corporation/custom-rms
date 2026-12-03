@@ -326,7 +326,18 @@ class RepairOrder(models.Model):
                                                    'company_id': repair.company_id.id})
                 repair._onchange_rms_lot_warranty()
             repair._rms_check_serial_in_sat()
-            repair.rms_entry_move_id = repair._rms_customer_move(customers, warehouse.rms_sat_location_id, 'Entrada SAT')
+            source = customers
+            if repair.lot_id and repair.product_id.tracking == 'serial':
+                # El serial devuelto por fábrica puede seguir en una ubicación externa.
+                # Consumir esa ubicación evita acumular -2 en la ubicación de clientes
+                # (stock.quant.check_quantity comprueba también los saldos negativos).
+                quants = self.env['stock.quant'].sudo().search([
+                    ('product_id', '=', repair.product_id.id), ('lot_id', '=', repair.lot_id.id),
+                    ('location_id.usage', 'in', ('customer', 'supplier')), ('quantity', '>', 0),
+                    ('company_id', 'in', [False, repair.company_id.id])])
+                if quants and not quants.filtered(lambda q: q.location_id == customers):
+                    source = quants[0].location_id
+            repair.rms_entry_move_id = repair._rms_customer_move(source, warehouse.rms_sat_location_id, 'Entrada SAT')
             repair.write({'rms_in_sat': True, 'rms_entry_date': fields.Datetime.now(), 'rms_stage': 'received'})
         return True
 
@@ -356,7 +367,7 @@ class RepairOrder(models.Model):
         if not self.rms_in_sat:
             raise UserError('Registra antes la entrada del equipo en el SAT.')
         warehouse = self._rms_sat_locations()
-        source = warehouse.rms_ra_location_id if self.rms_swap_done and self.product_location_src_id == warehouse.rms_ra_location_id else warehouse.rms_sat_location_id
+        source = warehouse.rms_ra_location_id if self.product_location_src_id == warehouse.rms_ra_location_id else warehouse.rms_sat_location_id
         self._rms_customer_move(source, warehouse.rms_sat_factory_location_id, 'Enviado a fábrica')
         self.write({'rms_factory_partner_id': partner.id, 'rms_rma_number': rma, 'rms_factory_sent_date': date,
                     'rms_factory_back_date': False, 'rms_factory_result': False, 'rms_factory_tracking_ref': tracking_ref,
@@ -466,6 +477,11 @@ class RepairOrder(models.Model):
     def action_repair_done(self):
         if any(repair.rms_needs_reapproval for repair in self):
             raise UserError('El presupuesto supera lo aceptado: pide una nueva aceptación al cliente.')
+        for repair in self.filtered(lambda r: r.under_warranty and r.rms_in_sat):
+            destination = repair._rms_sat_locations().rms_ra_location_id
+            moves = repair.move_ids.filtered(lambda m: m.repair_line_type == 'remove' and m.state not in ('done', 'cancel'))
+            moves.write({'location_dest_id': destination.id, 'restrict_partner_id': False})
+            moves.move_line_ids.write({'location_dest_id': destination.id, 'owner_id': False})
         pairs = [(r.product_id.id, r.lot_id.id or False, r.partner_id.id, r.product_location_src_id.id)
                  for r in self if r.rms_owner_type == 'customer' and r.rms_in_sat and r.product_id and r.partner_id and r.product_location_src_id]
         return super(RepairOrder, self.with_context(rms_sat_owner_pairs=pairs)).action_repair_done()
