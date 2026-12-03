@@ -39,9 +39,13 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
 
     @api.model
     def default_get(self, fields_list):
-        if not _rms_feature_enabled(self.env, 'sell_discontinued'):
-            return super().default_get(fields_list)
         result = super().default_get(fields_list)
+        if not _rms_feature_enabled(self.env, 'sell_discontinued'):
+            # Una línea que conserva cajas de Descontinuado con la venta apagada no debe
+            # proponer un estado que el selector no ofrece.
+            if result.get('state_code') not in (None, False, 'second_hand', 'ex_demo'):
+                result.pop('state_code')
+            return result
         line = self.env['sale.order.line'].browse(result.get('sale_order_line_id'))
         if line and (
             (line.serial_ids and all(_rms_is_discontinued_box(s.lot_id) for s in line.serial_ids))

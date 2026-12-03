@@ -308,8 +308,12 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
             elevated = _rms_safe_sudo(line)
             if elevated.serial_ids:
                 if 'state_code' in fields_list:
-                    result['state_code'] = ('discontinued' if all(_rms_is_discontinued_box(s.lot_id) for s in elevated.serial_ids)
-                                            else elevated.serial_ids[0].product_state_id.code)
+                    code = ('discontinued' if all(_rms_is_discontinued_box(s.lot_id) for s in elevated.serial_ids)
+                            else elevated.serial_ids[0].product_state_id.code)
+                    # Nunca se propone un estado que el selector no ofrece.
+                    if code in ('second_hand', 'ex_demo') or (
+                            code == 'discontinued' and _rms_feature_enabled(self.env, 'sell_discontinued')):
+                        result['state_code'] = code
                 if 'lot_ids' in fields_list:
                     result['lot_ids'] = [(6, 0, elevated.serial_ids.lot_id.ids)]
             elif ('state_code' in fields_list and _rms_feature_enabled(self.env, 'sell_discontinued')

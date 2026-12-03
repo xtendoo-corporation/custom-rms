@@ -6,7 +6,9 @@ import { SerialSelectorButton } from "@rms_product_state/js/serial_selector_butt
 patch(SerialSelectorButton.prototype, {
     async onClick(ev) {
         const root = this.props.record.model.root;
-        if (root.resId && !root.dirty) {
+        // isDirty() espera a los cambios aún no notificados (p. ej. un campo en edición).
+        const dirty = root.isDirty ? await root.isDirty() : root.dirty;
+        if (root.resId && !dirty) {
             return super.onClick(ev);
         }
         ev.stopPropagation();
