@@ -1,5 +1,6 @@
-from odoo import api, models
-from odoo.exceptions import AccessError, UserError
+from odoo import SUPERUSER_ID, api, models
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools.misc import str2bool
 
 from .feature_flags import _rms_feature_enabled
 from .sale_order_line import _rms_is_discontinued_box
@@ -50,6 +51,8 @@ def _lots(line, ids):
     if set(lots.ids) != set(ids):
         raise AccessError('Los números de serie indicados no son válidos.')
     for lot in lots:
+        if 'active' in lot._fields and not lot.active:
+            raise AccessError('Los números de serie indicados no son válidos.')
         state = lot.product_state_id.code
         allowed = state in ('second_hand', 'ex_demo') or (
             _rms_feature_enabled(line.env, 'sell_discontinued') and _rms_is_discontinued_box(lot))
@@ -80,9 +83,34 @@ def _commands(line, commands):
     return clean
 
 
-def _lock(env, ids):
+def _rms_box_lock_enabled(env):
+    """Hay algún camino nuevo de asignación de cajas encendido (C1 o C2)."""
+    if _rms_feature_enabled(env, 'salesperson_boxes'):
+        return True
+    raw = env['ir.config_parameter'].sudo().get_param('rms_unit_state_board.add_to_quote', 'False')
+    try:
+        return str2bool(raw, default=False)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def _rms_lock_boxes(env, ids):
+    """Exclusión por caja compartida por TODOS los caminos que asignan una caja.
+
+    Odoo trabaja en REPEATABLE READ: esperar un bloqueo no basta, porque al
+    despertar la transacción sigue sin ver la reserva confirmada por la otra.
+    Por eso además se reescribe la fila del lote (sin cambiar nada): la segunda
+    transacción recibe un fallo de serialización, Odoo la reintenta con una
+    instantánea nueva y entonces sí ve la reserva.
+    """
+    ids = sorted(set(ids))
     if ids:
-        env.cr.execute('SELECT id FROM stock_lot WHERE id = ANY(%s) ORDER BY id FOR UPDATE', [sorted(set(ids))])
+        env.cr.execute('SELECT id FROM stock_lot WHERE id = ANY(%s) ORDER BY id FOR UPDATE', [ids])
+        env.cr.execute('UPDATE stock_lot SET id = id WHERE id = ANY(%s)', [ids])
+
+
+def _lock(env, ids):
+    _rms_lock_boxes(env, ids)
 
 
 class SaleOrderLineSerial(models.Model):
@@ -136,6 +164,31 @@ class SaleOrderLineSerial(models.Model):
         _editable(lines)
         # Se han comprobado escritura y estado de todas las líneas.
         return super(SaleOrderLineSerial, _rms_safe_sudo(self)).unlink()
+
+    def _check_lot_not_sold_elsewhere(self):
+        if not _rms_box_lock_enabled(self.env):
+            return super()._check_lot_not_sold_elsewhere()
+        # Unicidad global: mismo criterio que el módulo base, pero serializada por caja
+        # y sin revelar presupuestos que el usuario no puede leer.
+        records = self.sudo()
+        records.flush_recordset()
+        _rms_lock_boxes(self.env, records.lot_id.ids)
+        for rec in records:
+            other = records.search([
+                ('lot_id', '=', rec.lot_id.id),
+                ('id', '!=', rec.id),
+                ('sale_order_line_id.order_id.state', '!=', 'cancel'),
+            ])
+            if not other:
+                continue
+            orders = other.sale_order_line_id.order_id
+            if self.env.uid != SUPERUSER_ID:
+                orders = orders.with_env(self.env(su=False))._filtered_access('read')
+            detail = f" ({', '.join(orders.mapped('name'))})" if orders else ''
+            raise ValidationError(
+                f"El número de serie '{rec.lot_id.name}' ya está asignado en otro presupuesto/pedido "
+                f"activo{detail}."
+            )
 
 
 class SaleOrderLine(models.Model):

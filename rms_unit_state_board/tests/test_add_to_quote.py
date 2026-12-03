@@ -101,6 +101,18 @@ class TestAddToQuote(TransactionCase):
         self._wizard(self._row(second), destination='existing', order_id=order.id).action_confirm()
         self.assertIn(second, order.order_line.serial_ids.lot_id)
 
+    def test_locked_quote_is_rejected(self):
+        self._enable()
+        lot = self._lot('QUOTE-LOCKED')
+        order = self.env['sale.order'].create({'partner_id': self.partner.id, 'user_id': self.salesman.id})
+        if 'locked' not in order._fields:
+            self.skipTest('sale.order sin campo locked')
+        order.locked = True
+        wizard = self._wizard(self._row(lot), destination='existing', order_id=order.id)
+        with self.assertRaises(UserError):
+            wizard.action_confirm()
+        self.assertFalse(order.order_line)
+
     def test_reservation_race_rolls_back(self):
         self._enable()
         lot = self._lot('QUOTE-RACE')

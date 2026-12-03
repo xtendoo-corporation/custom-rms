@@ -5,6 +5,7 @@ from odoo.exceptions import UserError
 from odoo.tools.misc import str2bool
 
 from odoo.addons.rms_sale_unit_state.models.feature_flags import _rms_feature_enabled
+from odoo.addons.rms_sale_unit_state.models.salesperson_boxes import _rms_lock_boxes
 
 
 PARAM = 'rms_unit_state_board.add_to_quote'
@@ -99,12 +100,7 @@ class UnitBoardAddWizard(models.TransientModel):
                 raise UserError('Esta caja ya no está disponible para añadirla a un presupuesto.')
             # Serializa la reserva incluso cuando el otro pedido pertenece a otro comercial.
             lot_id = row.lot_id.id
-            self.env.cr.execute(
-                'SELECT id FROM stock_lot WHERE id = ANY(%s) ORDER BY id FOR UPDATE',
-                ([lot_id],),
-            )
-            if not self.env.cr.fetchone():
-                raise UserError('Esta caja ya no está disponible para añadirla a un presupuesto.')
+            _rms_lock_boxes(self.env, [lot_id])
             self.env.cr.execute("""
                 SELECT 1 FROM sale_order_line_serial serial
                 JOIN sale_order_line line ON line.id = serial.sale_order_line_id
@@ -122,7 +118,8 @@ class UnitBoardAddWizard(models.TransientModel):
                 if not order:
                     raise UserError('Selecciona un presupuesto existente.')
                 order.check_access('write')
-                if order.state not in ('draft', 'sent') or order.company_id != row.company_id:
+                if (order.state not in ('draft', 'sent') or order.company_id != row.company_id
+                        or ('locked' in order._fields and order.locked)):
                     raise UserError('Selecciona un presupuesto en borrador o enviado de la misma empresa.')
             elif self.destination == 'new':
                 if not self.partner_id:

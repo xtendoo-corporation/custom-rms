@@ -115,6 +115,38 @@ class TestSalespersonBoxes(TransactionCase):
         with self.assertRaisesRegex(ValidationError, 'Pon el precio'), self.env.cr.savepoint():
             self._create(line=line, lot=lot, price_unit=1)
 
+    def test_reserved_box_error_hides_orders_the_user_cannot_read(self):
+        other_order = self.env['sale.order'].create({'partner_id': self.partner.id, 'user_id': self.other.id})
+        other_line = self.env['sale.order.line'].create({'order_id': other_order.id, 'product_id': self.product.id})
+        self.env['sale.order.line.serial'].create({'sale_order_line_id': other_line.id, 'lot_id': self.lot.id})
+        Serial = self.env['sale.order.line.serial']
+        vals = {'sale_order_line_id': self.line.id, 'lot_id': self.lot.id}
+        # Apagado: se conserva el mensaje del módulo base.
+        with self.assertRaises(ValidationError) as base, self.env.cr.savepoint():
+            Serial.create(vals)
+        self.assertIn(other_order.name, str(base.exception))
+        self._enable()
+        # Comercial por el camino elevado: no ve el nombre del presupuesto ajeno.
+        with self.assertRaises(ValidationError) as elevated, self.env.cr.savepoint():
+            self._create()
+        self.assertIn('ya está asignado', str(elevated.exception))
+        self.assertNotIn(other_order.name, str(elevated.exception))
+        # Usuario con inventario por el camino ordinario: misma exclusión y mismo mensaje sin nombres.
+        self.order.user_id = self.stock_user
+        with self.assertRaises(ValidationError) as ordinary, self.env.cr.savepoint():
+            Serial.with_user(self.stock_user).create(vals)
+        self.assertIn('ya está asignado', str(ordinary.exception))
+        self.assertNotIn(other_order.name, str(ordinary.exception))
+        # Quien sí puede leer el otro presupuesto sigue viendo su nombre.
+        with self.assertRaises(ValidationError) as full, self.env.cr.savepoint():
+            Serial.create(vals)
+        self.assertIn(other_order.name, str(full.exception))
+        # Cambiar la caja de una serie existente también pasa por la comprobación.
+        free = self.lot.copy({'name': 'COMERCIAL-002'})
+        serial = Serial.with_user(self.stock_user).create(dict(vals, lot_id=free.id))
+        with self.assertRaisesRegex(ValidationError, 'ya está asignado'), self.env.cr.savepoint():
+            serial.write({'lot_id': self.lot.id})
+
     def test_inventory_user_uses_normal_path(self):
         self._enable()
         self.order.user_id = self.stock_user
