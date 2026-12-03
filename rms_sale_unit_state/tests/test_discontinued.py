@@ -56,11 +56,14 @@ class TestDiscontinuedSales(TransactionCase):
         })
 
     def _selection(self, line=None):
-        wizard = self.env['sale.order.line.serial.selector.wizard']
+        Wizard = self.env['sale.order.line.serial.selector.wizard']
+        options = dict(Wizard.fields_get(['state_code'])['state_code']['selection'])
         if line:
-            # Mismo contexto que recibe el navegador al abrir el selector desde la línea.
-            wizard = wizard.with_context(**line.action_open_serial_selector()['context'])
-        return dict(wizard.fields_get(['state_code'])['state_code']['selection'])
+            # Igual que el widget del navegador: oculta «Descontinuado» según el campo calculado.
+            wizard = Wizard.new({'sale_order_line_id': line.id})
+            if not wizard.rms_product_discontinued:
+                options.pop('discontinued', None)
+        return options
 
     def _discount(self, line, value):
         self.assertAlmostEqual(line.discount, value)
