@@ -67,3 +67,15 @@ class TestFactoryShipment(TransactionCase):
         shipment.action_send()
         with self.assertRaises(UserError):
             shipment.action_send()
+
+    def test_global_ra_fills_only_missing_rma(self):
+        repairs = self._entry('GLOBAL-1') | self._entry('GLOBAL-2')
+        shipment = self._shipment()
+        shipment.ra_number = '5972'
+        self.env['rms.factory.shipment.add.wizard'].create({
+            'shipment_id': shipment.id, 'repair_ids': [Command.set(repairs.ids)]
+        }).action_confirm()
+        repairs[1].rms_rma_number = 'PROPIO'
+        shipment.action_send()
+        self.assertEqual(repairs[0].rms_rma_number, '5972')
+        self.assertEqual(repairs[1].rms_rma_number, 'PROPIO')

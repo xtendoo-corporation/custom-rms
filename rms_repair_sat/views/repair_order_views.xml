@@ -82,6 +82,9 @@
                             <field name="rms_contact_phone"/>
                             <field name="rms_contact_email"/>
                             <field name="rms_fault"/>
+                            <field name="rms_meyer_ra_section"/>
+                            <field name="rms_host_product_name"/>
+                            <field name="rms_host_serial"/>
                             <field name="rms_intermittent"/>
                             <field name="rms_accessory_ids" widget="many2many_tags"/>
                             <field name="rms_accessories" placeholder="Notas de accesorios"/>

@@ -15,6 +15,19 @@ SAT_STAGES = [
 STATE_TO_STAGE = {'under_repair': 'repair', 'done': 'ready',
                   'cancel': 'cancel', 'draft': 'received'}
 
+MEYER_RA_SECTIONS = [
+    ('hf', 'Driver de agudos (HF)'),
+    ('lf', 'Driver de graves (LF)'),
+    ('module', 'Módulo electrónico / amplificador'),
+    ('repair', 'Equipo completo (REPAIRS)'),
+]
+
+
+class ProductTemplate(models.Model):
+    _inherit = 'product.template'
+
+    rms_meyer_ra_section = fields.Selection(MEYER_RA_SECTIONS, string='Sección RA Meyer')
+
 
 class RepairOrder(models.Model):
     _inherit = 'repair.order'
@@ -46,6 +59,11 @@ class RepairOrder(models.Model):
     rms_entry_way = fields.Selection([('hand', 'En mano'), ('courier', 'Mensajería'), ('pickup', 'Recogida nuestra')], string='Cómo llega',
                                      default='hand')
     rms_fault = fields.Text(string='Avería que indica el cliente')
+    rms_meyer_ra_section = fields.Selection(
+        MEYER_RA_SECTIONS, string='Sección RA Meyer', compute='_compute_rms_meyer_ra_section',
+        store=True, readonly=False)
+    rms_host_product_name = fields.Char(string='Equipo donde va instalada (modelo)')
+    rms_host_serial = fields.Char(string='Nº de serie del equipo donde va')
     rms_accessories = fields.Text(string='Notas de accesorios')
     rms_serial_in = fields.Char(string='Nº de serie del equipo',
                                 help='Si el nº de serie no existe en Odoo, se da de alta al registrar la entrada.')
@@ -94,6 +112,11 @@ class RepairOrder(models.Model):
     rms_has_accepted_amount = fields.Boolean(string='Presupuesto aceptado', copy=False)
     rms_needs_reapproval = fields.Boolean(string='Necesita nueva aceptación', compute='_compute_rms_needs_reapproval')
     rms_reapproved = fields.Boolean(string='Ampliación aceptada', tracking=True, copy=False)
+
+    @api.depends('product_id')
+    def _compute_rms_meyer_ra_section(self):
+        for repair in self:
+            repair.rms_meyer_ra_section = repair.product_id.product_tmpl_id.rms_meyer_ra_section
 
     @api.depends('sale_order_id.amount_total', 'rms_accepted_amount', 'rms_has_accepted_amount', 'rms_max_amount')
     def _compute_rms_needs_reapproval(self):

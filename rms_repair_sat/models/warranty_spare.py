@@ -150,6 +150,8 @@ class WarrantySpare(models.Model):
                 repair = self.env['repair.order'].create({'partner_id': rec.partner_id.id,
                     'product_id': rec.spare_product_id.id, 'lot_id': rec.returned_lot_id.id,
                     'rms_owner_type': 'company', 'rms_site': rec.site, 'rms_fault': rec.fault,
+                    'rms_host_product_name': rec.equipment_product_id.name,
+                    'rms_host_serial': rec.equipment_lot_name,
                     'product_location_src_id': warehouse.rms_ra_location_id.id,
                     'rms_in_sat': True, 'rms_entry_date': fields.Datetime.now(), 'rms_stage': 'received',
                     'company_id': rec.company_id.id})
