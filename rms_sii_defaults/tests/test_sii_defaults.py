@@ -80,3 +80,70 @@ class TestSiiDefaults(AccountTestInvoicingCommon):
         self.assertEqual(
             normal._get_account_registration_date(), self.env.cr.now().date()
         )
+
+    # --- Descripción automática «S/FRA <nº> <proveedor>» (facturas recibidas) ---
+
+    def test_supplier_description_auto(self):
+        inv = self._invoice("in_invoice", ref="53009")
+        self.assertEqual(inv.sii_description, "S/FRA 53009 partner_a")
+        refund = self._invoice("in_refund", ref="AB-1")
+        self.assertEqual(refund.sii_description, "S/FRA AB-1 partner_a")
+
+    def test_supplier_description_dua_mrn(self):
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref="26ES002801I10T5WR1")
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_a")
+
+    def test_supplier_description_recomputes(self):
+        inv = self._invoice("in_invoice")
+        self.assertEqual(inv.sii_description, "Adquisición de bienes y servicios")
+        inv.ref = "111"
+        self.assertEqual(inv.sii_description, "S/FRA 111 partner_a")
+        inv.ref = "222"
+        self.assertEqual(inv.sii_description, "S/FRA 222 partner_a")
+        inv.partner_id = self.partner_b
+        self.assertEqual(inv.sii_description, "S/FRA 222 partner_b")
+        inv.ref = False
+        self.assertEqual(inv.sii_description, "Adquisición de bienes y servicios")
+
+    def test_supplier_description_manual_is_kept(self):
+        inv = self._invoice("in_invoice", ref="1", sii_description="Texto manual")
+        self.assertEqual(inv.sii_description, "Texto manual")
+        inv.ref = "2"
+        inv.partner_id = self.partner_b
+        self.assertEqual(inv.sii_description, "Texto manual")
+
+    def test_supplier_description_posted_or_sent_is_kept(self):
+        inv = self._invoice("in_invoice", ref="1")
+        self.assertEqual(inv.sii_description, "S/FRA 1 partner_a")
+        inv.action_post()
+        inv.ref = "2"
+        self.assertEqual(inv.sii_description, "S/FRA 1 partner_a")
+        # renombrar el proveedor no reescribe facturas contabilizadas
+        old = self._invoice("in_invoice")
+        self.assertEqual(old.sii_description, "Adquisición de bienes y servicios")
+        old.action_post()
+        self.partner_a.name = "Otro nombre"
+        self.assertEqual(old.sii_description, "Adquisición de bienes y servicios")
+
+    def test_supplier_description_aeat_partner_falls_back(self):
+        aeat = self.env["res.partner"].create(
+            {"name": "AEAT", "vat": "ESQ2826000H", "country_id": self.env.ref("base.es").id}
+        )
+        with self._dua():
+            dua = self._invoice(
+                "in_invoice", self.dua_taxes, ref="26ES0028", partner_id=aeat.id
+            )
+            self.assertEqual(dua.sii_description, "Importación de mercancías (DUA)")
+
+    def test_supplier_description_clean_and_truncated(self):
+        inv = self._invoice("in_invoice", ref="A\n  B")
+        self.assertEqual(inv.sii_description, "S/FRA A B partner_a")
+        inv.ref = "X" * 600
+        self.assertEqual(len(inv.sii_description), 500)
+
+    def test_sales_unchanged(self):
+        inv = self._invoice("out_invoice", ref="9")
+        self.assertEqual(
+            inv.sii_description, "Venta de equipos y servicios audiovisuales"
+        )
