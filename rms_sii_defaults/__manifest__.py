@@ -1,7 +1,7 @@
 {
     "name": "RMS SII: descripción y fecha de registro por defecto",
-    "summary": "Texto fijo de DescripcionOperacion y FechaRegContable de los DUA",
-    "version": "19.0.1.0.0",
+    "summary": "DescripcionOperacion automática (S/FRA nº proveedor) y FechaRegContable de los DUA",
+    "version": "19.0.1.1.0",
     "category": "Accounting/Localizations",
     "author": "Custom RMS",
     "license": "LGPL-3",
