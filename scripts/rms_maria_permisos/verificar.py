@@ -1,4 +1,7 @@
 # Prueba real con el uid de María (todo en rollback). Imprime OK/FAIL por comprobación.
+from odoo.tools.safe_eval import safe_eval
+def safe_eval_dom(d):
+    return safe_eval(d, {'uid': 1}) if d and d.strip() not in ('', 'False') else []
 U = env['res.users'].search([('login', '=', 'm.carballar@rmsproaudio.com')]).id
 e = env(user=U, context={'allowed_company_ids': [1], 'lang': 'es_ES'})
 fails = 0
@@ -93,6 +96,14 @@ chk('calendario fiscal: sigue los proyectos', len(ee['project.project'].search([
 n = ee['project.task'].search_count([('project_id.name', 'ilike', 'Calendario fiscal')])
 chk('calendario fiscal: ve tareas (%d)' % n, n >= 78)
 vis = e['ir.ui.menu']._visible_menu_ids()
-chk('NO ve Inventario/Reporting ni Configuration (solo manager)', not any(env.ref(x).id in vis for x in ('stock.menu_stock_config_settings', 'stock.menu_warehouse_report')))
+# Inventario › Informes: lectura sí, administración/valoración no
+chk('menú Inventario › Informes visible', env.ref('stock.menu_warehouse_report').id in vis)
+for x in ('stock.menu_product_stock', 'stock.stock_move_line_menu', 'stock.stock_move_menu'):
+    mnu = env.ref(x)
+    chk('menú visible: ' + x, mnu.id in vis)
+    act = mnu.action
+    cnt = e[act.res_model].search_count(safe_eval_dom(act.domain)) if act._name == 'ir.actions.act_window' else -1
+    chk('informe abre y lee (%s): %s registros' % (act.res_model, cnt), cnt >= 0)
+chk('NO ve Inventario › Configuración › Ajustes', env.ref('stock.menu_stock_config_settings').id not in vis)
 print('RESUMEN fallos=%d' % fails)
 env.cr.rollback()
