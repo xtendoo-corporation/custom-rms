@@ -1,0 +1,258 @@
+[
+ {
+  "code": "217000014-0000000122",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2025-01-02",
+  "value": 1490.73,
+  "pct": 25.0,
+  "fin": "2029-01-01",
+  "name": "Equipos para procesos de información - MacBook Pro 14 M3 512GB 16GB RAM Gris",
+  "baja": null,
+  "color": "verde",
+  "row": 586,
+  "depr": 744.36,
+  "cuadro": [
+   [
+    "2027-12-31",
+    372.68
+   ],
+   [
+    "2028-12-31",
+    372.68
+   ],
+   [
+    "2029-12-31",
+    1.01
+   ]
+  ],
+  "excel_pending": "1119.05"
+ },
+ {
+  "code": "217000014-0000000130",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2025-08-11",
+  "value": 580.71,
+  "pct": 25.0,
+  "fin": "2029-08-10",
+  "name": "Equipos para procesos de información - iPHONE 16 128GB Blanco",
+  "baja": null,
+  "color": "verde",
+  "row": 610,
+  "depr": 201.76,
+  "cuadro": [
+   [
+    "2027-12-31",
+    145.18
+   ],
+   [
+    "2028-12-31",
+    145.18
+   ],
+   [
+    "2029-12-31",
+    88.59
+   ]
+  ],
+  "excel_pending": "524.13"
+ },
+ {
+  "code": "217000014-0000000131",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2025-12-14",
+  "value": 941.04,
+  "pct": 25.0,
+  "fin": "2029-12-13",
+  "name": "Equipos para procesos de información - iPHONE 17 PRO 256 GB PLATA",
+  "baja": null,
+  "color": "verde",
+  "row": 616,
+  "depr": 246.65,
+  "cuadro": [
+   [
+    "2027-12-31",
+    235.26
+   ],
+   [
+    "2028-12-31",
+    235.26
+   ],
+   [
+    "2029-12-31",
+    223.87
+   ]
+  ],
+  "excel_pending": "929.65"
+ },
+ {
+  "code": "217000014-0000000133",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2025-10-15",
+  "value": 488.97,
+  "pct": 25.0,
+  "fin": "2029-10-14",
+  "name": "Equipos para procesos de información - APPLE MAC MINI APPLE M4 10 NÚCLEOS/16GB/256GB",
+  "baja": null,
+  "color": "verde",
+  "row": 622,
+  "depr": 148.17,
+  "cuadro": [
+   [
+    "2027-12-31",
+    122.24
+   ],
+   [
+    "2028-12-31",
+    122.24
+   ],
+   [
+    "2029-12-31",
+    96.32
+   ]
+  ],
+  "excel_pending": "463.04"
+ },
+ {
+  "code": "217000014-0000000135",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2025-09-26",
+  "value": 1241.23,
+  "pct": 25.0,
+  "fin": "2029-09-25",
+  "name": "Equipos para procesos de información - MACBOOK PRO 14 M4 512GB NEGRO ESPACIAL",
+  "baja": null,
+  "color": "verde",
+  "row": 628,
+  "depr": 392.19,
+  "cuadro": [
+   [
+    "2027-12-31",
+    310.31
+   ],
+   [
+    "2028-12-31",
+    310.31
+   ],
+   [
+    "2029-12-31",
+    228.42
+   ]
+  ],
+  "excel_pending": "1159.3499999999999"
+ },
+ {
+  "code": "217000014-0000000136",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2026-02-02",
+  "value": 467.76,
+  "pct": 25.0,
+  "fin": "2030-02-01",
+  "name": "Equipos para procesos de información - INTEL PENTIUM GOLD 8505, 8 GB DDR5",
+  "baja": null,
+  "color": "verde",
+  "row": 634,
+  "depr": 0.0,
+  "cuadro": [
+   [
+    "2027-12-31",
+    106.84
+   ],
+   [
+    "2028-12-31",
+    116.94
+   ],
+   [
+    "2029-12-31",
+    116.94
+   ],
+   [
+    "2030-12-31",
+    116.94
+   ],
+   [
+    "2031-12-31",
+    10.1
+   ]
+  ],
+  "excel_pending": "467.76"
+ },
+ {
+  "code": "217000014-0000000137",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2026-01-28",
+  "value": 522.3,
+  "pct": 25.0,
+  "fin": "2030-01-27",
+  "name": "Equipos para procesos de información - CRUCIAL X10 4TB SSD EXTERNO PORTÁTIL",
+  "baja": null,
+  "color": "verde",
+  "row": 640,
+  "depr": 121.1,
+  "cuadro": [
+   [
+    "2027-12-31",
+    130.58
+   ],
+   [
+    "2028-12-31",
+    130.58
+   ],
+   [
+    "2029-12-31",
+    130.58
+   ],
+   [
+    "2030-12-31",
+    9.46
+   ]
+  ],
+  "excel_pending": "522.29999999999995"
+ },
+ {
+  "code": "217000014-0000000138",
+  "acc": "217000014",
+  "dep": "281000007",
+  "exp": "681000000",
+  "start": "2026-01-20",
+  "value": 1842.95,
+  "pct": 25.0,
+  "fin": "2030-01-19",
+  "name": "Equipos para procesos de información - PORTÁTIL LENOVO THINKPAD T14 GEN 6 14\" INTEL CORE ULTRA 7 255U 7 255U 64GB 1TB SSD INTEL GRAPHICS",
+  "baja": null,
+  "color": "verde",
+  "row": 646,
+  "depr": 437.2,
+  "cuadro": [
+   [
+    "2027-12-31",
+    460.74
+   ],
+   [
+    "2028-12-31",
+    460.74
+   ],
+   [
+    "2029-12-31",
+    460.74
+   ],
+   [
+    "2030-12-31",
+    23.53
+   ]
+  ],
+  "excel_pending": "1842.95"
+ }
+]
