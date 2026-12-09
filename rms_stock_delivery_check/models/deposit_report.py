@@ -56,7 +56,11 @@ def _sort_key(row):
 
 def _out_date(cession, product, lot):
     """Cuándo salió ese equipo: primera salida de este depósito con ese producto/serie."""
-    return min(l.date for l in cession._rms_done_lines('out') if l.product_id == product and l.lot_id == lot)
+    dates = [l.date for l in cession._rms_done_lines('out') if l.product_id == product and l.lot_id == lot]
+    if not dates:  # depósito heredado: la fecha de entrada que traía el stock
+        dates = [r['date_in'] for r in cession._rms_open_rows()
+                 if r['product'] == product and r['lot'] == lot and r['date_in']]
+    return min(dates) if dates else False
 
 
 class ReportDepositDelivery(models.AbstractModel):
@@ -68,6 +72,9 @@ class ReportDepositDelivery(models.AbstractModel):
         docs = self.env['stock.cession'].browse(docids)
 
         def units_of(cession):  # solo lo realmente entregado: líneas hechas del albarán de salida
+            if cession._rms_is_legacy():  # heredado: lo que hay en casa del cliente, con su fecha heredada
+                return sorted((_row(r['product'], r['lot'], r['qty'], r['date_in']) for r in cession._rms_open_rows()),
+                              key=_sort_key)
             return sorted((_row(l.product_id, l.lot_id, l.quantity, l.date)
                            for l in cession._rms_done_lines('out')), key=_sort_key)
 
@@ -94,7 +101,7 @@ class ReportDepositReturn(models.AbstractModel):
                 for line in picking.move_line_ids.filtered(lambda l: l.quantity > 0):
                     out = _out_date(cession, line.product_id, line.lot_id)
                     rows.append(_row(line.product_id, line.lot_id, line.quantity, out, picking.date_done,
-                                     max((picking.date_done - out).days, 0)))
+                                     max((picking.date_done - out).days, 0) if out else 0))
                 result.append((picking, sorted(rows, key=_sort_key)))
             return result
 

@@ -52,24 +52,62 @@ class StockCession(models.Model):
         salió en los albaranes de este depósito, menos lo devuelto, acotado por lo que queda en la ubicación
         (una venta o una regularización por inventario lo quita solo). [{product, lot, qty, days, quants}]"""
         self.ensure_one()
-        sent = {}
-        for sign, role in ((1, 'out'), (-1, 'return')):
-            for line in self._rms_done_lines(role):
-                key = (line.product_id, line.lot_id)
-                sent[key] = sent.get(key, 0.0) + sign * line.quantity
+        legacy = self._rms_is_legacy()
+        sent = {} if legacy else self._rms_sent_qty()
+        if legacy:
+            # Depósito heredado (carga inicial): sin albaranes; lo que hay en la ubicación del cliente,
+            # menos lo que ya reclaman las otras fichas del mismo cliente (que sí tienen albaranes).
+            claimed = {}
+            for other in self._rms_siblings():
+                for key, qty in other._rms_sent_qty().items():
+                    claimed[key] = claimed.get(key, 0.0) + qty
+            quants = self.env['stock.quant'].sudo().search([
+                ('location_id', 'child_of', self.location_dest_id.id), ('quantity', '>', 0),
+                ('company_id', '=', self.company_id.id)])
+            for quant in quants:
+                key = (quant.product_id, quant.lot_id)
+                sent[key] = sent.get(key, 0.0) + quant.quantity
+            for key, qty in claimed.items():
+                if key in sent:
+                    sent[key] = max(sent[key] - qty, 0.0)
         if not sent:
             return []
-        quants = self.env['stock.quant'].sudo().search([
-            ('location_id', 'child_of', self.location_dest_id.id), ('quantity', '>', 0),
-            ('company_id', '=', self.company_id.id), ('product_id', 'in', [p.id for p, _lot in sent])])
+        if not legacy:
+            quants = self.env['stock.quant'].sudo().search([
+                ('location_id', 'child_of', self.location_dest_id.id), ('quantity', '>', 0),
+                ('company_id', '=', self.company_id.id), ('product_id', 'in', [p.id for p, _lot in sent])])
         rows = []
         for (product, lot), qty in sent.items():
             found = quants.filtered(lambda q: q.product_id == product and q.lot_id == lot)
             qty = min(qty, sum(found.mapped('quantity')))
             if qty > 0:
+                dates = [d for d in found.mapped('rms_date_in') if d]
                 rows.append({'product': product, 'lot': lot, 'qty': qty, 'quants': found,
-                             'days': max(found.mapped('rms_days_out'), default=0)})
+                             'days': max(found.mapped('rms_days_out'), default=0),
+                             'date_in': min(dates) if dates else False})
         return rows
+
+    def _rms_sent_qty(self):
+        """{(producto, serie): cantidad} que salió y no volvió según los albaranes hechos de este depósito."""
+        sent = {}
+        for sign, role in ((1, 'out'), (-1, 'return')):
+            for line in self._rms_done_lines(role):
+                key = (line.product_id, line.lot_id)
+                sent[key] = sent.get(key, 0.0) + sign * line.quantity
+        return sent
+
+    def _rms_is_legacy(self):
+        """Depósito heredado (carga inicial): ficha hecha sin albarán de salida detrás (sí puede tener de vuelta)."""
+        self.ensure_one()
+        return (self.state == 'done' and not self.picking_id
+                and not self.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'out'))
+
+    def _rms_siblings(self):
+        """Otras fichas con albaranes del mismo cliente en la misma ubicación (comparten stock)."""
+        return self.sudo().search([
+            ('id', '!=', self.id), ('partner_id', '=', self.partner_id.id),
+            ('location_dest_id', '=', self.location_dest_id.id), ('company_id', '=', self.company_id.id),
+            ('state', '!=', 'cancel')]).filtered(lambda c: c.rms_picking_ids)
 
     @api.depends('state', 'picking_id.state', 'rms_picking_ids.state')
     def _compute_rms_deposit(self):
@@ -89,6 +127,8 @@ class StockCession(models.Model):
                 state = 'preparing'
             elif cession.state == 'done':
                 state = 'out'
+                if cession._rms_is_legacy() and not open_qty:  # heredado sin nada en casa del cliente
+                    state = 'returned' if back else 'closed'
             else:
                 state = 'draft'
             cession.rms_deposit_state = state

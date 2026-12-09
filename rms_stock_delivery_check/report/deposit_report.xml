@@ -12,8 +12,8 @@
                 <h2>Documento de entrega de material en depósito</h2>
                 <div class="row mt-3 mb-3">
                     <div class="col-6"><strong>Referencia del depósito:</strong> <span t-field="o.name"/></div>
-                    <div class="col-6" t-if="units"><strong>Fecha de entrega:</strong>
-                        <span t-out="min(u.date_out for u in units)" t-options="{'widget': 'date'}"/>
+                    <div class="col-6" t-if="any(u.date_out for u in units)"><strong>Fecha de entrega:</strong>
+                        <span t-out="min(u.date_out for u in units if u.date_out)" t-options="{'widget': 'date'}"/>
                     </div>
                 </div>
                 <div class="mb-3">
