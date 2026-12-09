@@ -212,6 +212,15 @@ class TestDepositSale(DepositSaleCommon):
         html = report._render_qweb_html('rms_stock_delivery_check.report_deposit_return', cession.ids)[0].decode()
         self.assertIn('T-1', html)
 
+    def test_10_dias_fuera_desde_el_movimiento_al_cliente(self):
+        loc, _route, _created = self._setup_client()
+        cession = self._send_to_client(loc, qty_serial=1, qty_plain=1)
+        cession.picking_id.move_line_ids.write({'date': fields.Datetime.now() - timedelta(days=40)})
+        quants = self.env['stock.quant'].search([('location_id', '=', loc.id), ('quantity', '>', 0)])
+        self.assertEqual(len(quants), 2)
+        quants.invalidate_recordset()
+        self.assertTrue(all(q.rms_days_out >= 40 for q in quants))
+
     def test_07_dos_clientes_no_se_mezclan(self):
         loc, route, _created = self._setup_client()
         other = self.env['res.partner'].create({'name': 'Otro cliente depósito', 'is_company': True})

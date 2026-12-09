@@ -32,7 +32,7 @@
                 <field name="product_id"/>
                 <field name="lot_id" string="Nº de serie"/>
                 <field name="quantity" string="Cantidad" sum="Total"/>
-                <field name="in_date" string="Desde"/>
+                <field name="rms_date_in"/>
                 <field name="rms_days_out"/>
                 <field name="company_id" groups="base.group_multi_company"/>
             </list>
@@ -47,8 +47,6 @@
                 <field name="location_id" string="Cliente"/>
                 <field name="product_id"/>
                 <field name="lot_id" string="Nº de serie"/>
-                <filter name="old" string="Más de 30 días fuera"
-                        domain="[('in_date', '&lt;', (context_today() - relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
                 <group>
                     <filter name="by_client" string="Cliente" context="{'group_by': 'location_id'}"/>
                     <filter name="by_product" string="Producto" context="{'group_by': 'product_id'}"/>

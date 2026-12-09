@@ -42,9 +42,17 @@ class StockLocation(models.Model):
 class StockQuant(models.Model):
     _inherit = 'stock.quant'
 
+    rms_date_in = fields.Datetime(string='Desde', compute='_compute_rms_days_out')
     rms_days_out = fields.Integer(string='Días fuera', compute='_compute_rms_days_out')
 
     def _compute_rms_days_out(self):
+        """Desde cuándo está ahí: último movimiento hecho que dejó ese producto/serie en esa ubicación
+        (el `in_date` del quant es el de la primera entrada del lote en la empresa, no sirve)."""
         now = fields.Datetime.now()
         for quant in self:
-            quant.rms_days_out = max((now - quant.in_date).days, 0) if quant.in_date else 0
+            line = self.env['stock.move.line'].sudo().search([
+                ('state', '=', 'done'), ('location_dest_id', '=', quant.location_id.id),
+                ('product_id', '=', quant.product_id.id), ('lot_id', '=', quant.lot_id.id or False)],
+                order='date desc, id desc', limit=1)
+            quant.rms_date_in = line.date or quant.in_date
+            quant.rms_days_out = max((now - quant.rms_date_in).days, 0) if quant.rms_date_in else 0
