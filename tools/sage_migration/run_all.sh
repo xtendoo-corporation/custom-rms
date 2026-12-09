@@ -125,7 +125,7 @@ run_pass() {  # $1 = n.º de pasada
   # 1) compañías y planes de las 5 sociedades de solo contabilidad
   step companies 'COMMITTED' -- "$H/run_companies.sh" "$DB" "$H/mapeo/sociedades_solo_contabilidad.csv" "$R/companies.csv"
   # 1b) NIF y domicilio (fiscal; social si difiere) de las 8 compañías
-  step company_data 'COMMITTED' -- "$H/run_company_data.sh" "$DB" "$H/mapeo/datos_sociedades.csv" "$R/company_data.csv"
+  step company_data 'COMMITTED' -- "$H/run_company_data.sh" "$DB" "${SAGE_MAPEO_DIR:-$SAGE/mapeo-local}/datos_sociedades.csv" "$R/company_data.csv"
   local kv key pl cid
   for kv in "meyer|MEYER SOUND ESPAN_A" "echeck|EUROPE CHECK" "esama|ESAMA" "ata|APLICACIONES TECNICAS ACUSTICAS_S.L" "pyme|PYME COACHING"; do
     key=${kv%%|*}; pl=${kv#*|}

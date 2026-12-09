@@ -34,13 +34,13 @@ Variables de entorno
   SAGE_BLOCK     tipos de duda que bloquean la migración, separados por '|' (defecto '' = ninguno: las dudas NO bloquean,
                  se importan igualmente y salen en avisos.csv y como nota en el contacto)
   SAGE_REACTIVATE 0 (defecto): un contacto archivado que empareja por NIF con un tercero de Sage se enlaza y SIGUE ARCHIVADO; 1 = se reactiva
-  SAGE_AVISOS    mapeo/mapeo_avisos_jorge.csv (decisiones de Jorge/Dani sobre los avisos; ver avisos_mapeo.py). Opcional: sin él no cambia nada.
+  SAGE_AVISOS    mapeo_avisos_jorge.csv (decisiones de Jorge/Dani sobre los avisos; ver avisos_mapeo.py). Opcional: sin él no cambia nada.
                  Por cuenta (origen, código, rol), con precedencia eliminar > dejar_sin_cif > cargar_sin_cif > volver_a_cargar > cif_ok:
                  eliminar = no se importa · dejar_sin_cif = sin NIF y sin IBAN · cargar_sin_cif = sin NIF · volver_a_cargar / cif_ok = NIF del
                  mapeo (sin validar en la carga; los que Odoo rechazaría van a avisos_fallos_nif.csv) · en avisos de «mismo NIF/nombre» con
                  cif_ok o consulta (los dos son correctos / no veo el duplicado) las cuentas se mantienen SEPARADAS aunque compartan NIF.
                  Sale avisos_cambios.csv (simulado con APPLY!=1 = cambios previstos). Las cuentas resueltas no vuelven a salir en avisos.csv.
-  SAGE_PAISES_NIF mapeo/paises_por_nif.csv (nif;pais;nota): país FORZADO para todos los terceros con ese NIF (también los que ya existen
+  SAGE_PAISES_NIF paises_por_nif.csv (nif;pais;nota): país FORZADO para todos los terceros con ese NIF (también los que ya existen
                  en Odoo con ese NIF). Se aplica antes que el país de la ficha o el prefijo del NIF. Los NIF que Odoo rechaza con ese país
                  se cargan igualmente y salen en avisos_fallos_nif.csv.
   SAGE_OUT       carpeta de salida (defecto /tmp/b4_out): detalle.csv y dudas_jorge.xlsx
@@ -683,7 +683,7 @@ for key, group in groups.items():
                 conflicts(p, maestro, group, codes)
                 w = fill(p, vals, codes, maestro['rol'])
                 if nif and vat_key(nif) in PAIS_NIF and p.country_id != PAIS_NIF[vat_key(nif)]:
-                    p.write({'country_id': PAIS_NIF[vat_key(nif)].id})      # país forzado por NIF (mapeo/paises_por_nif.csv)
+                    p.write({'country_id': PAIS_NIF[vat_key(nif)].id})      # país forzado por NIF (SAGE_MAPEO_DIR/paises_por_nif.csv)
                     chg()
                     cnt['pais_forzado_por_nif'] += 1
                     log('pais_forzado', maestro['rol'], codes, 'country_id', sage=PAIS_NIF[vat_key(nif)].code, nota=f'partner {p.id}')

@@ -64,6 +64,6 @@ if __name__ == '__main__':
         raise SystemExit(__doc__)
     here = os.path.dirname(os.path.abspath(__file__))
     o = build(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None,
-              sys.argv[3] if len(sys.argv) > 3 else os.path.join(here, 'mapeo', 'mapeo_avisos_jorge.csv'))
+              sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.environ.get('SAGE_MAPEO_DIR') or os.path.expanduser('~/Documentos/rms/sage/mapeo-local'), 'mapeo_avisos_jorge.csv'))
     import collections
     print('filas=%d' % len(o), dict(collections.Counter(x[5] for x in o)))

@@ -1,0 +1,4 @@
+# Datos reales (NIF/domicilios): viven en $SAGE_MAPEO_DIR, no en git
+mapeo_avisos_jorge.csv
+paises_por_nif.csv
+datos_sociedades.csv
