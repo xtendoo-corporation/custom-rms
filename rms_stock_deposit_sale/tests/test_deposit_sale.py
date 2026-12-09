@@ -8,11 +8,18 @@ class DepositSaleCommon(TransactionCase):
     """Circuito completo de un depósito de venta en una sociedad."""
 
     company = None
+    company_name = None
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        if cls.company_name:
+            cls.company = cls.env['res.company'].search([('name', 'ilike', cls.company_name)], limit=1)
+            if not cls.company:
+                cls.skipTest(cls, 'La sociedad %s no existe en esta base' % cls.company_name)
         cls.company = cls.company or cls.env.company
+        cls.user_admin = cls.env.ref('base.user_admin')
+        cls.user_admin.company_ids |= cls.company
         cls.env = cls.env(context=dict(cls.env.context, allowed_company_ids=cls.company.ids))
         cls.warehouse = cls.env['stock.warehouse']._rms_deposit_warehouse(cls.company)
         cls.stock = cls.warehouse.lot_stock_id
@@ -212,6 +219,20 @@ class TestDepositSale(DepositSaleCommon):
         self.assertNotEqual(loc, loc2)
         self.assertNotEqual(route, route2)
         self.assertEqual(route2.rule_ids.location_src_id, loc2)
+
+
+@tagged('post_install', '-at_install')
+class TestDepositSaleET(TestDepositSale):
+    """El mismo circuito completo en Espacio Tecnológico Audiovisual."""
+    company_name = 'Espacio Tecnológico'
+    allow_inherited_tests_method = True
+
+
+@tagged('post_install', '-at_install')
+class TestDepositSaleRJB(TestDepositSale):
+    """El mismo circuito completo en RJB Proaudio."""
+    company_name = 'RJB'
+    allow_inherited_tests_method = True
 
 
 @tagged('post_install', '-at_install')
