@@ -7,7 +7,7 @@ APPLY = bool(os.environ.get('APPLY'))
 env = env(user=1)
 acciones = 0
 Route = env['stock.route'].with_context(active_test=False)
-for route in Route.search([('rms_deposit', '=', True)]):
+for route in Route.search([('rms_deposit_partner_id', '!=', False)]):
     usada = env['sale.order.line'].search_count([('route_ids', 'in', route.id)]) or env['stock.move'].search_count([('rule_id', 'in', route.rule_ids.ids)])
     if usada:
         route.write({'active': False, 'sale_selectable': False}); route.rule_ids.write({'active': False})
@@ -38,7 +38,7 @@ for login in [x.strip() for x in os.environ.get('PERMISOS', '').split(',') if x.
     user = env['res.users'].search([('login', '=', login)])
     if user:
         user.write({'group_ids': [(3, env.ref('stock.group_adv_location').id)]}); acciones += 1; print('QUITADO permiso a %s' % login)
-print('INFO el módulo rms_stock_deposit_sale se desinstala aparte (despliegue); el tipo «Venta desde depósito» creado a mano en pruebas no existe en prod.')
+print('INFO el código (rms_stock_delivery_check) no se desinstala: queda el módulo de checklist; el tipo «Venta desde depósito» creado a mano en pruebas no existe en prod.')
 print('RESUMEN acciones=%d modo=%s' % (acciones, 'APPLY' if APPLY else 'SIMULACION'))
 if APPLY:
     env.cr.commit()
