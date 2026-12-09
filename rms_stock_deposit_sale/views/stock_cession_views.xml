@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_stock_cession_form_deposit_sale" model="ir.ui.view">
+        <field name="name">stock.cession.form.rms.deposit.sale</field>
+        <field name="model">stock.cession</field>
+        <field name="inherit_id" ref="rms_stock_delivery_check.view_stock_cession_form_deposit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='rms_deposit_state']" position="attributes">
+                <attribute name="decoration-success">rms_deposit_state in ('returned', 'closed')</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_stock_cession_search_deposit_sale" model="ir.ui.view">
+        <field name="name">stock.cession.search.rms.deposit.sale</field>
+        <field name="model">stock.cession</field>
+        <field name="inherit_id" ref="rms_stock_delivery_check.view_stock_cession_search_deposit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='returned']" position="after">
+                <filter name="closed" string="Vendidos / regularizados" domain="[('rms_deposit_state', '=', 'closed')]"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- «Qué hay en casa de los clientes»: stock real por ubicación de cliente -->
+    <record id="view_quant_deposit_list" model="ir.ui.view">
+        <field name="name">stock.quant.list.rms.deposit</field>
+        <field name="model">stock.quant</field>
+        <field name="arch" type="xml">
+            <list string="Qué hay en casa de los clientes" create="0" edit="0" delete="0">
+                <field name="location_id" string="Cliente (ubicación)"/>
+                <field name="product_id"/>
+                <field name="lot_id" string="Nº de serie"/>
+                <field name="quantity" string="Cantidad" sum="Total"/>
+                <field name="in_date" string="Desde"/>
+                <field name="rms_days_out"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_quant_deposit_search" model="ir.ui.view">
+        <field name="name">stock.quant.search.rms.deposit</field>
+        <field name="model">stock.quant</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="location_id" string="Cliente"/>
+                <field name="product_id"/>
+                <field name="lot_id" string="Nº de serie"/>
+                <filter name="old" string="Más de 30 días fuera"
+                        domain="[('in_date', '&lt;', (context_today() - relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                <group>
+                    <filter name="by_client" string="Cliente" context="{'group_by': 'location_id'}"/>
+                    <filter name="by_product" string="Producto" context="{'group_by': 'product_id'}"/>
+                    <filter name="by_company" string="Sociedad" context="{'group_by': 'company_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_quant_deposit" model="ir.actions.act_window">
+        <field name="name">Qué hay en casa de los clientes</field>
+        <field name="res_model">stock.quant</field>
+        <field name="view_mode">list</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'list', 'view_id': ref('view_quant_deposit_list')})]"/>
+        <field name="search_view_id" ref="view_quant_deposit_search"/>
+        <field name="domain">[('quantity', '&gt;', 0), '|', ('location_id.rms_customer_deposit', '=', True),
+                              ('location_id.location_id.rms_customer_deposit', '=', True)]</field>
+        <field name="context">{'search_default_by_client': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No hay nada en depósito en clientes.</p>
+            <p>Es el stock real de la ubicación de cada cliente: lo que se vende, se regulariza o vuelve deja de salir aquí solo.</p>
+        </field>
+    </record>
+</odoo>

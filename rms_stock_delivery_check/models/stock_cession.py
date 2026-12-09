@@ -43,8 +43,9 @@ class StockCession(models.Model):
     def _compute_rms_deposit(self):
         for cession in self:
             units = cession.rms_unit_ids
-            out_units = units.filtered(lambda u: u.state == 'out')
-            cession.rms_out_count = sum(u.quantity - u.qty_returned for u in out_units)
+            open_qty = cession._rms_open_units()
+            out_units = units.filtered(lambda u: open_qty.get(u.id, 0) > 0)
+            cession.rms_out_count = sum(open_qty.values())
             if cession.state == 'cancel':
                 state = 'cancel'
             elif units:
@@ -62,10 +63,17 @@ class StockCession(models.Model):
                 state = 'draft'
             cession.rms_deposit_state = state
 
+    def _rms_open_units(self):
+        """{id de unidad: cantidad que sigue en casa del cliente}. Aquí, lo que dice la ficha
+        (salió y no ha vuelto); rms_stock_deposit_sale lo cambia por el stock real de la ubicación."""
+        self.ensure_one()
+        return {u.id: u.quantity - u.qty_returned for u in self.rms_unit_ids if u.state == 'out'}
+
     def _compute_rms_days_out(self):
         for cession in self:
-            cession.rms_days_out = max(cession.rms_unit_ids.filtered(lambda u: u.state == 'out').mapped('days_out'),
-                                       default=0)
+            open_qty = cession._rms_open_units()
+            cession.rms_days_out = max(
+                cession.rms_unit_ids.filtered(lambda u: open_qty.get(u.id, 0) > 0).mapped('days_out'), default=0)
 
     @api.model
     def _rms_alert_days(self):
@@ -122,6 +130,9 @@ class StockCession(models.Model):
         units = self.env['rms.deposit.unit'].sudo().search([
             ('state', '=', 'out'), ('date_out', '<=', now - timedelta(days=days + 1))])
         for cession in units.cession_id.sudo().filtered(lambda c: c.state != 'cancel'):
+            open_qty = cession._rms_open_units()
+            if not any(open_qty.get(u.id, 0) > 0 and u in units for u in cession.rms_unit_ids):
+                continue
             open_alert = self.env['mail.activity'].sudo().search_count([
                 ('res_model', '=', 'stock.cession'), ('res_id', '=', cession.id),
                 ('activity_type_id', '=', activity_type.id)])
