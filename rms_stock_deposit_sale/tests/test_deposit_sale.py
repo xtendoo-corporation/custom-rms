@@ -16,7 +16,8 @@ class DepositSaleCommon(TransactionCase):
         cls.env = cls.env(context=dict(cls.env.context, allowed_company_ids=cls.company.ids))
         cls.warehouse = cls.env['stock.warehouse']._rms_deposit_warehouse(cls.company)
         cls.stock = cls.warehouse.lot_stock_id
-        cls.partner = cls.env['res.partner'].create({'name': 'Cliente depósito test', 'is_company': True})
+        cls.partner = cls.env['res.partner'].create({
+            'name': 'Cliente depósito test', 'is_company': True, 'user_id': cls.env.ref('base.user_admin').id})
         cls.serial = cls.env['product.product'].create({
             'name': 'Monitor serie test', 'type': 'consu', 'is_storable': True, 'tracking': 'serial',
             'list_price': 100.0, 'invoice_policy': 'order'})
@@ -51,14 +52,14 @@ class DepositSaleCommon(TransactionCase):
         picking.with_context(skip_sms=True, skip_backorder=True).button_validate()
         self.assertEqual(picking.state, 'done')
 
-    def _send_to_client(self, loc, qty_serial=3, qty_plain=4):
+    def _send_to_client(self, loc, qty_serial=3, qty_plain=4, lots=None):
         cession = self.env['stock.cession'].create({
             'partner_id': self.partner.id, 'company_id': self.company.id,
             'location_src_id': self.stock.id, 'location_dest_id': loc.id,
             'rms_line_ids': [Command.create({'product_id': self.serial.id, 'quantity': qty_serial}),
                              Command.create({'product_id': self.plain.id, 'quantity': qty_plain})]})
         cession.action_rms_prepare_out()
-        self._validate(cession.picking_id)
+        self._validate(cession.picking_id, lots=lots)
         return cession
 
     def _sell(self, route, product, qty, lots=None):
@@ -173,6 +174,8 @@ class TestDepositSale(DepositSaleCommon):
         cession.rms_unit_ids.write({'date_out': fields.Datetime.now() - timedelta(days=40)})
         order = self._sell(route, self.serial, 1)
         self._validate(order.picking_ids, lots=self.lots[0])
+        order2 = self._sell(route, self.plain, 1)
+        self._validate(order2.picking_ids)
         activity = self.env.ref('rms_stock_delivery_check.mail_activity_type_deposit_long')
         self.env['stock.cession']._cron_rms_deposit_alerts()
         self.assertFalse(self.env['mail.activity'].search([
@@ -180,7 +183,7 @@ class TestDepositSale(DepositSaleCommon):
         cession.invalidate_recordset()
         self.assertEqual(cession.rms_days_out, 0)
         # otro depósito con una serie que sigue fuera sí avisa
-        cession2 = self._send_to_client(loc, qty_serial=1, qty_plain=1)
+        cession2 = self._send_to_client(loc, qty_serial=1, qty_plain=1, lots=self.lots[1])
         cession2.rms_unit_ids.write({'date_out': fields.Datetime.now() - timedelta(days=40)})
         cession2.invalidate_recordset()
         self.assertTrue(cession2.rms_days_out >= 40)
