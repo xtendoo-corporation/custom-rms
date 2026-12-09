@@ -162,9 +162,14 @@ class TestDepositSale(DepositSaleCommon):
         self.assertIn('DEP/VUE', back.name)
         self.assertEqual(back.location_dest_id, self.stock)
         # la vuelta solo propone lo que de verdad sigue en el cliente (la serie vendida no)
-        self.assertEqual(sum(back.move_ids.filtered(lambda m: m.product_id == self.serial).mapped('product_uom_qty')), 2)
+        self.assertEqual(sum(back.move_ids.filtered(lambda m: m.product_id == self.serial).mapped('product_uom_qty')), 1)
+        self.assertEqual(self._scan_state(back), [self.lots[1].name])
         self._validate(back, lots=self.lots[1])
         self.assertEqual(cession.rms_deposit_state, 'closed')
+
+    def _scan_state(self, picking):
+        """Series que el checklist de vuelta da por «en casa del cliente»."""
+        return [row['serial'] for row in picking.rms_check_get_state()['outside'] if row['serial']]
 
     def test_06_regularizacion_por_inventario(self):
         loc, _route, _created = self._setup_client()

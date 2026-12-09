@@ -302,7 +302,8 @@ class StockPicking(models.Model):
                 "%s no está en este albarán. No debe salir.", lot.product_id.display_name))
 
         if kind == 'deposit_return' and self.rms_cession_id:
-            out_lots = self.rms_cession_id.rms_unit_ids.filtered(lambda u: u.state == 'out').lot_id
+            open_qty = self.rms_cession_id._rms_open_units()
+            out_lots = self.rms_cession_id.rms_unit_ids.filtered(lambda u: open_qty.get(u.id, 0) > 0).lot_id
             if lot not in out_lots:
                 return verdict('red', 'not_in_deposit', _("Este equipo no consta como entregado en este depósito."))
 
@@ -732,11 +733,12 @@ class StockPicking(models.Model):
         outside = []
         if self.rms_check_kind == 'deposit_return' and self.rms_cession_id:
             read_lots = scans.filtered(lambda s: s._counts()).lot_id
+            open_qty = self.rms_cession_id._rms_open_units()
             outside = [{
                 'product': u.product_id.display_name, 'serial': u.lot_id.name or '',
-                'qty': u.quantity - u.qty_returned, 'days': u.days_out,
+                'qty': open_qty[u.id], 'days': u.days_out,
                 'back': bool(u.lot_id and u.lot_id in read_lots),
-            } for u in self.rms_cession_id.rms_unit_ids.filtered(lambda u: u.state == 'out')]
+            } for u in self.rms_cession_id.rms_unit_ids.filtered(lambda u: open_qty.get(u.id, 0) > 0)]
 
         return {
             'picking': {

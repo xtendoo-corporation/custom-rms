@@ -241,8 +241,10 @@ class StockCession(models.Model):
         if open_return:
             return open_return.action_open_delivery_check()
         quantities = {}
-        for unit in self.rms_unit_ids.filtered(lambda u: u.state == 'out'):
-            quantities[unit.product_id] = quantities.get(unit.product_id, 0.0) + unit.quantity - unit.qty_returned
+        for unit_id, qty in self._rms_open_units().items():
+            product = self.env['rms.deposit.unit'].browse(unit_id).product_id
+            if qty > 0:
+                quantities[product] = quantities.get(product, 0.0) + qty
         if not quantities:
             raise UserError(_("No queda nada de este depósito en casa del cliente."))
         warehouse = self._rms_warehouse()
