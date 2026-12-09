@@ -2,7 +2,7 @@
 l10n_es_facturae en la ficha del cliente. IDEMPOTENTE.
 
 Rol 01 -> oficina_contable · 02 -> organo_gestor · 03 -> unidad_tramitadora · 04 -> organo_proponente
-Marca facturae=True y facturae_version=3_2_2. NO toca l10n_es_facturae_sending_code
+Marca facturae=True y fuerza facturae_version=3_2_2 (el defecto del módulo es 3.2). NO toca l10n_es_facturae_sending_code
 (el envío automático a FACe se activa cliente a cliente, a mano, tras probar en FACe).
 
 Uso (odoo shell; por defecto SIMULACIÓN con ROLLBACK):
@@ -23,8 +23,7 @@ for cli in centers.mapped('parent_id'):
                 vals[ROLES[role.code]] = ac.l10n_es_edi_facturae_ac_center_code
     if not cli.facturae:
         vals['facturae'] = True
-    if not cli.facturae_version:
-        vals['facturae_version'] = '3_2_2'
+    vals['facturae_version'] = '3_2_2'  # el valor por defecto del módulo es 3_2; Sage emitía 3.2.2
     changes = {k: v for k, v in vals.items() if cli[k] != v}
     print('%s (%s): %s' % (cli.name, cli.vat, changes or 'sin cambios'))
     if changes:
