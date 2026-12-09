@@ -13,7 +13,7 @@
                 <div class="row mt-3 mb-3">
                     <div class="col-6"><strong>Referencia del depósito:</strong> <span t-field="o.name"/></div>
                     <div class="col-6" t-if="units"><strong>Fecha de entrega:</strong>
-                        <span t-out="min(units.mapped('date_out'))" t-options="{'widget': 'date'}"/>
+                        <span t-out="min(u.date_out for u in units)" t-options="{'widget': 'date'}"/>
                     </div>
                 </div>
                 <div class="mb-3">
@@ -33,11 +33,11 @@
                     </thead>
                     <tbody>
                         <tr t-foreach="units" t-as="unit">
-                            <td><span t-out="unit.product_id.name"/></td>
-                            <td style="white-space: nowrap;"><span t-out="unit.product_id.default_code or ''"/></td>
-                            <td style="white-space: nowrap;"><span t-out="unit.lot_id.name or '—'" style="font-family: monospace; font-size: 9pt; white-space: nowrap;"/></td>
-                            <td><span t-out="unit.product_state_id.name or ''"/></td>
-                            <td class="text-end"><span t-out="'%g' % unit.quantity"/></td>
+                            <td><span t-out="unit.product.name"/></td>
+                            <td style="white-space: nowrap;"><span t-out="unit.product.default_code or ''"/></td>
+                            <td style="white-space: nowrap;"><span t-out="unit.lot.name or '—'" style="font-family: monospace; font-size: 9pt; white-space: nowrap;"/></td>
+                            <td><span t-out="unit.state.name or ''"/></td>
+                            <td class="text-end"><span t-out="'%g' % unit.qty"/></td>
                         </tr>
                     </tbody>
                 </table>
@@ -97,14 +97,14 @@
                     </thead>
                     <tbody>
                         <tr t-foreach="units" t-as="unit">
-                            <td><span t-out="unit.product_id.name"/></td>
-                            <td style="white-space: nowrap;"><span t-out="unit.product_id.default_code or ''"/></td>
-                            <td style="white-space: nowrap;"><span t-out="unit.lot_id.name or '—'" style="font-family: monospace; font-size: 9pt; white-space: nowrap;"/></td>
-                            <td><span t-out="unit.product_state_id.name or ''"/></td>
-                            <td class="text-end"><span t-out="'%g' % unit.qty_returned"/></td>
+                            <td><span t-out="unit.product.name"/></td>
+                            <td style="white-space: nowrap;"><span t-out="unit.product.default_code or ''"/></td>
+                            <td style="white-space: nowrap;"><span t-out="unit.lot.name or '—'" style="font-family: monospace; font-size: 9pt; white-space: nowrap;"/></td>
+                            <td><span t-out="unit.state.name or ''"/></td>
+                            <td class="text-end"><span t-out="'%g' % unit.qty"/></td>
                             <td><span t-out="unit.date_out" t-options="{'widget': 'date'}"/></td>
-                            <td><span t-out="unit.date_return or picking.date_done" t-options="{'widget': 'date'}"/></td>
-                            <td class="text-end"><span t-out="unit.days_out"/></td>
+                            <td><span t-out="unit.date_return" t-options="{'widget': 'date'}"/></td>
+                            <td class="text-end"><span t-out="unit.days"/></td>
                         </tr>
                     </tbody>
                 </table>
@@ -126,13 +126,13 @@
                         </thead>
                         <tbody>
                             <tr t-foreach="still_out" t-as="unit">
-                                <td><span t-out="unit.product_id.name"/></td>
-                                <td style="white-space: nowrap;"><span t-out="unit.product_id.default_code or ''"/></td>
-                                <td style="white-space: nowrap;"><span t-out="unit.lot_id.name or '—'" style="font-family: monospace; font-size: 9pt; white-space: nowrap;"/></td>
-                                <td><span t-out="unit.product_state_id.name or ''"/></td>
-                                <td class="text-end"><span t-out="'%g' % (unit.quantity - unit.qty_returned)"/></td>
+                                <td><span t-out="unit.product.name"/></td>
+                                <td style="white-space: nowrap;"><span t-out="unit.product.default_code or ''"/></td>
+                                <td style="white-space: nowrap;"><span t-out="unit.lot.name or '—'" style="font-family: monospace; font-size: 9pt; white-space: nowrap;"/></td>
+                                <td><span t-out="unit.state.name or ''"/></td>
+                                <td class="text-end"><span t-out="'%g' % unit.qty"/></td>
                                 <td><span t-out="unit.date_out" t-options="{'widget': 'date'}"/></td>
-                                <td class="text-end"><span t-out="unit.days_out"/></td>
+                                <td class="text-end"><span t-out="unit.days"/></td>
                             </tr>
                         </tbody>
                     </table>

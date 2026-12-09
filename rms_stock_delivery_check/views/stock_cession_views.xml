@@ -14,9 +14,9 @@
                         invisible="state != 'draft' or not rms_line_ids"/>
                 <button name="action_rms_register_return" type="object" string="Registrar vuelta con pistola"
                         class="oe_highlight" icon="fa-undo"
-                        invisible="rms_deposit_state not in ('out', 'partial') or not rms_unit_ids"/>
+                        invisible="rms_deposit_state not in ('out', 'partial')"/>
                 <button name="action_rms_print_delivery" type="object" string="Imprimir entrega" icon="fa-print"
-                        invisible="not rms_unit_ids"/>
+                        invisible="rms_deposit_state in ('draft', 'preparing', 'cancel')"/>
                 <button name="action_rms_print_return" type="object" string="Imprimir devolución" icon="fa-print"
                         invisible="not rms_has_returns"/>
             </xpath>
@@ -25,8 +25,8 @@
                 <field name="rms_deposit_state" widget="badge"
                        decoration-info="rms_deposit_state in ('draft', 'preparing')"
                        decoration-warning="rms_deposit_state in ('out', 'partial')"
-                       decoration-success="rms_deposit_state == 'returned'"/>
-                <field name="rms_out_count" invisible="not rms_unit_ids"/>
+                       decoration-success="rms_deposit_state in ('returned', 'closed')"/>
+                <field name="rms_out_count" invisible="rms_deposit_state in ('draft', 'preparing', 'cancel')"/>
                 <field name="rms_days_out" invisible="rms_deposit_state not in ('out', 'partial')"/>
             </xpath>
             <xpath expr="//sheet" position="before">
@@ -60,18 +60,14 @@
                             <field name="quantity"/>
                         </list>
                     </field>
-                    <separator string="Lo que ha salido y lo que sigue en casa del cliente" invisible="not rms_unit_ids"/>
-                    <field name="rms_unit_ids" readonly="1" invisible="not rms_unit_ids">
-                        <list decoration-warning="state == 'out'" decoration-muted="state == 'returned'">
+                    <separator string="Lo que sigue en casa del cliente (stock real)" invisible="not rms_quant_ids"/>
+                    <field name="rms_quant_ids" readonly="1" invisible="not rms_quant_ids">
+                        <list>
                             <field name="product_id"/>
                             <field name="lot_id"/>
-                            <field name="product_state_id" optional="show"/>
                             <field name="quantity"/>
-                            <field name="qty_returned"/>
-                            <field name="date_out"/>
-                            <field name="date_return"/>
-                            <field name="days_out"/>
-                            <field name="state" widget="badge" decoration-warning="state == 'out'" decoration-success="state == 'returned'"/>
+                            <field name="rms_date_in"/>
+                            <field name="rms_days_out"/>
                         </list>
                     </field>
                     <separator string="Albaranes" invisible="not rms_picking_ids"/>
@@ -101,7 +97,7 @@
         <field name="arch" type="xml">
             <list string="Depósitos en clientes" decoration-danger="rms_deposit_overdue"
                   decoration-warning="rms_deposit_state in ('out', 'partial') and not rms_deposit_overdue"
-                  decoration-muted="rms_deposit_state in ('returned', 'cancel')">
+                  decoration-muted="rms_deposit_state in ('returned', 'closed', 'cancel')">
                 <field name="name"/>
                 <field name="date"/>
                 <field name="partner_id" string="Cliente"/>
@@ -111,7 +107,7 @@
                 <field name="rms_deposit_state" widget="badge"
                        decoration-info="rms_deposit_state in ('draft', 'preparing')"
                        decoration-warning="rms_deposit_state in ('out', 'partial')"
-                       decoration-success="rms_deposit_state == 'returned'"/>
+                       decoration-success="rms_deposit_state in ('returned', 'closed')"/>
                 <field name="company_id" groups="base.group_multi_company" optional="show"/>
             </list>
         </field>
@@ -129,6 +125,7 @@
                         domain="[('rms_deposit_overdue', '=', True)]"/>
                 <filter name="drafts" string="Sin salir todavía" domain="[('rms_deposit_state', 'in', ('draft', 'preparing'))]"/>
                 <filter name="returned" string="Devueltos" domain="[('rms_deposit_state', '=', 'returned')]"/>
+                <filter name="closed" string="Vendidos / regularizados" domain="[('rms_deposit_state', '=', 'closed')]"/>
                 <group>
                     <filter name="by_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
                     <filter name="by_state" string="Situación" context="{'group_by': 'rms_deposit_state'}"/>
@@ -149,58 +146,53 @@
         </field>
     </record>
 
-    <record id="view_deposit_unit_list" model="ir.ui.view">
-        <field name="name">rms.deposit.unit.list</field>
-        <field name="model">rms.deposit.unit</field>
+    <!-- «Qué hay en casa de los clientes»: stock real de las ubicaciones de cliente -->
+    <record id="view_quant_deposit_list" model="ir.ui.view">
+        <field name="name">stock.quant.list.rms.deposit</field>
+        <field name="model">stock.quant</field>
         <field name="arch" type="xml">
-            <list string="Equipos en depósito" create="0" edit="0" delete="0"
-                  decoration-danger="state == 'out' and days_out &gt; 30" decoration-muted="state == 'returned'">
-                <field name="partner_id"/>
+            <list string="Qué hay en casa de los clientes" create="0" edit="0" delete="0"
+                  decoration-danger="rms_days_out &gt; 30">
+                <field name="location_id" string="Cliente (ubicación)"/>
                 <field name="product_id"/>
-                <field name="lot_id"/>
-                <field name="product_state_id" optional="show"/>
-                <field name="quantity" optional="show"/>
-                <field name="qty_returned" optional="hide"/>
-                <field name="date_out"/>
-                <field name="days_out"/>
-                <field name="date_return" optional="hide"/>
-                <field name="cession_id"/>
-                <field name="state" widget="badge" decoration-warning="state == 'out'" decoration-success="state == 'returned'"/>
-                <field name="company_id" groups="base.group_multi_company" optional="show"/>
+                <field name="lot_id" string="Nº de serie"/>
+                <field name="quantity" string="Cantidad" sum="Total"/>
+                <field name="rms_date_in"/>
+                <field name="rms_days_out"/>
+                <field name="company_id" groups="base.group_multi_company"/>
             </list>
         </field>
     </record>
 
-    <record id="view_deposit_unit_search" model="ir.ui.view">
-        <field name="name">rms.deposit.unit.search</field>
-        <field name="model">rms.deposit.unit</field>
+    <record id="view_quant_deposit_search" model="ir.ui.view">
+        <field name="name">stock.quant.search.rms.deposit</field>
+        <field name="model">stock.quant</field>
         <field name="arch" type="xml">
             <search>
-                <field name="lot_id" string="Nº de serie"/>
+                <field name="location_id" string="Cliente"/>
                 <field name="product_id"/>
-                <field name="partner_id"/>
-                <field name="cession_id"/>
-                <filter name="outside" string="En el cliente" domain="[('state', '=', 'out')]"/>
-                <filter name="returned" string="Devueltos" domain="[('state', '=', 'returned')]"/>
-                <separator/>
-                <filter name="old" string="Más de 30 días fuera" domain="[('state', '=', 'out'), ('date_out', '&lt;', (context_today() - relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                <field name="lot_id" string="Nº de serie"/>
                 <group>
-                    <filter name="by_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
+                    <filter name="by_client" string="Cliente" context="{'group_by': 'location_id'}"/>
                     <filter name="by_product" string="Producto" context="{'group_by': 'product_id'}"/>
-                    <filter name="by_cession" string="Depósito" context="{'group_by': 'cession_id'}"/>
+                    <filter name="by_company" string="Sociedad" context="{'group_by': 'company_id'}"/>
                 </group>
             </search>
         </field>
     </record>
 
-    <record id="action_deposit_unit" model="ir.actions.act_window">
+    <record id="action_deposit_quant" model="ir.actions.act_window">
         <field name="name">Qué hay en casa de los clientes</field>
-        <field name="res_model">rms.deposit.unit</field>
+        <field name="res_model">stock.quant</field>
         <field name="view_mode">list</field>
-        <field name="context">{'search_default_outside': 1, 'search_default_by_partner': 1}</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'list', 'view_id': ref('view_quant_deposit_list')})]"/>
+        <field name="search_view_id" ref="view_quant_deposit_search"/>
+        <field name="domain">[('quantity', '&gt;', 0), '|', ('location_id.rms_customer_deposit', '=', True),
+                              ('location_id.location_id.rms_customer_deposit', '=', True)]</field>
+        <field name="context">{'search_default_by_client': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No hay nada en depósito en clientes.</p>
-            <p>Aquí se ve, cliente a cliente, qué equipos siguen fuera y cuántos días llevan.</p>
+            <p>Es el stock real de la ubicación de cada cliente: lo que se vende, se regulariza o vuelve deja de salir aquí solo.</p>
         </field>
     </record>
 </odoo>

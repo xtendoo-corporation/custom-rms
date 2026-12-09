@@ -41,7 +41,7 @@ class DepositSaleCommon(TransactionCase):
 
     # ---- utilidades
     def _setup_client(self):
-        return self.env['res.partner']._rms_deposit_setup_partner(self.partner, self.company, self.warehouse)
+        return self.env['res.partner']._rms_deposit_setup_partner(self.partner, self.company)
 
     def _validate(self, picking, lots=None):
         """Valida un albarán con la cantidad hecha (y series) sin pasar por el checklist."""
@@ -88,7 +88,7 @@ class TestDepositSale(DepositSaleCommon):
         self.assertEqual(loc.usage, 'transit')
         self.assertEqual(loc.company_id, self.company)
         self.assertTrue(loc.location_id.rms_customer_deposit)
-        self.assertTrue(route.rms_deposit)
+        self.assertEqual(route.rms_deposit_partner_id, self.partner)
         self.assertTrue(route.sale_selectable)
         self.assertEqual(len(route.rule_ids), 1)
         self.assertEqual(route.rule_ids.location_src_id, loc)
@@ -101,17 +101,13 @@ class TestDepositSale(DepositSaleCommon):
         for kind in ('out', 'return', 'sale'):
             self.assertEqual(self.warehouse._rms_deposit_type(kind).company_id, self.company)
 
-    def test_02_alta_por_asistente(self):
-        wiz = self.env['rms.deposit.setup.wizard'].create({
-            'partner_id': self.partner.id, 'company_id': self.company.id})
-        self.assertEqual(wiz.warehouse_id, self.warehouse)
-        wiz.action_setup()
-        self.assertEqual(wiz.state, 'done')
-        self.assertTrue(wiz.route_id.rms_deposit)
+    def test_02_alta_por_boton_del_cliente(self):
+        action = self.partner.action_rms_deposit_setup()
+        self.assertEqual(action['tag'], 'display_notification')
+        self.assertTrue(self.env['stock.route'].search([('rms_deposit_partner_id', '=', self.partner.id)]))
 
     def _open_lots(self, cession):
-        open_qty = cession._rms_open_units()
-        return cession.rms_unit_ids.filtered(lambda u: open_qty.get(u.id)).lot_id
+        return self.env['stock.lot'].concat(*[row['lot'] for row in cession._rms_open_rows()])
 
     def test_03_envio_venta_factura_y_stock_real(self):
         loc, route, _created = self._setup_client()
@@ -131,13 +127,10 @@ class TestDepositSale(DepositSaleCommon):
         self._validate(pick, lots=self.lots[1])
         self.assertEqual(order.order_line.qty_to_invoice, 1)
         self.assertEqual(order.invoice_status, 'to invoice')
-        # la ficha NO se toca: lo que hay en casa del cliente sale del stock real
-        self.assertEqual(set(cession.rms_unit_ids.mapped('state')), {'out'})
+        # lo que hay en casa del cliente sale del stock real
         self.assertEqual(self._open_lots(cession), self.lots - self.lots[1])
         self.assertEqual(cession.rms_out_count, 6)
-        quants = self.env['stock.quant'].search(self.env.ref(
-            'rms_stock_deposit_sale.action_quant_deposit')._get_eval_context() and [
-            ('location_id', '=', loc.id), ('quantity', '>', 0)])
+        quants = self.env['stock.quant'].search([('location_id', '=', loc.id), ('quantity', '>', 0)])
         self.assertEqual(sorted(quants.filtered('lot_id').mapped('lot_id.name')), ['T-1', 'T-3'])
         invoice = order._create_invoices()
         self.assertEqual(invoice.invoice_line_ids.quantity, 1)
@@ -149,7 +142,6 @@ class TestDepositSale(DepositSaleCommon):
         order = self._sell(route, self.plain, 1)
         self._validate(order.picking_ids)
         self.assertEqual(cession.rms_out_count, 6)
-        self.assertEqual(set(cession.rms_unit_ids.mapped('state')), {'out'})
 
     def test_05_devolucion_con_tipo_propio_y_ficha_cerrada_por_stock(self):
         loc, route, _created = self._setup_client()
@@ -183,7 +175,7 @@ class TestDepositSale(DepositSaleCommon):
     def test_08_aviso_30_dias_solo_de_lo_que_sigue_fuera(self):
         loc, route, _created = self._setup_client()
         cession = self._send_to_client(loc, qty_serial=1, qty_plain=1)
-        cession.rms_unit_ids.write({'date_out': fields.Datetime.now() - timedelta(days=40)})
+        cession.picking_id.move_line_ids.write({'date': fields.Datetime.now() - timedelta(days=40)})
         order = self._sell(route, self.serial, 1)
         self._validate(order.picking_ids, lots=self.lots[0])
         order2 = self._sell(route, self.plain, 1)
@@ -192,12 +184,12 @@ class TestDepositSale(DepositSaleCommon):
         self.env['stock.cession']._cron_rms_deposit_alerts()
         self.assertFalse(self.env['mail.activity'].search([
             ('res_model', '=', 'stock.cession'), ('res_id', '=', cession.id), ('activity_type_id', '=', activity.id)]))
-        cession.invalidate_recordset()
+        self.env.invalidate_all()
         self.assertEqual(cession.rms_days_out, 0)
         # otro depósito con una serie que sigue fuera sí avisa
         cession2 = self._send_to_client(loc, qty_serial=1, qty_plain=1, lots=self.lots[1])
-        cession2.rms_unit_ids.write({'date_out': fields.Datetime.now() - timedelta(days=40)})
-        cession2.invalidate_recordset()
+        cession2.picking_id.move_line_ids.write({'date': fields.Datetime.now() - timedelta(days=40)})
+        self.env.invalidate_all()
         self.assertTrue(cession2.rms_days_out >= 40)
         self.env['stock.cession']._cron_rms_deposit_alerts()
         self.assertTrue(self.env['mail.activity'].search([
@@ -229,7 +221,7 @@ class TestDepositSale(DepositSaleCommon):
     def test_07_dos_clientes_no_se_mezclan(self):
         loc, route, _created = self._setup_client()
         other = self.env['res.partner'].create({'name': 'Otro cliente depósito', 'is_company': True})
-        loc2, route2, _c = self.env['res.partner']._rms_deposit_setup_partner(other, self.company, self.warehouse)
+        loc2, route2, _c = self.env['res.partner']._rms_deposit_setup_partner(other, self.company)
         self.assertNotEqual(loc, loc2)
         self.assertNotEqual(route, route2)
         self.assertEqual(route2.rule_ids.location_src_id, loc2)
@@ -260,7 +252,7 @@ class TestDepositSaleOtherCompanies(TransactionCase):
         seen = set()
         for company in companies:
             wh = self.env['stock.warehouse']._rms_deposit_warehouse(company)
-            loc, route, created = self.env['res.partner']._rms_deposit_setup_partner(partner, company, wh)
+            loc, route, created = self.env['res.partner']._rms_deposit_setup_partner(partner, company)
             self.assertTrue(created)
             self.assertEqual(loc.company_id, company)
             self.assertEqual(route.company_id, company)
