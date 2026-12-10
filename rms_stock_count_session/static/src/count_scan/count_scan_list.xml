@@ -187,8 +187,12 @@
                                                     <!-- Coincidencia probable sin confirmar: se contesta aquí mismo. -->
                                                     <div t-if="kind === 'prob'" class="o_rms_cs_match o_rms_cs_keep_focus" role="group" aria-label="¿Es este equipo?">
                                                         <span class="o_rms_cs_match_text">Se ha leído <b class="o_rms_cs_row_serial" t-esc="row.sug.serial"/>, que no está en Sage y se parece a este. ¿Es este?</span>
-                                                        <button class="btn btn-success o_rms_cs_match_yes" t-att-disabled="state.matchBusy[row.sug.id]"
-                                                                t-on-click="() => this.matchConfirm(row.sug.id, row.norm)">Sí, es este</button>
+                                                        <t t-set="matchScanId" t-value="row.sug.id"/>
+                                                        <t t-set="matchLabel" t-value="row.sug.serial"/>
+                                                        <t t-set="matchSage" t-value="row.serial"/>
+                                                        <t t-set="matchKey" t-value="row.norm"/>
+                                                        <t t-set="matchSource" t-value="row.sug.source"/>
+                                                        <t t-call="rms_stock_count_session.ScanMatchButtons"/>
                                                         <button class="btn btn-outline-dark o_rms_cs_match_no" t-att-disabled="state.matchBusy[row.sug.id]"
                                                                 t-on-click="() => this.matchReject(row.sug.id)">No, es otro</button>
                                                     </div>

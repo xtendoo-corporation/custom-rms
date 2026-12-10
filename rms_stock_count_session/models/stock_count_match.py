@@ -285,7 +285,7 @@ class RmsStockCountScan(models.Model):
         self.ensure_one()
         return {"status": self.sage_match_state, "scan": self._scanner_payload()}
 
-    def scanner_match_confirm(self, key=False, operator_id=False):
+    def scanner_match_confirm(self, key=False, operator_id=False, keep=False):
         """"Sí, es este": la lectura queda emparejada con esa línea de Sage y
         pasa a contar como leída. Repetir la llamada no cambia nada."""
         self.ensure_one()
@@ -308,9 +308,14 @@ class RmsStockCountScan(models.Model):
                            order="id", limit=1)
         if not line:
             raise UserError("Sage ya no tiene %s en existencias: pulsa «No, es otro»." % candidate["serial"])
+        if keep not in (False, None, "label", "sage"):
+            raise UserError("Elige el número de la etiqueta o el de Sage.")
+        keep = keep or ("sage" if self.source == "manual" else "label")
         product = line.product_id
         if product.tracking == "none":
             raise UserError("%s no se sigue por nº de serie en Odoo: actívalo en el producto." % product.display_name)
+        original_normalized = self.serial_normalized or ""
+        chosen_normalized = normalize_serial(line.serial) if keep == "sage" else original_normalized
         Line.flush_model()
         self.flush_model()
         self.env.cr.execute("""
@@ -318,15 +323,15 @@ class RmsStockCountScan(models.Model):
               JOIN rms_stock_count_session ss ON ss.id = sc.session_id
              WHERE l.id = %s AND """ + sql_scan_reads_line('sc', 'l') + """
                AND sc.scan_type = 'serial' AND ss.state <> 'cancel' AND NOT COALESCE(sc.ignored, FALSE)
-               AND sc.product_id = l.product_id AND sc.serial_normalized <> %s
-             LIMIT 1""", (line.id, self.serial_normalized or ""))
+               AND sc.product_id = l.product_id AND sc.serial_normalized NOT IN %s
+             LIMIT 1""", (line.id, tuple({original_normalized, chosen_normalized})))
         if self.env.cr.fetchone():
             raise UserError("El equipo %s de Sage ya se ha leído con otra etiqueta: pulsa «No, es otro»."
                             % line.serial)
         confirmer = self.env["rms.stock.count.operator"].browse(operator_id or []).exists()
         if not confirmer or confirmer.session_id != self.session_id:
             confirmer = self.operator_id
-        serial = self.lot_name or self.code
+        serial = line.serial if keep == "sage" else (self.lot_name or self.code)
         vals = {
             "scan_type": "serial", "product_id": product.id, "lot_name": serial, "quantity": 1.0,
             "sage_match_state": "confirmed", "sage_match_key": key, "sage_match_serial": line.serial,
@@ -344,12 +349,14 @@ class RmsStockCountScan(models.Model):
             ("operator_id", "!=", self.operator_id.id),
         ])
         for scan in self | peers.filtered(lambda s: any(c["key"] == key for c in (s.sage_match_candidates or []))):
+            read_serial = scan.lot_name or scan.code
+            chosen_serial = line.serial if keep == "sage" else read_serial
             lot = self.env["stock.lot"].search([
-                ("product_id", "=", product.id), ("name", "=", scan.lot_name or scan.code),
+                ("product_id", "=", product.id), ("name", "=", chosen_serial),
                 ("company_id", "in", [scan.session_id.company_id.id, False])], limit=1)
             repeated = self.search_count([
                 ("id", "!=", scan.id), ("operator_id", "=", scan.operator_id.id), ("scan_type", "=", "serial"),
-                ("product_id", "=", product.id), ("serial_normalized", "=", scan.serial_normalized),
+                ("product_id", "=", product.id), ("serial_normalized", "=", normalize_serial(chosen_serial)),
                 ("ignored", "=", False)], limit=1)
             if repeated:
                 # Ese operario ya la tenía contada (leída antes como alta): no se cuenta dos veces.
@@ -357,8 +364,12 @@ class RmsStockCountScan(models.Model):
                             "sage_match_state": False, "sage_match_candidates": False, "sage_match_key": False,
                             "message": "Repetida: %s ya estaba leída." % (scan.lot_name or scan.code)})
                 continue
-            scan.write(dict(vals, lot_name=scan.lot_name or scan.code, lot_id=lot.id or False,
-                            is_new_lot=not lot))
+            message = ("%s · %s (Sage; leído %s) (confirmado por %s)" %
+                       (product.display_name, chosen_serial, read_serial, confirmer.name) if keep == "sage"
+                       else "%s · %s ≈ Sage %s (confirmado por %s)" %
+                       (product.display_name, chosen_serial, line.serial, confirmer.name))
+            scan.write(dict(vals, lot_name=chosen_serial, lot_id=lot.id or False,
+                            is_new_lot=not lot, message=message))
         return self._match_result()
 
     def _match_reject_vals(self):
@@ -436,6 +447,15 @@ class RmsSageScannerProduct(models.Model):
 
 class RmsStockCountOperator(models.Model):
     _inherit = "rms.stock.count.operator"
+
+    def _list_serials(self, warehouses, brand_id, key, flt, query, offset=0, limit=None):
+        result = super()._list_serials(warehouses, brand_id, key, flt, query, offset, limit)
+        suggestions = [row["sug"] for row in result["rows"] if row.get("sug")]
+        scans = self.env["rms.stock.count.scan"].browse([sug["id"] for sug in suggestions]).exists()
+        sources = {scan.id: scan.source for scan in scans}
+        for suggestion in suggestions:
+            suggestion["source"] = sources.get(suggestion["id"], "scanner")
+        return result
 
     # ------------------------------------------------------------------
     # Catálogo de Sage: buscar un artículo y crear su producto

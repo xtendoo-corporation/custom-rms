@@ -66,12 +66,23 @@ class RmsStockCountOperator(models.Model):
              "código del producto.",
     )
 
+    product_pinned = fields.Boolean(string="Producto fijado", default=False)
+    product_one_use = fields.Boolean(string="Producto para una lectura", default=False)
+
     def write(self, vals):
         # Cualquier cambio del producto actual es "leído o elegido" salvo el
         # que hace el propio escáner tras reconocer un nº de serie.
-        if "current_product_id" in vals and "product_explicit" not in vals:
-            vals = dict(vals, product_explicit=bool(vals["current_product_id"])
-                        and not self.env.context.get("rms_product_from_serial"))
+        if "current_product_id" in vals:
+            vals = dict(vals)
+            preserve_pinned = (self.env.context.get("rms_product_from_serial") and self
+                               and all(operator.product_pinned and operator.current_product_id.id == vals["current_product_id"]
+                                       for operator in self))
+            if "product_explicit" not in vals:
+                vals["product_explicit"] = bool(vals["current_product_id"]) and (preserve_pinned or not self.env.context.get("rms_product_from_serial"))
+            if not self.env.context.get("rms_restore_product") and not preserve_pinned:
+                vals["product_pinned"] = False
+                vals["product_one_use"] = bool(vals["current_product_id"]) and not (
+                    self.env.context.get("rms_product_from_serial") or self.env.context.get("rms_product_read"))
         return super().write(vals)
     scan_ids = fields.One2many("rms.stock.count.scan", "operator_id", string="Lecturas")
     scan_count = fields.Integer(compute="_compute_scan_count", string="Nº de lecturas")
@@ -186,6 +197,8 @@ class RmsStockCountOperator(models.Model):
                 ]).sorted(key=lambda state: ("new", "demo", "ex_demo", "second_hand").index(state.code))
             ],
             "product": self._product_payload(self.current_product_id),
+            "product_pinned": self.product_pinned,
+            "product_one_use": self.product_one_use,
             "others": [
                 {"name": op.name, "scan_count": op.scan_count, "done": op.done}
                 for op in session.operator_ids - self
@@ -542,6 +555,7 @@ class RmsStockCountOperator(models.Model):
         # El producto actual del operario (al que se asignan los nº de serie
         # nuevos) no se toca: contar cables no cambia lo que lee la pistola.
         previous_product, previous_explicit = self.current_product_id, self.product_explicit
+        previous_pinned, previous_one_use = self.product_pinned, self.product_one_use
         result = Scan.with_context(scanner_product_state_id=state.id, sage_batch=True)._scanner_register(
             self.id, product.default_code or product.barcode or "CANT-%d" % product.id, client_uid,
             classification={
@@ -550,8 +564,11 @@ class RmsStockCountOperator(models.Model):
             })
         if not result.get("scan"):
             raise UserError("No se pudo apuntar la cantidad de %s." % product.display_name)
-        if self.current_product_id != previous_product or self.product_explicit != previous_explicit:
-            self.write({"current_product_id": previous_product.id, "product_explicit": previous_explicit})
+        if (self.current_product_id != previous_product or self.product_explicit != previous_explicit
+                or self.product_pinned != previous_pinned or self.product_one_use != previous_one_use):
+            self.with_context(rms_restore_product=True).write({"current_product_id": previous_product.id,
+                "product_explicit": previous_explicit, "product_pinned": previous_pinned,
+                "product_one_use": previous_one_use})
         scan = Scan.browse(result["scan"]["id"])
         return {
             "status": "ok", "scan": scan._scanner_payload(), "deleted_ids": deleted_ids,
@@ -585,6 +602,12 @@ class RmsStockCountOperator(models.Model):
         self.ensure_one()
         self._check_counting()
         self.current_product_id = self.env["product.product"].browse(product_id).exists() or False
+        return self._scanner_state()
+
+    def scanner_pin_product(self, pinned):
+        self.ensure_one()
+        self._check_counting()
+        self.product_pinned = bool(pinned) and bool(self.current_product_id) and self.product_one_use
         return self._scanner_state()
 
     def scanner_replacement_label(self):

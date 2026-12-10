@@ -53,8 +53,10 @@ $rms-info-bg: #e3edff;
 
     .o_rms_cs_chip_group {
         display: inline-flex;
+        position: relative;
         flex: 1 1 auto;
         min-width: 0;
+        .o_rms_cs_product_hint { position: absolute; top: 100%; left: 0; z-index: 1; background: #fff; font-size: 0.7rem; white-space: nowrap; }
         .o_rms_cs_chip { flex: 1 1 auto; }
         &.o_rms_cs_has_product .o_rms_cs_chip {
             border-top-right-radius: 0;

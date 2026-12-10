@@ -226,7 +226,7 @@ class TestScannerMatch(TransactionCase):
         self.assertFalse(checklist.counted)
         row = self._list_row(self.l_real)
         self.assertEqual(row['k'], 'todo')
-        self.assertEqual(row['sug'], {'id': scan.id, 'serial': REAL_READ})   # "¿es <leído>?" en la Lista
+        self.assertEqual(row['sug'], {'id': scan.id, 'serial': REAL_READ, 'source': 'scanner'})   # "¿es <leído>?" en la Lista
         extras = self.env['rms.sage.checklist.extra']
         self.assertTrue(extras.search([('scan_id', '=', scan.id)]))
 

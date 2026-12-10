@@ -167,7 +167,7 @@ class RmsStockCountScan(models.Model):
 
     found_in_search = fields.Boolean(readonly=True, default=False)
 
-    source = fields.Selection([("camera", "Cámara"), ("scanner", "PDA")], default="scanner", readonly=True)
+    source = fields.Selection([("camera", "Cámara"), ("scanner", "PDA"), ("manual", "Teclado")], default="scanner", readonly=True)
     sage_suggestion_product_id = fields.Many2one(
         "product.product",
         string="Producto sugerido por Sage",
@@ -514,6 +514,8 @@ class RmsStockCountScan(models.Model):
         classified = []
         for index, raw_code in enumerate(codes):
             code = clean_code(raw_code)
+            if source == "manual":
+                code = code.upper()
             vals = (self.with_context(rms_no_similar=True)._classify(operator, code)
                     if code else {"scan_type": "unknown"})
             kind = vals["scan_type"]
@@ -522,7 +524,7 @@ class RmsStockCountScan(models.Model):
             )
             classified.append((bool(serial), index, raw_code))
         results = [
-            self.with_context(sage_batch=True).scanner_register(
+            self.with_context(sage_batch=True, rms_scan_source=source or "scanner").scanner_register(
                 operator_id, raw_code,
                 "%s:%s" % (client_uid_prefix, index) if client_uid_prefix else False,
             )
@@ -699,7 +701,7 @@ class RmsStockCountScan(models.Model):
         }
 
     @api.model
-    def scanner_register(self, operator_id, raw_code, client_uid=False, search_mode=None, product_state_id=None):
+    def scanner_register(self, operator_id, raw_code, client_uid=False, search_mode=None, product_state_id=None, source=False):
         """Registra una lectura del escáner. Devuelve {'status', 'scan',
         'state'}; status puede ser ok | location | product_ref | unknown |
         duplicate | empty."""
@@ -707,6 +709,8 @@ class RmsStockCountScan(models.Model):
         if product_state_id is not None:
             state = self.env["rms.stock.count.operator"]._scanner_product_state(product_state_id)
             target = target.with_context(scanner_product_state_id=state.id)
+        if source:
+            target = target.with_context(rms_scan_source=source)
         result = target._scanner_register(operator_id, raw_code, client_uid)
         if result.get('scan') and 'sage' in result['scan']:
             result['sage'] = result['scan']['sage']
@@ -731,6 +735,9 @@ class RmsStockCountScan(models.Model):
                 }
 
         code = clean_code(raw_code)
+        source = self.env.context.get("rms_scan_source", "scanner")
+        if source == "manual":
+            code = code.upper()
         if not code:
             return {"status": "empty", "scan": False, "state": operator._scanner_state() if not self.env.context.get("sage_batch") else None}
 
@@ -793,6 +800,7 @@ class RmsStockCountScan(models.Model):
             "operator_id": operator.id,
             "product_state_id": self.env.context.get("scanner_product_state_id", operator.current_state_id.id),
             "raw_code": raw_code,
+            "source": vals.get("source", source),
             "code": code,
             "client_uid": client_uid or False,
             "found_in_search": self.env.context.get("found_in_search", operator.search_mode),
@@ -811,10 +819,12 @@ class RmsStockCountScan(models.Model):
         elif scan.scan_type == "serial" and scan.product_id:
             # Reconocido por Sage/Odoo: el producto actual sigue al equipo pero
             # ya no es "leído o elegido". Heredado del producto leído: se queda.
-            if not inherited_product:
+            if inherited_product and operator.product_one_use and not operator.product_pinned:
+                operator.current_product_id = False
+            elif not inherited_product:
                 operator.with_context(rms_product_from_serial=True).current_product_id = scan.product_id
         elif scan.scan_type in ("product_ref", "product") and scan.product_id:
-            operator.current_product_id = scan.product_id
+            operator.with_context(rms_product_read=True).current_product_id = scan.product_id
 
         status = {
             "location": "location",
@@ -903,6 +913,7 @@ class RmsStockCountScan(models.Model):
         payload = {
             "id": self.id,
             "code": self.code,
+            "source": self.source,
             "type": self.scan_type,
             "quantity": self.quantity,
             "product_name": self.product_id.display_name or "",

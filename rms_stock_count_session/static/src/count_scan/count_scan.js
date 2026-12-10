@@ -583,11 +583,12 @@ export class StockCountScan extends Component {
     // Terminador del lector (Enter o Tab) o botón Añadir: todo lo que hay en
     // la casilla es una lectura.
     _submitInput(input) {
+        const source = this._burst && this._isScannerBurst(this._burst) ? "scanner" : "manual";
         this._resetBurst();
         const code = input.value;
         input.value = "";
         this._watchInput(input);
-        this._enqueue(code);
+        this._enqueue(code, { source });
     }
 
     _focusInput() {
@@ -955,7 +956,7 @@ export class StockCountScan extends Component {
                         "rms.stock.count.scan",
                         item.codes ? "scanner_register_batch" : "scanner_register",
                         [op.id, item.codes || item.code, item.uid],
-                        { ...(item.codes ? { source: "camera" } : {}), search_mode: Boolean(item.search_mode),
+                        { ...(item.source ? { source: item.source } : item.codes ? { source: "camera" } : {}), search_mode: Boolean(item.search_mode),
                             ...(item.product_state_id ? { product_state_id: item.product_state_id } : {}) }
                     );
                     this._activeXhr = request.xhr;
@@ -1575,6 +1576,14 @@ export class StockCountScan extends Component {
                     { type: "warning" });
             }
         }
+    }
+
+    async togglePinProduct() {
+        const op = this.state.operatorState.operator;
+        const operatorState = await this.orm.call(
+            "rms.stock.count.operator", "scanner_pin_product", [[op.id], !this.state.operatorState.product_pinned]
+        );
+        this._applyState(operatorState);
     }
 
     async clearProduct() {

@@ -11,24 +11,41 @@
                     (<t t-esc="cands[0].product"/>). ¿Es este?
                     <small t-if="cands[0].why" class="o_rms_cs_match_why">Diferencia: <t t-esc="cands[0].why"/>.</small>
                 </span>
-                <button class="btn btn-success o_rms_cs_match_yes" t-att-disabled="state.matchBusy[scan.id]"
-                        t-on-click="() => this.matchConfirm(scan.id, cands[0].key)">
-                    <i t-if="state.matchBusy[scan.id]" class="fa fa-circle-o-notch fa-spin"/> Sí, es este</button>
+                <t t-set="matchScanId" t-value="scan.id"/>
+                <t t-set="matchLabel" t-value="scan.lot_name or scan.code"/>
+                <t t-set="matchSage" t-value="cands[0].serial"/>
+                <t t-set="matchKey" t-value="cands[0].key"/>
+                <t t-set="matchSource" t-value="scan.source"/>
+                <t t-call="rms_stock_count_session.ScanMatchButtons"/>
                 <button class="btn btn-outline-dark o_rms_cs_match_no" t-att-disabled="state.matchBusy[scan.id]"
                         t-on-click="() => this.matchReject(scan.id)">No, es otro</button>
             </t>
             <t t-else="">
                 <span class="o_rms_cs_match_text">No está en Sage, pero se parece a estos de Sage. ¿Cuál es?</span>
-                <button t-foreach="cands" t-as="cand" t-key="cand.key" class="btn btn-success o_rms_cs_match_pick"
-                        t-att-disabled="state.matchBusy[scan.id]" t-att-title="cand.product + ' · ' + cand.wh"
-                        t-on-click="() => this.matchConfirm(scan.id, cand.key)">
-                    <span class="o_rms_cs_row_serial" t-esc="cand.serial"/>
-                    <small><t t-esc="cand.why"/> · <t t-esc="cand.product"/></small>
-                </button>
+                <t t-foreach="cands" t-as="cand" t-key="cand.key">
+                    <span class="o_rms_cs_match_text"><b t-esc="cand.serial"/> · <t t-esc="cand.product"/> · <t t-esc="cand.wh"/> <small t-esc="cand.why"/></span>
+                    <t t-set="matchScanId" t-value="scan.id"/>
+                    <t t-set="matchLabel" t-value="scan.lot_name or scan.code"/>
+                    <t t-set="matchSage" t-value="cand.serial"/>
+                    <t t-set="matchKey" t-value="cand.key"/>
+                    <t t-set="matchSource" t-value="scan.source"/>
+                    <t t-call="rms_stock_count_session.ScanMatchButtons"/>
+                </t>
                 <button class="btn btn-outline-dark o_rms_cs_match_no" t-att-disabled="state.matchBusy[scan.id]"
                         t-on-click="() => this.matchReject(scan.id)">Ninguna</button>
             </t>
         </div>
+    </t>
+
+    <t t-name="rms_stock_count_session.ScanMatchButtons">
+        <button t-if="matchSameSerial(matchLabel, matchSage)" class="btn btn-success o_rms_cs_match_yes"
+                t-att-disabled="state.matchBusy[matchScanId]" t-on-click="() => this.matchConfirm(matchScanId, matchKey, 'sage')">Sí, es este</button>
+        <t t-else="">
+            <button class="btn o_rms_cs_match_yes" t-att-class="matchSource === 'manual' ? 'btn-outline-success' : 'btn-success'"
+                    t-att-disabled="state.matchBusy[matchScanId]" t-on-click="() => this.matchConfirm(matchScanId, matchKey, 'label')">Sí, vale la etiqueta: <t t-esc="matchLabel"/></button>
+            <button class="btn o_rms_cs_match_yes" t-att-class="matchSource === 'manual' ? 'btn-success' : 'btn-outline-success'"
+                    t-att-disabled="state.matchBusy[matchScanId]" t-on-click="() => this.matchConfirm(matchScanId, matchKey, 'sage')">Sí, vale el de Sage: <t t-esc="matchSage"/></button>
+        </t>
     </t>
 
     <!-- Selector de producto: buscar el artículo en el catálogo (maestro) de

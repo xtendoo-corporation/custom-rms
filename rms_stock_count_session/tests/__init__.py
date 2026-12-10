@@ -33,3 +33,5 @@ from . import test_reference_preservation
 from . import test_p1_wizard_corrections
 
 from . import test_request_corrections
+from . import test_create_twins_perf
+from . import test_scanner_improvements
