@@ -237,15 +237,19 @@ class RmsStockCountScan(models.Model):
             return None
         session = operator.session_id
         # La misma etiqueta ya se emparejó (otro operario, otro recuento): se hereda.
+        # Si al confirmar se guardó el número de Sage, la etiqueta leída sigue
+        # en "code": releerla es el mismo equipo, no uno nuevo.
         known = self.sudo().search([
-            ("sage_match_state", "=", "confirmed"), ("serial_normalized", "=", key),
+            ("sage_match_state", "=", "confirmed"),
+            "|", ("serial_normalized", "=", key), ("code", "=ilike", serial),
             ("scan_type", "=", "serial"), ("ignored", "=", False), ("session_id.state", "!=", "cancel"),
             ("product_id", "!=", False),
         ], order="id", limit=1)
         if known:
             return dict(
                 base, scan_type="serial", product_id=known.product_id.id, lot_id=known.lot_id.id or False,
-                lot_name=serial, is_new_lot=not known.lot_id, quantity=1.0,
+                lot_name=serial if known.serial_normalized == key else known.lot_name,
+                is_new_lot=not known.lot_id, quantity=1.0,
                 sage_match_state="confirmed", sage_match_key=known.sage_match_key,
                 sage_match_serial=known.sage_match_serial, sage_match_line_id=known.sage_match_line_id.id or False,
                 sage_match_user_id=known.sage_match_user_id.id or False,

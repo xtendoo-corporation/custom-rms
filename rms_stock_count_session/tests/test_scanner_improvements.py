@@ -111,6 +111,16 @@ class TestScannerImprovements(TransactionCase):
         self.assertEqual(scan.lot_id, lot)
         self.assertFalse(scan.is_new_lot)
 
+    def test_rereading_label_after_keeping_sage_is_the_same_unit(self):
+        scan = self._suggested('scanner')
+        scan.scanner_match_confirm(False, self.operator.id, keep='sage')
+        other = self._join('Luis mejoras')
+        again = self.Scan.browse(self._scan('EAWN0104', 'scanner', other)['scan']['id'])
+        self.assertEqual(again.scan_type, 'serial')
+        self.assertEqual(again.product_id, self.product)
+        self.assertEqual(again.lot_name, self.line.serial)
+        self.assertEqual(again.serial_normalized, self.line.serial_normalized)
+
     def test_chosen_product_is_used_once(self):
         self.operator.scanner_set_product(self.product.id)
         first = self._scan('UNICO-405001')
