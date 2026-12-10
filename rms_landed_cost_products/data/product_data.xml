@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="product_landed_aranceles" model="product.template">
+        <field name="name">Aranceles aduaneros</field>
+        <field name="type">service</field>
+        <field name="landed_cost_ok" eval="True"/>
+        <field name="split_method_landed_cost">by_current_cost_price</field>
+        <field name="purchase_ok" eval="True"/>
+        <field name="sale_ok" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
+        <field name="taxes_id" eval="[(5, 0, 0)]"/>
+    </record>
+    <record id="product_landed_transportes" model="product.template">
+        <field name="name">Transportes de compras</field>
+        <field name="type">service</field>
+        <field name="landed_cost_ok" eval="True"/>
+        <field name="split_method_landed_cost">by_current_cost_price</field>
+        <field name="purchase_ok" eval="True"/>
+        <field name="sale_ok" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
+        <field name="taxes_id" eval="[(5, 0, 0)]"/>
+    </record>
+    <record id="product_landed_plastico" model="product.template">
+        <field name="name">Impuestos al plástico</field>
+        <field name="type">service</field>
+        <field name="landed_cost_ok" eval="True"/>
+        <field name="split_method_landed_cost">by_current_cost_price</field>
+        <field name="purchase_ok" eval="True"/>
+        <field name="sale_ok" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
+        <field name="taxes_id" eval="[(5, 0, 0)]"/>
+    </record>
+</odoo>
