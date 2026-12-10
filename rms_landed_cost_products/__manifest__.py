@@ -8,7 +8,7 @@ Productos de costes en destino (landed costs) de RMS
 ====================================================
 
 Crea tres productos de tipo servicio, marcados como «coste en destino»
-(sin stock) y con la cuenta de gasto acordada con contabilidad:
+(sin stock) (compartidos entre compañías) y con la cuenta de gasto acordada con contabilidad, asignada en cada compañía donde exista:
 
 * Aranceles aduaneros -> 600000100
 * Transportes de compras -> 600000200

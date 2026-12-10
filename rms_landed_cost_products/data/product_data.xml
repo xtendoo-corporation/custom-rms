@@ -7,7 +7,6 @@
         <field name="split_method_landed_cost">by_current_cost_price</field>
         <field name="purchase_ok" eval="True"/>
         <field name="sale_ok" eval="False"/>
-        <field name="company_id" ref="base.main_company"/>
         <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
         <field name="taxes_id" eval="[(5, 0, 0)]"/>
     </record>
@@ -18,7 +17,6 @@
         <field name="split_method_landed_cost">by_current_cost_price</field>
         <field name="purchase_ok" eval="True"/>
         <field name="sale_ok" eval="False"/>
-        <field name="company_id" ref="base.main_company"/>
         <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
         <field name="taxes_id" eval="[(5, 0, 0)]"/>
     </record>
@@ -29,7 +27,6 @@
         <field name="split_method_landed_cost">by_current_cost_price</field>
         <field name="purchase_ok" eval="True"/>
         <field name="sale_ok" eval="False"/>
-        <field name="company_id" ref="base.main_company"/>
         <field name="supplier_taxes_id" eval="[(5, 0, 0)]"/>
         <field name="taxes_id" eval="[(5, 0, 0)]"/>
     </record>

@@ -11,9 +11,9 @@ ACCOUNTS = {
 
 
 def post_init_hook(env):
-    """Asigna la cuenta de gasto a cada producto en las compañías donde la
-    cuenta existe. Nunca crea cuentas: si falta, avisa y deja el producto sin
-    tocar. No pisa una cuenta ya puesta a mano."""
+    """Producto compartido entre compañías: asigna a cada uno la cuenta de gasto
+    de cada compañía donde esa cuenta existe. Nunca crea cuentas: si falta,
+    avisa y deja el producto sin tocar. No pisa una cuenta puesta a mano."""
     for xmlid, code in ACCOUNTS.items():
         tmpl = env.ref('rms_landed_cost_products.%s' % xmlid, raise_if_not_found=False)
         if not tmpl:
@@ -26,6 +26,6 @@ def post_init_hook(env):
                     'Cuenta %s no existe en %s: el producto %s queda sin cuenta propia.',
                     code, company.name, tmpl.name)
                 continue
-            tmpl = tmpl.with_company(company)
-            if not tmpl.property_account_expense_id:
-                tmpl.property_account_expense_id = account
+            tmpl_co = tmpl.with_company(company)
+            if not tmpl_co.property_account_expense_id:
+                tmpl_co.property_account_expense_id = account

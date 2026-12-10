@@ -18,6 +18,7 @@ class TestLandedCostProducts(TransactionCase):
             self.assertEqual(tmpl.type, 'service')
             self.assertTrue(tmpl.landed_cost_ok)
             self.assertFalse(tmpl.is_storable)
+            self.assertFalse(tmpl.company_id)
             account = self.env['account.account'].with_company(company).search(
                 [('code', '=', code), ('company_ids', 'in', company.id)], limit=1)
             if account:  # la cuenta no se inventa: solo se comprueba si existe
