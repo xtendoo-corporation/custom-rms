@@ -292,7 +292,7 @@ class SageProductCreateWizard(models.TransientModel):
     _name = 'rms.sage.product.create.wizard'
     _description = 'Dar de alta un producto de Sage'
 
-    article_id = fields.Many2one('rms.sage.article', required=True, readonly=True)
+    article_id = fields.Many2one('rms.sage.article', string='Artículo', required=True, readonly=True)
     request_id = fields.Many2one('rms.sage.product.request', readonly=True)
     operator_id = fields.Many2one('rms.stock.count.operator', readonly=True)
     reference = fields.Char(string='Referencia', required=True)
@@ -323,23 +323,44 @@ class SageProductCreateWizard(models.TransientModel):
             vals.update({k: v for k, v in self._values_for_article(article).items() if k in names})
         return vals
 
-    @api.depends('article_id', 'brand_id')
+    @api.depends('article_id', 'brand_id', 'reference')
     def _compute_twins(self):
         for wizard in self:
-            words = set(re.findall(r'[A-Z0-9]+', ((wizard.article_id.name or '') + ' ' + (wizard.article_id.code or '')).upper()))
-            words = {w for w in words if len(w) >= 2}
-            candidates = self.env['product.template'].sudo().search([('active', '=', True), ('categ_id', 'child_of', wizard.brand_id.id)]) if wizard.brand_id else self.env['product.template']
-            scored = []
+            article = wizard.article_id
+            references = set()
+            if article:
+                model = self.env['rms.sage.product.prepare']._article_template(article)['model']
+                references = {normalize_code(value) for value in (article.code, wizard.reference, model)} - {''}
+            article_code = normalize_code(article.code or '')
+            # Trozos del CÓDIGO de Sage (no de la descripción): «A20-HH-TX» → A20, HH, TX.
+            code_tokens = {t for t in re.findall(r'[A-Z0-9]+', (article.code or '').upper()) if len(t) >= 2}
+            article_label = normalize_code((article.name or '').split(' - ', 1)[0])
+            if len(article_label) < 3:
+                article_label = ''
+            candidates = self.env['product.template'].sudo().search([
+                ('active', '=', True), ('categ_id', 'child_of', wizard.brand_id.id),
+            ]) if wizard.brand_id and article else self.env['product.template']
+            matches = []
             for product in candidates:
                 root = product.categ_id
                 while root.parent_id:
                     root = root.parent_id
                 if root != wizard.brand_id:
                     continue
-                shared = words & set(re.findall(r'[A-Z0-9]+', ((product.name or '') + ' ' + (product.default_code or '')).upper()))
-                if len(shared) >= 2:
-                    scored.append((len(shared), product.id))
-            wizard.twin_ids = [fields.Command.set([pid for _, pid in sorted(scored, key=lambda x: (-x[0], x[1]))[:5]])]
+                product_code = normalize_code(product.default_code or '')
+                product_label = normalize_code((product.name or '').split(' - ', 1)[0])
+                if len(product_label) < 3:
+                    product_label = ''
+                if product_code and product_code in references:
+                    matches.append((0, product.id))
+                elif ((article_label and article_label in (product_label, product_code))
+                      or (product_label and article_code and product_label == article_code)):
+                    matches.append((1, product.id))
+                elif len(code_tokens & set(re.findall(
+                        r'[A-Z0-9]+', ((product.name or '') + ' ' + (product.default_code or '')).upper()))) >= 2:
+                    # Mismo modelo escrito de otra forma: comparte dos trozos del código.
+                    matches.append((2, product.id))
+            wizard.twin_ids = [fields.Command.set([pid for _, pid in sorted(matches)[:5]])]
 
     def _check_reviewer(self):
         if not self.env['rms.stock.count.operator']._can_create_products():
