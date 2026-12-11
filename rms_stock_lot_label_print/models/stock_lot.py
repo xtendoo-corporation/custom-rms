@@ -2,6 +2,8 @@
 
 import base64
 import logging
+import re
+import unicodedata
 
 from odoo import fields, models
 
@@ -13,6 +15,50 @@ REPLACEMENT_REASONS = [
     ("multi", "Caja con varios equipos"),
     ("other", "Otro motivo"),
 ]
+
+
+def _normalized(value):
+    return "".join(
+        char for char in unicodedata.normalize("NFKD", value or "")
+        if not unicodedata.combining(char)
+    ).casefold().strip()
+
+
+def rms_short_label_title(name, brand, default_code):
+    """Build a compact label title without requiring an Odoo environment."""
+    brand = (brand or "").strip()
+    name = re.sub(r"2[ªºa¦]?\s*mano", "", name or "", flags=re.I)
+    name = re.split(r"\s+-\s*(?=[^\W\d_])", name, maxsplit=1)[0]
+    segments = [part.strip() for part in re.split(r"\.\s+|\.$", name) if part.strip()]
+    model = segments[0] if segments else ""
+    if brand:
+        model = re.sub(re.escape(brand), " ", model, flags=re.I)
+        for word in brand.split():
+            if len(word) >= 4:
+                model = re.sub(r"(?<!\w)" + re.escape(word) + r"(?!\w)", " ", model, flags=re.I)
+    generic = r"(?:mesa\s+de\s+mezclas|consola\s+de\s+mezclas|stage\s+rack|superficie|mesa|consola|tarjeta|etapa|altavoz|caja|procesador|micr[oó]fono)"
+    model = re.sub(r"^\s*(?:" + generic + r"\b\s*)+", "", model, flags=re.I)
+    pieces = re.split(r",|\s+(?:con|para)\s+", model, maxsplit=1, flags=re.I)
+    if pieces[0].strip():
+        model = pieces[0]
+    model = " ".join(model.split()).strip()
+    if not model or len(model) > 20:
+        code = (default_code or "").strip()
+        model = code if any(char.isalpha() for char in code) else model[:20].rstrip()
+    extras = []
+    for segment in segments[1:]:
+        segment = " ".join(segment.split())
+        if len(segment) <= 8 and _normalized(segment) not in _normalized(model):
+            extras.append(segment)
+            if len(extras) == 2:
+                break
+    title = " + ".join([part for part in [model, *extras] if part])
+    # No repetir la marca si el título ya la nombra ("HARVEY Pro 8x24" en la
+    # categoría "DSPecialists (Harvey)").
+    brand_words = [w for w in re.findall(r"\w+", _normalized(brand)) if len(w) >= 4]
+    if brand and not any(w in _normalized(title) for w in brand_words or [_normalized(brand)]):
+        title = " ".join(part for part in (brand, title) if part)
+    return title
 
 
 class StockLot(models.Model):
@@ -34,6 +80,25 @@ class StockLot(models.Model):
     rms_label_printed_date = fields.Datetime(
         string="Última impresión de etiqueta", copy=False, readonly=True,
     )
+
+    def _rms_label_title(self):
+        self.ensure_one()
+        product = self.product_id
+        category = product.categ_id
+        ancestors = []
+        while category:
+            ancestors.append(category.name or "")
+            category = category.parent_id
+        ancestors.reverse()
+        brand = ancestors[0] if ancestors else ""
+        if _normalized(brand) == "descatalogado":
+            brand = ancestors[1] if len(ancestors) > 1 else ""
+        if _normalized(brand) in {
+            "varios", "sin marca", "all", "todos", "tienda",
+            "servicio tecnico", "productos especiales", "descatalogado",
+        }:
+            brand = ""
+        return rms_short_label_title(product.name, brand, product.default_code)
 
     def _compute_rms_label_barcode_image(self):
         Report = self.env["ir.actions.report"]
