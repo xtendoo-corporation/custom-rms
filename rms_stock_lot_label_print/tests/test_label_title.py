@@ -21,6 +21,7 @@ class TestLabelTitle(TransactionCase):
             ("SERIES9 Omnidirectional (IP57 waterproof) Lavalier Microphone with ENDURE Lemo-style connector. Color: Beige.", "Point Source", "GO-9WL-SK-BE", "Point Source GO-9WL-SK-BE"),
             ("HARVEY Pro 8x24", "DSPecialists (Harvey)", "HARVEY Pro 8x24", "HARVEY Pro 8x24"),
             ("ALA10T. ALA10T", "AtlasIED", "ALA10T", "AtlasIED ALA10T"),
+            ("SONYSONIC-1", "Sony", "X1", "Sony SONYSONIC-1"),
         ]
         for name, brand, code, expected in cases:
             with self.subTest(name=name):

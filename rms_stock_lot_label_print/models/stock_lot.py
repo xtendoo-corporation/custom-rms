@@ -32,7 +32,7 @@ def rms_short_label_title(name, brand, default_code):
     segments = [part.strip() for part in re.split(r"\.\s+|\.$", name) if part.strip()]
     model = segments[0] if segments else ""
     if brand:
-        model = re.sub(re.escape(brand), " ", model, flags=re.I)
+        model = re.sub(r"(?<!\w)" + re.escape(brand) + r"(?!\w)", " ", model, flags=re.I)
         for word in brand.split():
             if len(word) >= 4:
                 model = re.sub(r"(?<!\w)" + re.escape(word) + r"(?!\w)", " ", model, flags=re.I)
@@ -56,7 +56,10 @@ def rms_short_label_title(name, brand, default_code):
     # No repetir la marca si el título ya la nombra ("HARVEY Pro 8x24" en la
     # categoría "DSPecialists (Harvey)").
     brand_words = [w for w in re.findall(r"\w+", _normalized(brand)) if len(w) >= 4]
-    if brand and not any(w in _normalized(title) for w in brand_words or [_normalized(brand)]):
+    if brand and not any(
+        re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", _normalized(title))
+        for w in brand_words or [_normalized(brand)]
+    ):
         title = " ".join(part for part in (brand, title) if part)
     return title
 
@@ -93,9 +96,11 @@ class StockLot(models.Model):
             ancestors.append(category.name or "")
             category = category.parent_id
         ancestors.reverse()
+        # La marca es el primer nivel que no sea un contenedor genérico
+        # ("All / DiGiCo", "Descatalogado / Meyer Sound").
+        while ancestors and _normalized(ancestors[0]) in {"all", "todos", "descatalogado"}:
+            ancestors.pop(0)
         brand = ancestors[0] if ancestors else ""
-        if _normalized(brand) == "descatalogado":
-            brand = ancestors[1] if len(ancestors) > 1 else ""
         if _normalized(brand) in {
             "varios", "sin marca", "all", "todos", "tienda",
             "servicio tecnico", "productos especiales", "descatalogado",
