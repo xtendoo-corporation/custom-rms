@@ -1074,7 +1074,10 @@ class RmsStockCountScan(models.Model):
             if product.tracking == "none":
                 vals["scan_type"] = "product"
             else:
-                serial = scan.lot_name or scan.code
+                # Una lectura "código desconocido" no tiene lot_name: su nº de
+                # serie es el código leído, que se guarda en mayúsculas igual
+                # que el resto (raw_code queda como se tecleó).
+                serial = scan.lot_name or (scan.code or "").upper()
                 lot = self.env["stock.lot"].search([
                     ("product_id", "=", product.id),
                     ("name", "=", serial),
@@ -1082,6 +1085,7 @@ class RmsStockCountScan(models.Model):
                 ], limit=1)
                 vals.update({
                     "scan_type": "serial",
+                    "code": serial,
                     "lot_id": lot.id,
                     "lot_name": serial,
                     "is_new_lot": not lot,
