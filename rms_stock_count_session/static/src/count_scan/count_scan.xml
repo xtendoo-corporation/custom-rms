@@ -74,6 +74,11 @@
                                 t-on-click="() => this.openPanel('product')">
                             <i class="fa fa-cube"/><span t-esc="os.product ? (os.product.default_code || os.product.name) : 'Producto'"/>
                         </button>
+                        <button t-if="os.product" class="btn o_rms_cs_chip_x o_rms_cs_chip_pin"
+                                t-att-class="os.product_pinned ? 'active' : ''"
+                                t-att-title="os.product_pinned ? 'Fijado: se usa para todas las lecturas siguientes. Pulsa para soltarlo' : 'Fijar: usar este producto para todas las lecturas siguientes'"
+                                aria-label="Fijar producto" t-att-aria-pressed="os.product_pinned ? 'true' : 'false'"
+                                t-on-click="togglePinProduct"><i class="fa fa-thumb-tack"/></button>
                         <button t-if="os.product" class="btn o_rms_cs_chip_x" title="Quitar producto"
                                 aria-label="Quitar producto" t-on-click="clearProduct"><i class="fa fa-times"/></button>
                     </span>

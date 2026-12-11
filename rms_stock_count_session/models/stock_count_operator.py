@@ -66,12 +66,34 @@ class RmsStockCountOperator(models.Model):
              "código del producto.",
     )
 
+    product_manual = fields.Boolean(
+        string="Producto elegido a mano", default=False,
+        help="El producto actual lo ha elegido el operario en la casilla "
+             "(no lo ha leído la pistola). Si no está fijado, vale solo para "
+             "UN nº de serie que Sage no conoce.",
+    )
+    product_pinned = fields.Boolean(
+        string="Producto fijado", default=False,
+        help="Fijar: usar este producto para todas las lecturas siguientes. "
+             "Sin fijar, un producto elegido a mano vale para una sola lectura "
+             "de un nº de serie que Sage no conoce.",
+    )
+
     def write(self, vals):
         # Cualquier cambio del producto actual es "leído o elegido" salvo el
         # que hace el propio escáner tras reconocer un nº de serie.
         if "current_product_id" in vals and "product_explicit" not in vals:
             vals = dict(vals, product_explicit=bool(vals["current_product_id"])
                         and not self.env.context.get("rms_product_from_serial"))
+        if "current_product_id" in vals:
+            if "product_manual" not in vals:
+                vals = dict(vals, product_manual=bool(vals["current_product_id"])
+                            and bool(self.env.context.get("rms_product_manual")))
+            # La chincheta es de un producto concreto: al vaciar la casilla o
+            # cambiar de producto se suelta.
+            if "product_pinned" not in vals and any(
+                    operator.current_product_id.id != (vals["current_product_id"] or False) for operator in self):
+                vals = dict(vals, product_pinned=False)
         return super().write(vals)
     scan_ids = fields.One2many("rms.stock.count.scan", "operator_id", string="Lecturas")
     scan_count = fields.Integer(compute="_compute_scan_count", string="Nº de lecturas")
@@ -186,6 +208,7 @@ class RmsStockCountOperator(models.Model):
                 ]).sorted(key=lambda state: ("new", "demo", "ex_demo", "second_hand").index(state.code))
             ],
             "product": self._product_payload(self.current_product_id),
+            "product_pinned": bool(self.product_pinned and self.current_product_id),
             "others": [
                 {"name": op.name, "scan_count": op.scan_count, "done": op.done}
                 for op in session.operator_ids - self
@@ -542,6 +565,7 @@ class RmsStockCountOperator(models.Model):
         # El producto actual del operario (al que se asignan los nº de serie
         # nuevos) no se toca: contar cables no cambia lo que lee la pistola.
         previous_product, previous_explicit = self.current_product_id, self.product_explicit
+        previous_manual, previous_pinned = self.product_manual, self.product_pinned
         result = Scan.with_context(scanner_product_state_id=state.id, sage_batch=True)._scanner_register(
             self.id, product.default_code or product.barcode or "CANT-%d" % product.id, client_uid,
             classification={
@@ -551,7 +575,8 @@ class RmsStockCountOperator(models.Model):
         if not result.get("scan"):
             raise UserError("No se pudo apuntar la cantidad de %s." % product.display_name)
         if self.current_product_id != previous_product or self.product_explicit != previous_explicit:
-            self.write({"current_product_id": previous_product.id, "product_explicit": previous_explicit})
+            self.write({"current_product_id": previous_product.id, "product_explicit": previous_explicit,
+                        "product_manual": previous_manual, "product_pinned": previous_pinned})
         scan = Scan.browse(result["scan"]["id"])
         return {
             "status": "ok", "scan": scan._scanner_payload(), "deleted_ids": deleted_ids,
@@ -584,7 +609,19 @@ class RmsStockCountOperator(models.Model):
     def scanner_set_product(self, product_id):
         self.ensure_one()
         self._check_counting()
-        self.current_product_id = self.env["product.product"].browse(product_id).exists() or False
+        self.with_context(rms_product_manual=True).current_product_id = (
+            self.env["product.product"].browse(product_id).exists() or False)
+        return self._scanner_state()
+
+    def scanner_toggle_pin(self):
+        """Fija o suelta el producto de la casilla: fijado vale para todas las
+        lecturas siguientes; sin fijar, solo para una de un nº de serie que
+        Sage no conoce."""
+        self.ensure_one()
+        self._check_counting()
+        if not self.current_product_id:
+            raise UserError("Elige primero un producto para poder fijarlo.")
+        self.product_pinned = not self.product_pinned
         return self._scanner_state()
 
     def scanner_replacement_label(self):

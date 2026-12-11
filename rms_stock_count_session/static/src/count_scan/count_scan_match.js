@@ -78,18 +78,23 @@ patch(StockCountScan.prototype, {
         return reason;
     },
 
+    // Número de la etiqueta tal como se leyó (para enseñarlo junto al de Sage).
+    matchLabelSerial(scan) {
+        return scan.lot_name || scan.code || "";
+    },
+
     matchCandidates(scan) {
         return (scan.match && scan.match.candidates) || [];
     },
 
-    async _matchCall(scanId, method, args, retryLabel) {
+    async _matchCall(scanId, method, args, retryLabel, extra = {}) {
         if (this.state.matchBusy[scanId]) {
             return;
         }
         const op = this.state.operatorState.operator;
         this.state.matchBusy[scanId] = true;
         try {
-            const result = await this._send(SCAN, method, [[scanId], ...args], { operator_id: op.id });
+            const result = await this._send(SCAN, method, [[scanId], ...args], { operator_id: op.id, ...extra });
             // Solo las lecturas propias están en "Lecturas"; desde la Lista se
             // puede contestar la de un compañero.
             if (result.scan && this.state.history.some((scan) => scan.id === scanId)) {
@@ -117,8 +122,10 @@ patch(StockCountScan.prototype, {
         }
     },
 
-    async matchConfirm(scanId, key) {
-        const result = await this._matchCall(scanId, "scanner_match_confirm", [key || false], "Sí, es este");
+    // keep: "label" (vale el número de la etiqueta) o "sage" (vale el de Sage).
+    async matchConfirm(scanId, key, keep = "label") {
+        const result = await this._matchCall(
+            scanId, "scanner_match_confirm", [key || false], "Sí, es este", { keep });
         if (result) {
             this._feedback("ok", "ok");
         }

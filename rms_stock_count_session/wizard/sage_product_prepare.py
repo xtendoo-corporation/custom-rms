@@ -204,10 +204,30 @@ class SageProductPrepare(models.TransientModel):
         if brand_id:
             codes.update(a.code_normalized for a in related_articles
                          if brands.get(a.code_normalized) == brand_id)
-        line_domain = [('brand_categ_id', '=', brand_id)] if brand_id else [('article_normalized', '=', code)]
-        lines = self.env['rms.sage.stock.line'].sudo().search(line_domain).filtered(
-            lambda line: base_code(line.article_code) == base
-            and (not brands.get(line.article_normalized) or brands[line.article_normalized] == brand_id))
+        # La tabla tiene cientos de miles de filas de histórico: primero se
+        # obtienen solo los códigos de artículo distintos (consulta agrupada),
+        # se filtran en Python y después se buscan las líneas de esos códigos.
+        Line = self.env['rms.sage.stock.line'].sudo()
+        Line.flush_model(['article_code', 'article_normalized', 'brand_categ_id'])
+        if brand_id:
+            self.env.cr.execute(
+                "SELECT DISTINCT article_code, article_normalized FROM rms_sage_stock_line "
+                "WHERE brand_categ_id = %s", (brand_id,))
+        else:
+            self.env.cr.execute(
+                "SELECT DISTINCT article_code, article_normalized FROM rms_sage_stock_line "
+                "WHERE article_normalized = %s", (code,))
+        matching = {
+            normalized for article_code, normalized in self.env.cr.fetchall()
+            if normalized and base_code(article_code) == base
+            and (not brands.get(normalized) or brands[normalized] == brand_id)}
+        if matching:
+            line_domain = [('article_normalized', 'in', sorted(matching))]
+            if brand_id:
+                line_domain.append(('brand_categ_id', '=', brand_id))
+            lines = Line.search(line_domain)
+        else:
+            lines = Line.browse()
         codes.update(lines.mapped('article_normalized'))
         for related_code in codes - {False, ''}:
             if not Map.search_count([('article_code', '=', related_code)], limit=1):

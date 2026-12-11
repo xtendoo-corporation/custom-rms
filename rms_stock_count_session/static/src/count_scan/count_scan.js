@@ -1577,6 +1577,19 @@ export class StockCountScan extends Component {
         }
     }
 
+    async togglePinProduct() {
+        const op = this.state.operatorState.operator;
+        try {
+            const operatorState = await this.orm.call(
+                "rms.stock.count.operator", "scanner_toggle_pin", [[op.id]]
+            );
+            this._applyState(operatorState);
+        } catch {
+            this.notification.add("No se pudo fijar el producto. Comprueba la conexión y vuelve a intentarlo.",
+                { type: "warning" });
+        }
+    }
+
     async clearProduct() {
         const op = this.state.operatorState.operator;
         const operatorState = await this.orm.call(

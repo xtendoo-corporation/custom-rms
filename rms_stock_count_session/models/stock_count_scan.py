@@ -299,6 +299,9 @@ class RmsStockCountScan(models.Model):
                             serial, ", ".join(products.mapped("display_name"))),
             )
         product = products
+        # Si Sage lo tiene con ese mismo número, se guarda el texto de Sage.
+        serial = next((l.serial for l in lines if l.product_id == product and l.serial
+                       and l.serial_normalized == key), serial)
         if product.tracking == "none":
             return dict(
                 base, scan_type="unknown", lot_name=serial, product_id=product.id, quantity=0.0,
@@ -798,6 +801,14 @@ class RmsStockCountScan(models.Model):
             "found_in_search": self.env.context.get("found_in_search", operator.search_mode),
         })
         inherited_product = vals.pop("_inherited_product", False)
+        # Los nº de serie se guardan en mayúsculas (raw_code queda como se
+        # leyó). Si casan con un lote de Odoo, lot_name ya trae el nombre del
+        # lote tal cual, y si casan con Sage, el texto de Sage.
+        if vals.get("lot_name") and (vals["scan_type"] == "serial" or (
+                vals["scan_type"] == "unknown" and not vals.get("lot_id"))):
+            if not vals.get("lot_id"):
+                vals["lot_name"] = vals["lot_name"].upper()
+            vals["code"] = vals["code"].upper()
         request = operator.sudo().current_product_request_id
         if (request and request.state == "pending" and vals["scan_type"] == "unknown"
                 and not vals.get("product_id")):
@@ -813,6 +824,12 @@ class RmsStockCountScan(models.Model):
             # ya no es "leído o elegido". Heredado del producto leído: se queda.
             if not inherited_product:
                 operator.with_context(rms_product_from_serial=True).current_product_id = scan.product_id
+            elif operator.product_manual and not operator.product_pinned:
+                # Producto elegido a mano y sin fijar: vale para esta lectura
+                # y ya está (si no, todos los números desconocidos siguientes
+                # entraban con él). Si viene de leer el código del producto
+                # (product_manual False) se queda como siempre.
+                operator.write({"current_product_id": False, "product_explicit": False})
         elif scan.scan_type in ("product_ref", "product") and scan.product_id:
             operator.current_product_id = scan.product_id
 
