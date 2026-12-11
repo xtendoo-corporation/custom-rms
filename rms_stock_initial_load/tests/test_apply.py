@@ -135,6 +135,32 @@ class TestLoadApply(LoadCommon):
         other.action_rms_mark_verified()
         self.assertFalse(other.rms_unverified)
 
+    def test_apply_with_legacy_deposit_units_table(self):
+        """BD migrada: la tabla huérfana rms_deposit_unit (histórico) y fichas antiguas no estorban a la carga
+        ni a «Deshacer»; el depósito heredado se crea con el flujo estándar (ubicación del cliente + stock)."""
+        self.env.cr.execute('CREATE TABLE IF NOT EXISTS rms_deposit_unit '
+                            '(id serial PRIMARY KEY, cession_id integer, product_id integer, lot_id integer)')
+        old = self.env['stock.cession'].with_company(self.c1).create({
+            'company_id': self.c1.id, 'partner_id': self.env.ref('base.partner_admin').id,
+            'location_src_id': self.wh['RMS7'].lot_stock_id.id,
+            'location_dest_id': self.env['stock.cession']._rms_deposit_location(self.c1).id,
+            'rms_inherited_from_sage': True})
+        self.env.cr.execute('INSERT INTO rms_deposit_unit (cession_id, product_id) VALUES (%s, %s)',
+                            [old.id, self.product.id])
+        self.sage_deposit('01', self.product, 'LT-DEP', 'CLIENTE LOADTEST MIGRADO')
+        load = self._basic()
+        load.action_apply()
+        cession = load.cession_ids
+        self.assertEqual(len(cession), 1)
+        self.assertEqual(self.in_house(cession).lot_id.name, 'LT-DEP')
+        self.assertTrue(cession.location_dest_id.location_id.rms_customer_deposit)
+        place = cession.location_dest_id
+        load.action_undo()
+        self.assertEqual(load.state, 'undone')
+        self.assertFalse(cession.exists())
+        self.assertEqual(self.stock(self.product, place), 0)
+        self.assertTrue(old.exists(), 'la ficha antigua no se toca')
+
     # ---- Aplicar + Deshacer ----
     def test_undo_leaves_no_stock(self):
         self.sage_deposit('01', self.product, 'LT-DEP', 'CLIENTE LOADTEST UNDO')

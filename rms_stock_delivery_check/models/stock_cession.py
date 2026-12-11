@@ -20,7 +20,6 @@ class StockCession(models.Model):
     # Con líneas de depósito el producto único de la cesión clásica sobra.
     product_id = fields.Many2one(required=False)
     rms_line_ids = fields.One2many('rms.deposit.line', 'cession_id', string='Equipos a dejar en depósito')
-    rms_unit_ids = fields.One2many('rms.deposit.unit', 'cession_id', string='Equipos entregados')
     rms_picking_ids = fields.One2many('stock.picking', 'rms_cession_id', string='Albaranes del depósito')
     rms_out_count = fields.Float(string='Unidades en el cliente', compute='_compute_rms_deposit', store=True)
     rms_deposit_state = fields.Selection([
@@ -29,8 +28,12 @@ class StockCession(models.Model):
         ('out', 'En el cliente'),
         ('partial', 'Devuelto en parte'),
         ('returned', 'Devuelto todo'),
+        ('closed', 'Cerrado (vendido/regularizado)'),
         ('cancel', 'Cancelado'),
     ], string='Situación del depósito', compute='_compute_rms_deposit', store=True)
+    rms_quant_ids = fields.Many2many(
+        'stock.quant', string='En casa del cliente', compute='_compute_rms_days_out',
+        help="Lo que sigue en la ubicación del cliente según el stock real.")
     rms_days_out = fields.Integer(
         string='Días fuera', compute='_compute_rms_days_out', search='_search_rms_days_out',
         help="Días que lleva en casa del cliente el equipo que más tiempo lleva fuera.")
@@ -39,33 +42,103 @@ class StockCession(models.Model):
         help="Hay equipos fuera desde hace más días de los configurados para avisar.")
     rms_alert_date = fields.Datetime(string='Último aviso de depósito largo', copy=False, readonly=True)
 
-    @api.depends('state', 'picking_id.state', 'rms_unit_ids.state', 'rms_unit_ids.qty_returned')
+    def _rms_done_lines(self, role):
+        """Líneas hechas de los albaranes de salida («out») o de vuelta («return») de este depósito."""
+        return self.rms_picking_ids.move_line_ids.filtered(
+            lambda l: l.state == 'done' and l.quantity > 0 and l.picking_id.rms_deposit_role == role)
+
+    def _rms_open_rows(self):
+        """Lo que sigue en casa del cliente, leído del STOCK REAL de su ubicación (stock.quant): lo que
+        salió en los albaranes de este depósito, menos lo devuelto, acotado por lo que queda en la ubicación
+        (una venta o una regularización por inventario lo quita solo). [{product, lot, qty, days, quants}]"""
+        self.ensure_one()
+        legacy = self._rms_is_legacy()
+        sent = {} if legacy else self._rms_sent_qty()
+        if legacy:
+            # Depósito heredado (carga inicial): sin albaranes; lo que hay en la ubicación del cliente,
+            # menos lo que ya reclaman las otras fichas del mismo cliente (que sí tienen albaranes).
+            claimed = {}
+            for other in self._rms_siblings():
+                for key, qty in other._rms_sent_qty().items():
+                    claimed[key] = claimed.get(key, 0.0) + qty
+            quants = self.env['stock.quant'].sudo().search([
+                ('location_id', 'child_of', self.location_dest_id.id), ('quantity', '>', 0),
+                ('company_id', '=', self.company_id.id)])
+            for quant in quants:
+                key = (quant.product_id, quant.lot_id)
+                sent[key] = sent.get(key, 0.0) + quant.quantity
+            for key, qty in claimed.items():
+                if key in sent:
+                    sent[key] = max(sent[key] - qty, 0.0)
+        if not sent:
+            return []
+        if not legacy:
+            quants = self.env['stock.quant'].sudo().search([
+                ('location_id', 'child_of', self.location_dest_id.id), ('quantity', '>', 0),
+                ('company_id', '=', self.company_id.id), ('product_id', 'in', [p.id for p, _lot in sent])])
+        rows = []
+        for (product, lot), qty in sent.items():
+            found = quants.filtered(lambda q: q.product_id == product and q.lot_id == lot)
+            qty = min(qty, sum(found.mapped('quantity')))
+            if qty > 0:
+                dates = [d for d in found.mapped('rms_date_in') if d]
+                rows.append({'product': product, 'lot': lot, 'qty': qty, 'quants': found,
+                             'days': max(found.mapped('rms_days_out'), default=0),
+                             'date_in': min(dates) if dates else False})
+        return rows
+
+    def _rms_sent_qty(self):
+        """{(producto, serie): cantidad} que salió y no volvió según los albaranes hechos de este depósito."""
+        sent = {}
+        for sign, role in ((1, 'out'), (-1, 'return')):
+            for line in self._rms_done_lines(role):
+                key = (line.product_id, line.lot_id)
+                sent[key] = sent.get(key, 0.0) + sign * line.quantity
+        return sent
+
+    def _rms_is_legacy(self):
+        """Depósito heredado (carga inicial): ficha hecha sin albarán de salida detrás (sí puede tener de vuelta)."""
+        self.ensure_one()
+        return (self.state == 'done' and not self.picking_id
+                and not self.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'out'))
+
+    def _rms_siblings(self):
+        """Otras fichas con albaranes del mismo cliente en la misma ubicación (comparten stock)."""
+        return self.sudo().search([
+            ('id', '!=', self.id), ('partner_id', '=', self.partner_id.id),
+            ('location_dest_id', '=', self.location_dest_id.id), ('company_id', '=', self.company_id.id),
+            ('state', '!=', 'cancel')]).filtered(lambda c: c.rms_picking_ids)
+
+    @api.depends('state', 'picking_id.state', 'rms_picking_ids.state')
     def _compute_rms_deposit(self):
         for cession in self:
-            units = cession.rms_unit_ids
-            out_units = units.filtered(lambda u: u.state == 'out')
-            cession.rms_out_count = sum(u.quantity - u.qty_returned for u in out_units)
+            sent = sum(cession._rms_done_lines('out').mapped('quantity'))
+            back = sum(cession._rms_done_lines('return').mapped('quantity'))
+            open_qty = sum(row['qty'] for row in cession._rms_open_rows())
+            cession.rms_out_count = open_qty
             if cession.state == 'cancel':
                 state = 'cancel'
-            elif units:
-                if not out_units:
-                    state = 'returned'
-                elif any(u.state == 'returned' or u.qty_returned for u in units):
-                    state = 'partial'
-                else:
-                    state = 'out'
+            elif sent:
+                if open_qty:
+                    state = 'partial' if back else 'out'
+                else:  # no queda nada: o volvió todo, o se vendió/regularizó
+                    state = 'returned' if back >= sent else 'closed'
             elif cession.picking_id and cession.picking_id.state not in ('done', 'cancel'):
                 state = 'preparing'
             elif cession.state == 'done':
                 state = 'out'
+                if cession._rms_is_legacy() and not open_qty:  # heredado sin nada en casa del cliente
+                    state = 'returned' if back else 'closed'
             else:
                 state = 'draft'
             cession.rms_deposit_state = state
 
     def _compute_rms_days_out(self):
         for cession in self:
-            cession.rms_days_out = max(cession.rms_unit_ids.filtered(lambda u: u.state == 'out').mapped('days_out'),
-                                       default=0)
+            rows = cession._rms_open_rows()
+            cession.rms_days_out = max((row['days'] for row in rows), default=0)
+            cession.rms_quant_ids = [fields.Command.set(
+                [q.id for row in rows for q in row['quants']])]
 
     @api.model
     def _rms_alert_days(self):
@@ -81,7 +154,7 @@ class StockCession(models.Model):
         if op not in OPERATORS or not isinstance(value, int):
             raise UserError(_("Búsqueda no admitida en «Días fuera»."))
         compare = OPERATORS[op]
-        cessions = self.sudo().search([('rms_unit_ids.state', '=', 'out')])
+        cessions = self.sudo().search([('rms_deposit_state', 'in', ('out', 'partial'))])
         ids = [c.id for c in cessions if compare(c.rms_days_out, value)]
         return [('id', 'in', ids)]
 
@@ -119,9 +192,9 @@ class StockCession(models.Model):
         days = self._rms_alert_days()
         now = fields.Datetime.now()
         activity_type = self.env.ref('rms_stock_delivery_check.mail_activity_type_deposit_long')
-        units = self.env['rms.deposit.unit'].sudo().search([
-            ('state', '=', 'out'), ('date_out', '<=', now - timedelta(days=days + 1))])
-        for cession in units.cession_id.sudo().filtered(lambda c: c.state != 'cancel'):
+        for cession in self.sudo().search([('rms_deposit_state', 'in', ('out', 'partial'))]):
+            if cession.rms_days_out <= days:
+                continue
             open_alert = self.env['mail.activity'].sudo().search_count([
                 ('res_model', '=', 'stock.cession'), ('res_id', '=', cession.id),
                 ('activity_type_id', '=', activity_type.id)])
@@ -215,8 +288,7 @@ class StockCession(models.Model):
         for line in self.rms_line_ids:
             quantities[line.product_id] = quantities.get(line.product_id, 0.0) + line.quantity
         picking = self._rms_new_picking(
-            'out', self._rms_warehouse().out_type_id or self.env['stock.picking.type'].search([
-                ('company_id', '=', self.company_id.id), ('code', '=', 'outgoing')], limit=1),
+            'out', self._rms_warehouse()._rms_deposit_type('out'),
             self.location_src_id, self.location_dest_id, quantities.items())
         self.sudo().write({'picking_id': picking.id})
         return picking.action_open_delivery_check()
@@ -230,53 +302,29 @@ class StockCession(models.Model):
         if open_return:
             return open_return.action_open_delivery_check()
         quantities = {}
-        for unit in self.rms_unit_ids.filtered(lambda u: u.state == 'out'):
-            quantities[unit.product_id] = quantities.get(unit.product_id, 0.0) + unit.quantity - unit.qty_returned
+        for row in self._rms_open_rows():
+            quantities[row['product']] = quantities.get(row['product'], 0.0) + row['qty']
         if not quantities:
             raise UserError(_("No queda nada de este depósito en casa del cliente."))
-        warehouse = self._rms_warehouse()
         picking = self._rms_new_picking(
-            'return', warehouse.in_type_id or self.env['stock.picking.type'].search([
-                ('company_id', '=', self.company_id.id), ('code', '=', 'incoming')], limit=1),
+            'return', self._rms_warehouse()._rms_deposit_type('return'),
             self.location_dest_id, self.location_src_id, quantities.items())
         return picking.action_open_delivery_check()
 
-    def action_rms_view_units(self):
-        self.ensure_one()
-        action = self.env['ir.actions.act_window']._for_xml_id('rms_stock_delivery_check.action_deposit_unit')
-        action['domain'] = [('cession_id', '=', self.id)]
-        action['context'] = {}
-        return action
-
     def _rms_picking_done(self, picking):
-        """Al validarse un albarán del depósito: apunta lo que ha salido o lo
-        que ha vuelto, unidad a unidad."""
+        """Al validarse la salida del depósito la ficha pasa a hecha. Lo demás (qué salió, qué volvió, qué
+        sigue en casa) se lee de los albaranes y del stock: no se apunta nada aparte."""
         self.ensure_one()
-        Unit = self.env['rms.deposit.unit']
-        now = fields.Datetime.now()
-        lines = picking.move_line_ids.filtered(lambda l: l.quantity > 0)
-        if picking.rms_deposit_role == 'out':
-            Unit.create([{
-                'cession_id': self.id, 'product_id': line.product_id.id, 'lot_id': line.lot_id.id,
-                'quantity': line.quantity, 'date_out': now, 'out_picking_id': picking.id,
-            } for line in lines])
-            if self.state == 'draft':
-                self.write({'state': 'done', 'picking_id': picking.id})
-            return
-        for line in lines:
-            pending = line.quantity
-            units = self.rms_unit_ids.filtered(
-                lambda u: u.state == 'out' and u.product_id == line.product_id
-                and (u.lot_id == line.lot_id if line.lot_id else not u.lot_id)).sorted('date_out')
-            for unit in units:
-                if pending <= 0:
-                    break
-                taken = min(pending, unit.quantity - unit.qty_returned)
-                pending -= taken
-                vals = {'qty_returned': unit.qty_returned + taken, 'return_picking_id': picking.id}
-                if vals['qty_returned'] >= unit.quantity:
-                    vals.update(state='returned', date_return=now)
-                unit.write(vals)
+        if picking.rms_deposit_role == 'out' and self.state == 'draft':
+            self.write({'state': 'done', 'picking_id': picking.id})
+
+    @api.model
+    def _rms_refresh(self, company_ids):
+        """Un movimiento de stock desde/hacia casa de un cliente cambia lo que hay en ella."""
+        cessions = self.sudo().search([('rms_deposit_state', 'in', ('out', 'partial')),
+                                       ('company_id', 'in', company_ids)])
+        for name in ('rms_deposit_state', 'rms_out_count'):
+            self.env.add_to_compute(self._fields[name], cessions)
 
 
 class StockLocation(models.Model):
@@ -319,37 +367,3 @@ class RmsDepositLine(models.Model):
     quantity = fields.Float(string='Cantidad', required=True, default=1.0, digits='Product Unit')
 
     _quantity_positive = models.Constraint('CHECK(quantity > 0)', 'La cantidad debe ser mayor que cero.')
-
-
-class RmsDepositUnit(models.Model):
-    """Un equipo (o una cantidad de accesorios) que ha salido en depósito."""
-
-    _name = 'rms.deposit.unit'
-    _description = 'Equipo en depósito en cliente'
-    _order = 'date_out, id'
-    _rec_name = 'lot_id'
-
-    cession_id = fields.Many2one('stock.cession', string='Depósito', required=True, ondelete='cascade', index=True)
-    company_id = fields.Many2one(related='cession_id.company_id', store=True, string='Empresa')
-    partner_id = fields.Many2one(related='cession_id.partner_id', store=True, string='Cliente', index=True)
-    product_id = fields.Many2one('product.product', string='Producto', required=True)
-    lot_id = fields.Many2one('stock.lot', string='Nº de serie', index=True)
-    product_state_id = fields.Many2one(related='lot_id.product_state_id', string='Estado')
-    quantity = fields.Float(string='Cantidad', default=1.0, digits='Product Unit')
-    qty_returned = fields.Float(string='Devuelta', digits='Product Unit')
-    state = fields.Selection([
-        ('out', 'En el cliente'),
-        ('returned', 'Devuelto'),
-    ], string='Situación', default='out', required=True, index=True)
-    date_out = fields.Datetime(string='Salió el', required=True)
-    date_return = fields.Datetime(string='Volvió el')
-    days_out = fields.Integer(string='Días fuera', compute='_compute_days_out')
-    out_picking_id = fields.Many2one('stock.picking', string='Albarán de salida')
-    return_picking_id = fields.Many2one('stock.picking', string='Albarán de vuelta')
-
-    @api.depends('date_out', 'date_return', 'state')
-    def _compute_days_out(self):
-        now = fields.Datetime.now()
-        for unit in self:
-            end = unit.date_return if unit.state == 'returned' and unit.date_return else now
-            unit.days_out = max((end - unit.date_out).days, 0) if unit.date_out else 0

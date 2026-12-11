@@ -158,20 +158,23 @@ class TestLoadPlan(LoadCommon):
         self.assertTrue(mine.rms_inherited_from_sage)
         self.assertEqual(mine.state, 'done')
         self.assertEqual(mine.rms_deposit_state, 'out')
-        self.assertEqual(sorted(mine.rms_unit_ids.mapped('lot_id.name')), ['LT-DEP1', 'LT-DEP2'])
+        self.assertEqual(sorted(self.in_house(mine).mapped('lot_id.name')), ['LT-DEP1', 'LT-DEP2'])
+        self.assertEqual(mine.location_dest_id.location_id, self.env['stock.cession']._rms_deposit_location(self.c1))
+        self.assertEqual(mine.location_dest_id.name, partner.name)
         self.assertEqual(mine.date.date(), date(2026, 3, 14))
-        self.assertEqual(mine.rms_unit_ids.filtered(lambda u: u.lot_id.name == 'LT-DEP1').date_out.date(),
+        self.assertEqual(self.in_house(mine).filtered(lambda q: q.lot_id.name == 'LT-DEP1').rms_date_in.date(),
                          date(2026, 3, 14))
         other_company = cessions.filtered(lambda c: c.company_id == self.c2)
-        self.assertEqual((other_company.partner_id, other_company.rms_unit_ids.lot_id.product_state_id.code),
+        self.assertEqual((other_company.partner_id, self.in_house(other_company).lot_id.product_state_id.code),
                          (partner, 'demo'))
         orphan = cessions.filtered(lambda c: c.partner_id == generic)
         self.assertEqual(orphan.rms_sage_partner_name, 'CLIENTE QUE NO EXISTE LOADTEST')
-        deposit_location = self.env['stock.cession']._rms_deposit_location(self.c1)
-        self.assertEqual(self.stock(self.product, deposit_location), 3)
+        deposit_root = self.env['stock.cession']._rms_deposit_location(self.c1)
+        self.assertEqual(self.stock(self.product, deposit_root), 0, 'nada en la raíz: cada cliente en su ubicación')
+        self.assertEqual(sum(sum(self.in_house(c).mapped('quantity')) for c in cessions.filtered(lambda c: c.company_id == self.c1)), 3)
         self.assertEqual(self.stock(self.product, self.wh['RMS7'].lot_stock_id, lot='LT-DEP-READ'), 1)
         self.assertTrue(self.lot('LT-DEP1').rms_unverified)
-        self.assertNotIn('LT-DEP-READ', cessions.rms_unit_ids.mapped('lot_id.name'))
+        self.assertNotIn('LT-DEP-READ', [q.lot_id.name for c in cessions for q in self.in_house(c)])
 
     # ---- Regla 7: por cantidad ----
     def test_quantity_split_between_companies(self):
@@ -253,7 +256,7 @@ class TestLoadPlan(LoadCommon):
         load.action_apply()
         self.assertFalse(self.lot('LT-SOLD'))
         self.assertEqual(self.stock(self.product, self.wh['RMS1'].lot_stock_id, lot='LT-TRANSFER'), 1)
-        self.assertEqual(load.cession_ids.rms_unit_ids.lot_id.name, 'LT-TO-DEP')
+        self.assertEqual(self.in_house(load.cession_ids).lot_id.name, 'LT-TO-DEP')
 
     # ---- Regla 9: almacenes de Sage sin nave ----
     def test_sage_warehouse_without_site_is_not_loaded(self):
@@ -347,6 +350,6 @@ class TestLoadPlan(LoadCommon):
                          ['LT-DM-NONE', 'LT-DM-RETURNED', 'LT-DM-SOLD'])
         load.action_apply()
         named = load.cession_ids.filtered(lambda c: c.partner_id == partner)
-        self.assertEqual(sorted(named.rms_unit_ids.mapped('lot_id.name')), ['LT-DM-OLD', 'LT-DM-REOPEN', 'SN0055001'])
+        self.assertEqual(sorted(self.in_house(named).mapped('lot_id.name')), ['LT-DM-OLD', 'LT-DM-REOPEN', 'SN0055001'])
         self.assertEqual(named.date.date(), date(2025, 6, 3))
-        self.assertEqual(len(load.cession_ids.filtered(lambda c: c.partner_id == generic).rms_unit_ids), 3)
+        self.assertEqual(len(self.in_house(load.cession_ids.filtered(lambda c: c.partner_id == generic))), 3)
