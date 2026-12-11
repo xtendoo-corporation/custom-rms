@@ -37,11 +37,9 @@
                 <t t-set="limits" t-value="(9, 11, 13, 15, 17) if show_state else (14, 17, 20, 23, 26)"/>
                 <t t-set="model_size" t-value="'14pt' if model_len &lt;= limits[0] else ('12pt' if model_len &lt;= limits[1] else ('10pt' if model_len &lt;= limits[2] else ('9pt' if model_len &lt;= limits[3] else '8pt')))"/>
                 <t t-set="model_wrap" t-value="model_len &gt; limits[4]"/>
-                <!-- Si no cabe en una línea: dos líneas a 7,5 pt. -->
-                <t t-set="model_size" t-value="'7.5pt' if model_wrap else model_size"/>
-                <!-- Título muy largo junto al recuadro de estado: tres líneas y
-                     sin la línea pequeña de detalle, para no ganar altura. -->
-                <t t-set="model_lines" t-value="3 if (model_wrap and show_state and model_len &gt; 24) else 2"/>
+                <!-- Si no cabe en una línea: dos líneas a 8 pt (7 pt si es muy largo y va el estado). -->
+                <t t-set="model_size" t-value="('7pt' if (show_state and model_len &gt; 24) else '8pt') if model_wrap else model_size"/>
+                
                 <!-- El S/N se reduce si es largo, para que quepa entero. -->
                 <t t-set="sn_len" t-value="len(o.name or '')"/>
                 <t t-set="sn_size" t-value="'11pt' if sn_len &lt;= 15 else ('9.5pt' if sn_len &lt;= 18 else '8pt')"/>
@@ -62,7 +60,7 @@
                                         <!-- Sin recuadro de estado (Nuevo) el modelo ocupa todo el ancho:
                                              con table-layout fixed se quedaba en media etiqueta ("GALAXY 8"). -->
                                         <td t-att-colspan="None if show_state else 2" style="padding:0;overflow:hidden;">
-                                            <div t-attf-style="width:{{ '28mm' if show_state else '43mm' }};font-size:{{ model_size }};line-height:1.05;font-weight:bold;white-space:{{ 'normal' if model_wrap else 'nowrap' }};max-height:{{ ('23.7pt' if model_lines == 3 else '15.8pt') if model_wrap else 'none' }};overflow:hidden;overflow-wrap:break-word;word-wrap:break-word;">
+                                            <div t-attf-style="width:{{ '28mm' if show_state else '43mm' }};font-size:{{ model_size }};line-height:1.05;font-weight:bold;white-space:{{ 'normal' if model_wrap else 'nowrap' }};max-height:{{ ('14.8pt' if model_size == '7pt' else '16.9pt') if model_wrap else 'none' }};overflow:hidden;overflow-wrap:break-word;word-wrap:break-word;">
                                                 <t t-esc="model"/>
                                             </div>
                                         </td>
@@ -74,8 +72,8 @@
                                             </span>
                                         </td>
                                     </tr>
-                                    <tr t-if="model_lines != 3">
-                                        <td colspan="2" style="font-size:7pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0 0 0.6mm 0;">
+                                    <tr>
+                                        <td colspan="2" style="font-size:7pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0.3mm 0 1.2mm 0;">
                                             <t t-esc="detail"/>
                                         </td>
                                     </tr>
@@ -83,14 +81,14 @@
                                         <td colspan="2" style="text-align:center;padding:0;">
                                             <img t-if="o.rms_label_barcode_image"
                                                  t-att-src="image_data_uri(o.rms_label_barcode_image)"
-                                                 style="width:42mm;height:12mm;display:block;margin:0 auto;"/>
+                                                 style="width:42mm;height:8.5mm;display:block;margin:0 auto;"/>
                                             <div t-if="not o.rms_label_barcode_image" style="font-size:6.5pt;color:#b00;">
                                                 No se pudo generar el código de barras.
                                             </div>
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td colspan="2" t-attf-style="text-align:center;font-size:{{ sn_size }};line-height:1.1;font-weight:bold;white-space:nowrap;overflow:hidden;padding:0.9mm 0 0 0;">
+                                        <td colspan="2" t-attf-style="text-align:center;font-size:{{ sn_size }};line-height:1.1;font-weight:bold;white-space:nowrap;overflow:hidden;padding:1mm 0 0 0;">
                                             S/N: <t t-esc="o.name"/>
                                         </td>
                                     </tr>
