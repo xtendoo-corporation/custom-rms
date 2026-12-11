@@ -45,7 +45,8 @@
                 <!-- El S/N se reduce si es largo, para que quepa entero. -->
                 <t t-set="sn_len" t-value="len(o.name or '')"/>
                 <t t-set="sn_size" t-value="'11pt' if sn_len &lt;= 15 else ('9.5pt' if sn_len &lt;= 18 else '8pt')"/>
-                <t t-set="detail" t-value="' · '.join(x for x in [o.product_id.default_code or '', o.product_id.name or ''] if x)"/>
+                <!-- En pequeño solo la referencia (Álvaro, 11-dic-2026). -->
+                <t t-set="detail" t-value="o.product_id.default_code or ''"/>
                 <!-- Hueco útil 43 x 26 mm: la Brother QL no imprime en los 3 mm del inicio y
                      del final de cada pegatina (margen lateral de 3,5 mm), con el
                      contenido centrado en vertical: mismo margen arriba que abajo. -->
