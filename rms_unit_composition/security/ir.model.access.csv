@@ -1,0 +1,17 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_unit_component_user,rms.unit.component user,model_rms_unit_component,base.group_user,1,0,0,0
+access_unit_component_stock,rms.unit.component stock,model_rms_unit_component,stock.group_stock_user,1,1,1,0
+access_unit_component_sales,rms.unit.component sales,model_rms_unit_component,sales_team.group_sale_salesman,1,1,1,0
+access_unit_component_manager,rms.unit.component manager,model_rms_unit_component,group_unit_composition_manager,1,1,1,1
+access_unit_bundle_user,rms.unit.bundle user,model_rms_unit_bundle,base.group_user,1,0,0,0
+access_unit_bundle_sales,rms.unit.bundle sales,model_rms_unit_bundle,sales_team.group_sale_salesman,1,1,1,0
+access_unit_bundle_manager,rms.unit.bundle manager,model_rms_unit_bundle,group_unit_composition_manager,1,1,1,1
+access_unit_bundle_line_user,rms.unit.bundle.line user,model_rms_unit_bundle_line,base.group_user,1,0,0,0
+access_unit_bundle_line_sales,rms.unit.bundle.line sales,model_rms_unit_bundle_line,sales_team.group_sale_salesman,1,1,1,1
+access_unit_bundle_line_manager,rms.unit.bundle.line manager,model_rms_unit_bundle_line,group_unit_composition_manager,1,1,1,1
+access_component_add_wizard,rms.unit.component.add.wizard,model_rms_unit_component_add_wizard,base.group_user,1,1,1,1
+access_component_remove_wizard,rms.unit.component.remove.wizard,model_rms_unit_component_remove_wizard,base.group_user,1,1,1,1
+access_component_unlink_wizard,rms.unit.component.unlink.wizard,model_rms_unit_component_unlink_wizard,base.group_user,1,1,1,1
+access_component_relink_wizard,rms.unit.component.relink.wizard,model_rms_unit_component_relink_wizard,base.group_user,1,1,1,1
+access_bundle_add_order_wizard,rms.unit.bundle.add.order.wizard,model_rms_unit_bundle_add_order_wizard,base.group_user,1,1,1,1
+access_bundle_propose_wizard,rms.unit.bundle.propose.wizard,model_rms_unit_bundle_propose_wizard,base.group_user,1,1,1,1

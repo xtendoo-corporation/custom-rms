@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_unit_component_list" model="ir.ui.view">
+        <field name="name">rms.unit.component.list</field>
+        <field name="model">rms.unit.component</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0"
+                  decoration-muted="state != 'active' or verification == 'declared'"
+                  decoration-success="state == 'active' and verification == 'verified'">
+                <field name="container_lot_id"/>
+                <field name="kind"/>
+                <field name="product_id"/>
+                <field name="lot_id"/>
+                <field name="verification" widget="badge"
+                       decoration-success="verification == 'verified'"
+                       decoration-muted="verification == 'declared'"/>
+                <field name="origin"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'active'"
+                       decoration-warning="state == 'unlinked'"
+                       decoration-danger="state == 'removed'"/>
+                <field name="date_from"/>
+                <field name="date_to" optional="show"/>
+                <field name="user_id" optional="show"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+                <button name="action_open_remove_wizard" type="object" string="Sacar"
+                        icon="fa-sign-out"
+                        invisible="state != 'active' or kind != 'inside'"/>
+                <button name="action_open_unlink_wizard" type="object" string="Desvincular"
+                        icon="fa-chain-broken"
+                        invisible="state != 'active' or kind != 'accompanies'"/>
+                <button name="action_open_relink_wizard" type="object" string="Volver a vincular"
+                        icon="fa-link" invisible="state != 'unlinked'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_unit_component_form" model="ir.ui.view">
+        <field name="name">rms.unit.component.form</field>
+        <field name="model">rms.unit.component</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0">
+                <header>
+                    <button name="action_open_remove_wizard" type="object" string="Sacar pieza"
+                            invisible="state != 'active' or kind != 'inside'"/>
+                    <button name="action_open_unlink_wizard" type="object" string="Desvincular"
+                            invisible="state != 'active' or kind != 'accompanies'"/>
+                    <button name="action_open_relink_wizard" type="object" string="Volver a vincular"
+                            invisible="state != 'unlinked'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="active,removed,unlinked"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="container_lot_id"/>
+                            <field name="kind"/>
+                            <field name="product_id"/>
+                            <field name="lot_id"/>
+                        </group>
+                        <group>
+                            <field name="verification"/>
+                            <field name="origin"/>
+                            <field name="date_from"/>
+                            <field name="date_to"/>
+                            <field name="user_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    <group string="Desvinculación" invisible="state != 'unlinked'">
+                        <field name="unlink_sale_order_id"/>
+                        <field name="unlink_charge"/>
+                    </group>
+                    <group string="Nota">
+                        <field name="note" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_unit_component_search" model="ir.ui.view">
+        <field name="name">rms.unit.component.search</field>
+        <field name="model">rms.unit.component</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="container_lot_id"/>
+                <field name="product_id"/>
+                <field name="lot_id"/>
+                <filter name="active" string="Activas" domain="[('state', '=', 'active')]"/>
+                <filter name="inside" string="Lleva dentro" domain="[('kind', '=', 'inside')]"/>
+                <filter name="accompanies" string="Le acompaña" domain="[('kind', '=', 'accompanies')]"/>
+                <separator/>
+                <filter name="declared" string="Declaradas" domain="[('verification', '=', 'declared')]"/>
+                <filter name="verified" string="Verificadas" domain="[('verification', '=', 'verified')]"/>
+                <group>
+                    <filter name="group_container" string="Unidad" context="{'group_by': 'container_lot_id'}"/>
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="group_product" string="Producto" context="{'group_by': 'product_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_unit_component" model="ir.actions.act_window">
+        <field name="name">Piezas de composición</field>
+        <field name="res_model">rms.unit.component</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_unit_component_search"/>
+    </record>
+</odoo>
