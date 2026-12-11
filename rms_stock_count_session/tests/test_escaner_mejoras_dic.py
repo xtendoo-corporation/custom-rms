@@ -177,6 +177,16 @@ class TestEscanerMejorasDic(TransactionCase):
         self.assertEqual(scan.scan_type, 'serial')
         self.assertEqual((scan.lot_name, scan.raw_code), ('ZQ9911AB', 'zq9911ab'))
 
+    def test_unknown_code_assigned_later_is_uppercased(self):
+        """Código tecleado en minúsculas sin producto elegido: al asignarle
+        después el producto ("Elegir producto"), el nº de serie queda en
+        mayúsculas y raw_code como se tecleó."""
+        scan = self.Scan.browse(self._scan('zq7722cd')['scan']['id'])
+        self.assertEqual(scan.scan_type, 'unknown')
+        scan.scanner_assign_product(self.other.id)
+        self.assertEqual(scan.scan_type, 'serial')
+        self.assertEqual((scan.lot_name, scan.code, scan.raw_code), ('ZQ7722CD', 'ZQ7722CD', 'zq7722cd'))
+
     def test_serial_of_existing_lot_keeps_lot_name(self):
         self.env['stock.lot'].create({'name': 'Lot-Mixto-77', 'product_id': self.other.id, 'company_id': self.c1.id})
         scan = self.Scan.browse(self._scan('Lot-Mixto-77')['scan']['id'])
