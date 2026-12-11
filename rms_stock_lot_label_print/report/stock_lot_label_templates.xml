@@ -43,14 +43,15 @@
                 <t t-set="sn_len" t-value="len(o.name or '')"/>
                 <t t-set="sn_size" t-value="'11pt' if sn_len &lt;= 15 else ('9.5pt' if sn_len &lt;= 18 else '8pt')"/>
                 <t t-set="detail" t-value="' · '.join(x for x in [o.product_id.default_code or '', name_parts[1].strip() if len(name_parts) &gt; 1 else ''] if x)"/>
-                <!-- Hueco útil 47 x 26 mm (50 x 29 menos 1,5 mm de margen) con el
+                <!-- Hueco útil 43 x 26 mm: la Brother QL no imprime en los 3 mm del inicio y
+                     del final de cada pegatina (margen lateral de 3,5 mm), con el
                      contenido centrado en vertical: mismo margen arriba que abajo. -->
-                <div t-att-style="'width:47mm;height:25.5mm;overflow:hidden;font-family:Arial, sans-serif;'
+                <div t-att-style="'width:43mm;height:25.5mm;overflow:hidden;font-family:Arial, sans-serif;'
                                   + ('' if label_last else 'page-break-after:always;')">
-                    <table style="width:47mm;height:25.5mm;border-collapse:collapse;">
+                    <table style="width:43mm;height:25.5mm;border-collapse:collapse;">
                         <tr>
                             <td style="vertical-align:middle;padding:0;">
-                                <table style="width:47mm;border-collapse:collapse;table-layout:fixed;">
+                                <table style="width:43mm;border-collapse:collapse;table-layout:fixed;">
                                     <tr>
                                         <!-- Sin recuadro de estado (Nuevo) el modelo ocupa todo el ancho:
                                              con table-layout fixed se quedaba en media etiqueta ("GALAXY 8"). -->
@@ -75,7 +76,7 @@
                                         <td colspan="2" style="text-align:center;padding:0;">
                                             <img t-if="o.rms_label_barcode_image"
                                                  t-att-src="image_data_uri(o.rms_label_barcode_image)"
-                                                 style="width:44mm;height:12mm;display:block;margin:0 auto;"/>
+                                                 style="width:42mm;height:12mm;display:block;margin:0 auto;"/>
                                             <div t-if="not o.rms_label_barcode_image" style="font-size:6.5pt;color:#b00;">
                                                 No se pudo generar el código de barras.
                                             </div>
