@@ -1,4 +1,4 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class SaleOrderLine(models.Model):
@@ -12,3 +12,13 @@ class SaleOrderLine(models.Model):
              "ese estado. Vacío = Nuevo. Si la línea tiene nº de serie elegidos, "
              "mandan los nº de serie.",
     )
+
+    @api.depends('route_ids')
+    def _compute_qty_to_invoice(self):
+        """Líneas vendidas desde un depósito de cliente: se facturan según lo entregado (albarán DEP/VTA
+        validado), aunque el producto esté en «según pedido»."""
+        super()._compute_qty_to_invoice()
+        for line in self:
+            if (line.state == 'sale' and not line.display_type
+                    and line.route_ids.filtered('rms_deposit_partner_id')):
+                line.qty_to_invoice = line.qty_delivered - line.qty_invoiced

@@ -87,13 +87,12 @@ class InitialLoad(models.Model):
     def _apply_destinations(self, lines):
         """Ubicaciones fantasma (se crean si faltan) y de depósitos en clientes."""
         Location = self.env['stock.location']
-        Cession = self.env['stock.cession']
         for company in lines.filtered(lambda l: l.kind == 'phantom').company_id:
             location = Location._rms_phantom_location(company)
             lines.filtered(lambda l: l.kind == 'phantom' and l.company_id == company).write({'location_id': location.id})
-        for company in lines.filtered(lambda l: l.kind == 'deposit').company_id:
-            location = Cession._rms_deposit_location(company)
-            lines.filtered(lambda l: l.kind == 'deposit' and l.company_id == company).write({'location_id': location.id})
+        for key, group in self._deposit_groups(lines.filtered(lambda l: l.kind == 'deposit')).items():
+            company = group[0].company_id
+            group.write({'location_id': self._deposit_location(company, group[0].partner_id, key[2]).id})
         if any(not line.location_id for line in lines):
             raise UserError('Hay líneas sin ubicación de destino. Vuelve a preparar la carga.')
 
@@ -188,18 +187,35 @@ class InitialLoad(models.Model):
             self.env.flush_all()
             self.env.invalidate_all()
 
-    def _apply_deposits(self, lines):
-        """Un depósito por cliente y empresa, ya «en el cliente», heredado de Sage."""
-        if not lines:
-            return
-        Cession = self.env['stock.cession']
-        Unit = self.env['rms.deposit.unit']
+    def _deposit_groups(self, lines):
+        """Un grupo (= un depósito) por empresa y cliente; el cliente genérico, además por nombre de Sage."""
         generic = self.env.ref('rms_stock_initial_load.partner_inherited_deposits')
         groups = defaultdict(lambda: self.env['rms.initial.load.line'])
         for line in lines:
             sage_name = (line.sage_partner_name or '').strip()
             key = (line.company_id.id, line.partner_id.id, sage_name.upper() if line.partner_id == generic else '')
             groups[key] |= line
+        return groups
+
+    def _deposit_location(self, company, partner, sage_name):
+        """Ubicación del cliente bajo «Depósitos en clientes» (flujo estándar de rms_stock_delivery_check:
+        la misma del alta de depósito, con su ruta de venta). El cliente genérico usa una por nombre de Sage."""
+        generic = self.env.ref('rms_stock_initial_load.partner_inherited_deposits')
+        if partner != generic:
+            return self.env['res.partner']._rms_deposit_setup_partner(partner, company)[0]
+        root = self.env['stock.cession']._rms_deposit_location(company)
+        name = sage_name or generic.name
+        Location = self.env['stock.location'].sudo().with_company(company)
+        return Location.search([('location_id', '=', root.id), ('name', '=', name), ('company_id', '=', company.id)],
+                               limit=1) or Location.create(
+            {'name': name, 'location_id': root.id, 'usage': 'transit', 'company_id': company.id})
+
+    def _apply_deposits(self, lines):
+        """Un depósito por cliente y empresa, ya «en el cliente», heredado de Sage."""
+        if not lines:
+            return
+        Cession = self.env['stock.cession']
+        groups = self._deposit_groups(lines)
         for (company_id, partner_id, _name), group in groups.items():
             company = self.env['res.company'].browse(company_id)
             code = group[0].sage_company_code
@@ -223,11 +239,11 @@ class InitialLoad(models.Model):
                          'Entró según Sage, sin verificar.' % self.name,
             })
             cession.write({'state': 'done'})
-            Unit.create([{
-                'cession_id': cession.id, 'product_id': line.product_id.id, 'lot_id': line.lot_id.id,
-                'quantity': line.quantity,
-                'date_out': fields.Datetime.to_datetime(line.deposit_date or first),
-            } for line in group])
+            # La fecha heredada de Sage es la de entrada en la ubicación del cliente (de ahí salen los «días fuera»).
+            when = {line.id: fields.Datetime.to_datetime(line.deposit_date or first) for line in group}
+            for line in group:
+                line.move_id.write({'date': when[line.id]})
+                line.move_id.move_line_ids.write({'date': when[line.id]})
             group.write({'cession_id': cession.id})
 
     # ------------------------------------------------------------------ deshacer
@@ -323,17 +339,12 @@ class InitialLoad(models.Model):
             self.env.flush_all()
             self.env.invalidate_all()
         blocked = Line.browse(list(problems))
-        # Depósitos heredados: fuera las unidades deshechas; el depósito se borra si se queda vacío.
+        # Depósitos heredados: el stock ya lo ha devuelto el movimiento contrario; la ficha se borra si no
+        # queda ninguna línea sin deshacer. (Las ubicaciones de los clientes se conservan: son del flujo estándar.)
         cessions = load.cession_ids
         if cessions:
-            kept = set()
-            for line in blocked.filtered('cession_id'):
-                unit = cessions.rms_unit_ids.filtered(
-                    lambda u: u.id not in kept and u.cession_id == line.cession_id
-                    and u.product_id == line.product_id and u.lot_id == line.lot_id)[:1]
-                kept.update(unit.ids)
-            cessions.rms_unit_ids.filtered(lambda u: u.id not in kept).unlink()
-            empty = cessions.filtered(lambda c: not c.rms_unit_ids)
+            kept = blocked.cession_id
+            empty = cessions - kept
             if empty:
                 empty.write({'state': 'cancel'})
                 empty.unlink()

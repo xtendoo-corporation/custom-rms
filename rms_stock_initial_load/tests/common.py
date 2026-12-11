@@ -151,5 +151,10 @@ class LoadCommon(TransactionCase):
             domain.append(('lot_id.name', '=', lot))
         return sum(self.env['stock.quant'].sudo().search(domain).mapped('quantity'))
 
+    def in_house(self, cession):
+        """Series que hay de verdad (stock.quant) en la ubicación del cliente de ese depósito."""
+        return self.env['stock.quant'].sudo().search([
+            ('location_id', 'child_of', cession.location_dest_id.id), ('quantity', '>', 0)])
+
     def lot(self, serial, product=None):
         return self.env['stock.lot'].search([('name', '=', serial), ('product_id', '=', (product or self.product).id)])

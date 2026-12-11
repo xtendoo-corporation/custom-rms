@@ -302,8 +302,7 @@ class StockPicking(models.Model):
                 "%s no está en este albarán. No debe salir.", lot.product_id.display_name))
 
         if kind == 'deposit_return' and self.rms_cession_id:
-            out_lots = self.rms_cession_id.rms_unit_ids.filtered(lambda u: u.state == 'out').lot_id
-            if lot not in out_lots:
+            if lot not in [row['lot'] for row in self.rms_cession_id._rms_open_rows()]:
                 return verdict('red', 'not_in_deposit', _("Este equipo no consta como entregado en este depósito."))
 
         reason, message = self._rms_stock_problem(lot)
@@ -733,10 +732,9 @@ class StockPicking(models.Model):
         if self.rms_check_kind == 'deposit_return' and self.rms_cession_id:
             read_lots = scans.filtered(lambda s: s._counts()).lot_id
             outside = [{
-                'product': u.product_id.display_name, 'serial': u.lot_id.name or '',
-                'qty': u.quantity - u.qty_returned, 'days': u.days_out,
-                'back': bool(u.lot_id and u.lot_id in read_lots),
-            } for u in self.rms_cession_id.rms_unit_ids.filtered(lambda u: u.state == 'out')]
+                'product': row['product'].display_name, 'serial': row['lot'].name or '', 'qty': row['qty'],
+                'days': row['days'], 'back': bool(row['lot'] and row['lot'] in read_lots),
+            } for row in self.rms_cession_id._rms_open_rows()]
 
         return {
             'picking': {

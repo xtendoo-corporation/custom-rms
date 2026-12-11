@@ -9,8 +9,8 @@
               parent="menu_delivery_check_root" sequence="20" action="action_picking_check_admin"/>
     <menuitem id="menu_delivery_check_deposit_root" name="Depósitos en clientes"
               parent="menu_delivery_check_root" sequence="30"/>
-    <menuitem id="menu_delivery_check_deposit_units" name="Qué hay fuera"
-              parent="menu_delivery_check_deposit_root" sequence="10" action="action_deposit_unit"/>
+    <menuitem id="menu_delivery_check_deposit_units" name="Qué hay en casa de los clientes"
+              parent="menu_delivery_check_deposit_root" sequence="10" action="action_deposit_quant"/>
     <menuitem id="menu_delivery_check_deposits" name="Depósitos (salidas y vueltas)"
               parent="menu_delivery_check_deposit_root" sequence="20" action="action_deposit"/>
     <menuitem id="menu_delivery_check_packs" name="Paquetes de 2ª mano"

@@ -99,10 +99,8 @@ class TestDepositAlert(DeliveryCheckCommon):
         return deposit
 
     def _age(self, days):
-        units = self.deposit.rms_unit_ids.sudo()
-        units.write({'date_out': fields.Datetime.now() - timedelta(days=days)})
-        units.invalidate_recordset()
-        self.deposit.invalidate_recordset()
+        self.deposit.picking_id.move_line_ids.write({'date': fields.Datetime.now() - timedelta(days=days)})
+        self.env.invalidate_all()
 
     def _alerts(self):
         return self.env['mail.activity'].sudo().search([
@@ -158,6 +156,11 @@ class TestDepositAlert(DeliveryCheckCommon):
 
     def test_returned_deposit_not_alerted(self):
         self._age(40)
-        self.deposit.rms_unit_ids.sudo().write({'state': 'returned', 'date_return': fields.Datetime.now()})
+        self.deposit.action_rms_register_return()
+        back = self.deposit.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'return')
+        self._scan(back, 'ALR-A')
+        back.with_user(self.operator).rms_check_finish()
+        back.with_user(self.operator).rms_check_validate()
+        self.assertEqual(self.deposit.rms_deposit_state, 'returned')
         self.env['stock.cession']._cron_rms_deposit_alerts()
         self.assertFalse(self._alerts())

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_partner_form_rms_deposit" model="ir.ui.view">
+        <field name="name">res.partner.form.rms.deposit</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_rms_deposit_setup" type="object" class="oe_stat_button" icon="fa-truck"
+                        string="Alta de depósito" groups="stock.group_stock_user"
+                        invisible="parent_id or not is_company"
+                        help="Crea la ubicación del cliente, su ruta de venta (se elige en la línea del pedido) y la regla DEP/VTA, en la sociedad activa. Si ya existe, no cambia nada."/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
