@@ -1,6 +1,6 @@
 {
     'name': 'RMS Composición de equipos y paquetes de 2ª mano',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'summary': 'Qué lleva dentro cada unidad, qué le acompaña y paquetes de 2ª mano (fase 1: solo registro)',
     'description': """
 Fase 1: registro, historial y reservas lógicas. No genera movimientos de stock.

@@ -1,6 +1,6 @@
 from odoo import api, models, _
 from odoo.exceptions import UserError
-from odoo.tools import html_escape
+from markupsafe import Markup
 
 GROUP_MANAGER = 'rms_unit_composition.group_unit_composition_manager'
 
@@ -26,8 +26,7 @@ class RmsDirectorHelper(models.AbstractModel):
         users = group.user_ids.filtered(lambda u: u.active and not u.share)
         if not users:
             raise UserError(_('No hay usuarios en el grupo Dirección a quienes avisar.'))
-        note = '<p>%s</p><p><i>%s</i></p>' % (
-            html_escape(text or ''), html_escape(_('Solicitado por %s', self.env.user.name)))
+        note = Markup('<p>%s</p><p><i>%s</i></p>') % (text or '', _('Solicitado por %s', self.env.user.name))
         for user in users:
             record.sudo().activity_schedule(
                 'mail.mail_activity_data_todo', user_id=user.id, summary=summary, note=note)
