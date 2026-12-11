@@ -30,33 +30,39 @@
             <t t-foreach="labels" t-as="label">
                 <t t-set="o" t-value="label[0]"/>
                 <t t-set="state" t-value="o.product_state_id if 'product_state_id' in o._fields else False"/>
-                <!-- En grande el modelo: lo que hay antes del primer " - " del
-                     nombre (p. ej. "UPA-1P - Caja compacta..."); debajo, en
-                     pequeño, la referencia y el resto de la descripción. -->
-                <t t-set="name_parts" t-value="(o.product_id.name or '').split(' - ', 1)"/>
-                <t t-set="model" t-value="name_parts[0].strip() or o.product_id.default_code or ''"/>
+                <t t-set="model" t-value="o._rms_label_title()"/>
                 <t t-set="show_state" t-value="bool(state and state.code != 'new')"/>
-                <!-- El modelo se reduce si es largo (hay menos sitio si va el estado). -->
-                <t t-set="model_len" t-value="len(model) + (5 if show_state else 0)"/>
-                <t t-set="model_size" t-value="'14pt' if model_len &lt;= 13 else ('12pt' if model_len &lt;= 16 else '10pt')"/>
+                <!-- Umbrales conservadores para los 28 mm o 43 mm disponibles. -->
+                <t t-set="model_len" t-value="len(model)"/>
+                <t t-set="limits" t-value="(9, 11, 13, 15, 17) if show_state else (14, 17, 20, 23, 26)"/>
+                <t t-set="model_size" t-value="'14pt' if model_len &lt;= limits[0] else ('12pt' if model_len &lt;= limits[1] else ('10pt' if model_len &lt;= limits[2] else ('9pt' if model_len &lt;= limits[3] else '8pt')))"/>
+                <t t-set="model_wrap" t-value="model_len &gt; limits[4]"/>
+                <!-- Si no cabe en una línea: dos líneas a 8 pt (7 pt si es muy largo y va el estado). -->
+                <t t-set="model_size" t-value="('7pt' if (show_state and model_len &gt; 24) else '8pt') if model_wrap else model_size"/>
+                
                 <!-- El S/N se reduce si es largo, para que quepa entero. -->
                 <t t-set="sn_len" t-value="len(o.name or '')"/>
                 <t t-set="sn_size" t-value="'11pt' if sn_len &lt;= 15 else ('9.5pt' if sn_len &lt;= 18 else '8pt')"/>
+                <!-- Línea pequeña como siempre: la referencia y, si el nombre lleva
+                     " - ", la descripción que va detrás. No tocar (Álvaro, 11-dic-2026). -->
+                <t t-set="name_parts" t-value="(o.product_id.name or '').split(' - ', 1)"/>
                 <t t-set="detail" t-value="' · '.join(x for x in [o.product_id.default_code or '', name_parts[1].strip() if len(name_parts) &gt; 1 else ''] if x)"/>
-                <!-- Hueco útil 47 x 26 mm (50 x 29 menos 1,5 mm de margen) con el
+                <!-- Hueco útil 43 x 26 mm: la Brother QL no imprime en los 3 mm del inicio y
+                     del final de cada pegatina (margen lateral de 3,5 mm), con el
                      contenido centrado en vertical: mismo margen arriba que abajo. -->
-                <div t-att-style="'width:47mm;height:25.5mm;overflow:hidden;font-family:Arial, sans-serif;'
+                <div t-att-style="'width:43mm;height:25.5mm;overflow:hidden;font-family:Arial, sans-serif;'
                                   + ('' if label_last else 'page-break-after:always;')">
-                    <table style="width:47mm;height:25.5mm;border-collapse:collapse;">
+                    <table style="width:43mm;height:25.5mm;border-collapse:collapse;">
                         <tr>
                             <td style="vertical-align:middle;padding:0;">
-                                <table style="width:47mm;border-collapse:collapse;table-layout:fixed;">
+                                <table style="width:43mm;border-collapse:collapse;table-layout:fixed;">
                                     <tr>
                                         <!-- Sin recuadro de estado (Nuevo) el modelo ocupa todo el ancho:
                                              con table-layout fixed se quedaba en media etiqueta ("GALAXY 8"). -->
-                                        <td t-att-colspan="None if show_state else 2"
-                                            t-attf-style="font-size:{{ model_size }};line-height:1.05;font-weight:bold;white-space:nowrap;overflow:hidden;padding:0;">
-                                            <t t-esc="model"/>
+                                        <td t-att-colspan="None if show_state else 2" style="padding:0;overflow:hidden;">
+                                            <div t-attf-style="width:{{ '28mm' if show_state else '43mm' }};font-size:{{ model_size }};line-height:1.05;font-weight:bold;white-space:{{ 'normal' if model_wrap else 'nowrap' }};max-height:{{ ('14.8pt' if model_size == '7pt' else '16.9pt') if model_wrap else 'none' }};overflow:hidden;overflow-wrap:break-word;word-wrap:break-word;">
+                                                <t t-esc="model"/>
+                                            </div>
                                         </td>
                                         <td t-if="show_state"
                                             style="width:15mm;text-align:right;vertical-align:middle;padding:0;">
@@ -67,7 +73,7 @@
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td colspan="2" style="font-size:7pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0 0 0.6mm 0;">
+                                        <td colspan="2" style="font-size:7pt;line-height:1.15;white-space:nowrap;overflow:hidden;padding:0.3mm 0 1.2mm 0;">
                                             <t t-esc="detail"/>
                                         </td>
                                     </tr>
@@ -75,14 +81,14 @@
                                         <td colspan="2" style="text-align:center;padding:0;">
                                             <img t-if="o.rms_label_barcode_image"
                                                  t-att-src="image_data_uri(o.rms_label_barcode_image)"
-                                                 style="width:44mm;height:12mm;display:block;margin:0 auto;"/>
+                                                 style="width:42mm;height:8.5mm;display:block;margin:0 auto;"/>
                                             <div t-if="not o.rms_label_barcode_image" style="font-size:6.5pt;color:#b00;">
                                                 No se pudo generar el código de barras.
                                             </div>
                                         </td>
                                     </tr>
                                     <tr>
-                                        <td colspan="2" t-attf-style="text-align:center;font-size:{{ sn_size }};line-height:1.1;font-weight:bold;white-space:nowrap;overflow:hidden;padding:0.9mm 0 0 0;">
+                                        <td colspan="2" t-attf-style="text-align:center;font-size:{{ sn_size }};line-height:1.1;font-weight:bold;white-space:nowrap;overflow:hidden;padding:1mm 0 0 0;">
                                             S/N: <t t-esc="o.name"/>
                                         </td>
                                     </tr>

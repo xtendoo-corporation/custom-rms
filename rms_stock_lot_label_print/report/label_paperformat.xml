@@ -9,8 +9,8 @@
         <field name="orientation">Portrait</field>
         <field name="margin_top">2.65</field>
         <field name="margin_bottom">0.35</field>
-        <field name="margin_left">1.5</field>
-        <field name="margin_right">1.5</field>
+        <field name="margin_left">3.5</field>
+        <field name="margin_right">3.5</field>
         <field name="header_line" eval="False"/>
         <field name="header_spacing">0</field>
         <field name="dpi">96</field>

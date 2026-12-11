@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'RMS Etiqueta Código de Barras (Número de Serie)',
-    'version': '19.0.1.3.0',
+    'version': '19.0.1.5.0',
     'category': 'Inventory/Inventory',
     'summary': (
         'Genera e imprime una etiqueta de 50x29 mm con el código de barras '
@@ -68,6 +68,7 @@ Notas:
         'report/stock_lot_label_report.xml',
         'report/restrict_standard_labels.xml',
         'views/replacement_label_views.xml',
+        'views/product_template_views.xml',
     ],
     'pre_init_hook': 'pre_init_hook',
     'uninstall_hook': 'uninstall_hook',
