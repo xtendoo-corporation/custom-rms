@@ -84,6 +84,9 @@ class StockLot(models.Model):
     def _rms_label_title(self):
         self.ensure_one()
         product = self.product_id
+        template = product.product_tmpl_id
+        if template.rms_label_name and template.rms_label_name.strip():
+            return template.rms_label_name.strip()
         category = product.categ_id
         ancestors = []
         while category:

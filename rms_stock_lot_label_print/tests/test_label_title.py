@@ -25,3 +25,10 @@ class TestLabelTitle(TransactionCase):
         for name, brand, code, expected in cases:
             with self.subTest(name=name):
                 self.assertEqual(rms_short_label_title(name, brand, code), expected)
+
+    def test_explicit_label_name(self):
+        product = self.env["product.product"].create({
+            "name": "Superficie DiGiCo S31", "rms_label_name": "  Título propio  ",
+        })
+        lot = self.env["stock.lot"].create({"name": "LABEL-TEST", "product_id": product.id})
+        self.assertEqual(lot._rms_label_title(), "Título propio")
