@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_unit_bundle_list" model="ir.ui.view">
+        <field name="name">rms.unit.bundle.list</field>
+        <field name="model">rms.unit.bundle</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state in ('cancel', 'sold')" decoration-info="state == 'reserved'">
+                <field name="name"/>
+                <field name="price_total"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'approved'"
+                       decoration-info="state == 'reserved'"
+                       decoration-warning="state == 'draft'"/>
+                <field name="completeness" widget="badge"
+                       decoration-success="completeness == 'complete'"
+                       decoration-warning="completeness in ('incomplete', 'dispersed')"
+                       decoration-muted="completeness == 'unknown'"/>
+                <field name="sale_order_id" optional="show"/>
+                <field name="sale_user_id" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="company_id" groups="base.group_multi_company" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_unit_bundle_form" model="ir.ui.view">
+        <field name="name">rms.unit.bundle.form</field>
+        <field name="model">rms.unit.bundle</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_distribute" type="object" string="Repartir proporcionalmente"
+                            invisible="state != 'draft'"/>
+                    <button name="action_approve" type="object" string="Aprobar" class="btn-primary"
+                            invisible="state != 'draft'"
+                            groups="rms_unit_composition.group_unit_composition_manager"/>
+                    <button name="action_add_to_order" type="object" string="Añadir a presupuesto"
+                            class="btn-primary" invisible="state != 'approved' or sale_order_id"/>
+                    <button name="action_back_to_draft" type="object" string="Volver a propuesta"
+                            invisible="state != 'approved'"
+                            groups="rms_unit_composition.group_unit_composition_manager"/>
+                    <button name="action_propose_change" type="object" string="Proponer cambio a Dirección"
+                            invisible="state in ('cancel', 'sold')"/>
+                    <button name="action_cancel" type="object" string="Anular"
+                            invisible="state not in ('draft', 'approved')"
+                            confirm="¿Anular el paquete?"
+                            groups="rms_unit_composition.group_unit_composition_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,approved,reserved,sold"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" name="action_open_sale_order" type="object"
+                                icon="fa-file-text-o" invisible="not sale_order_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Presupuesto</span>
+                                <field name="sale_order_id" readonly="1"/>
+                            </div>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="p. ej. 4 LEOPARD + FC + cables"
+                                   readonly="state not in ('draft', 'approved')"/></h1>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not allocation_mismatch">
+                        El reparto interno no cuadra con el precio total del paquete.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="price_total" readonly="state != 'draft'"/>
+                            <field name="allocated_total"/>
+                            <field name="allocation_mismatch" invisible="1"/>
+                            <field name="show_piece_prices"/>
+                        </group>
+                        <group>
+                            <field name="completeness" widget="badge"
+                                   decoration-success="completeness == 'complete'"
+                                   decoration-warning="completeness in ('incomplete', 'dispersed')"
+                                   decoration-muted="completeness == 'unknown'"/>
+                            <field name="sale_user_id" invisible="not sale_order_id"/>
+                            <field name="approved_by_id" invisible="not approved_by_id"/>
+                            <field name="approved_date" invisible="not approved_date"/>
+                            <field name="company_id" groups="base.group_multi_company"
+                                   readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Contenido" name="lines">
+                            <field name="line_ids" readonly="state != 'draft'">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="lot_id" options="{'no_create': True}"/>
+                                    <field name="product_id" readonly="lot_id" required="not lot_id"/>
+                                    <field name="quantity" readonly="lot_id"/>
+                                    <field name="internal_price" sum="Total repartido"/>
+                                    <field name="note"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_unit_bundle_search" model="ir.ui.view">
+        <field name="name">rms.unit.bundle.search</field>
+        <field name="model">rms.unit.bundle</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="sale_order_id"/>
+                <filter name="draft" string="Propuestos" domain="[('state', '=', 'draft')]"/>
+                <filter name="approved" string="Aprobados" domain="[('state', '=', 'approved')]"/>
+                <filter name="reserved" string="En presupuesto" domain="[('state', '=', 'reserved')]"/>
+                <filter name="sold" string="Vendidos" domain="[('state', '=', 'sold')]"/>
+                <group>
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_unit_bundle" model="ir.actions.act_window">
+        <field name="name">Paquetes 2ª mano</field>
+        <field name="res_model">rms.unit.bundle</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_unit_bundle_search"/>
+    </record>
+
+    <!-- Línea de venta: ver a qué paquete pertenece -->
+    <record id="view_order_form_unit_bundle" model="ir.ui.view">
+        <field name="name">sale.order.form.unit.bundle</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='order_line']/list/field[@name='name']" position="after">
+                <field name="rms_bundle_id" optional="hide" readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

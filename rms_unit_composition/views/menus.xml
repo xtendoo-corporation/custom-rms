@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_unit_composition_lots"
+              name="Equipos con composición"
+              parent="stock.menu_stock_inventory_control"
+              action="action_lot_composition"
+              sequence="103"/>
+    <menuitem id="menu_unit_bundle_stock"
+              name="Paquetes 2ª mano"
+              parent="stock.menu_stock_inventory_control"
+              action="action_unit_bundle"
+              sequence="104"/>
+    <menuitem id="menu_unit_bundle_sale"
+              name="Paquetes 2ª mano"
+              parent="sale.product_menu_catalog"
+              action="action_unit_bundle"
+              sequence="40"/>
+</odoo>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_unit_composition_manager" model="res.groups">
+        <field name="name">Composición y paquetes / Dirección</field>
+        <field name="comment">Aprueba paquetes de 2ª mano y cambios sobre unidades ofrecidas.</field>
+    </record>
+
+    <record id="rule_unit_component_company" model="ir.rule">
+        <field name="name">Composición: compañías permitidas</field>
+        <field name="model_id" ref="model_rms_unit_component"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_unit_bundle_company" model="ir.rule">
+        <field name="name">Paquetes: compañías permitidas</field>
+        <field name="model_id" ref="model_rms_unit_bundle"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_unit_bundle_line_company" model="ir.rule">
+        <field name="name">Líneas de paquete: compañías permitidas</field>
+        <field name="model_id" ref="model_rms_unit_bundle_line"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

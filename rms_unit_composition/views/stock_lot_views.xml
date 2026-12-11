@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_production_lot_form_unit_composition" model="ir.ui.view">
+        <field name="name">stock.lot.form.unit.composition</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <header>
+                    <button name="action_open_add_component_wizard" type="object" string="Añadir pieza"
+                            class="btn-primary" invisible="not id"/>
+                </header>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <field name="active_bundle_id" invisible="1"/>
+                <widget name="web_ribbon" title="En paquete" bgcolor="text-bg-info"
+                        invisible="not active_bundle_id"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button class="oe_stat_button" name="action_open_components" type="object"
+                        icon="fa-microchip">
+                    <field name="component_count" widget="statinfo" string="Piezas"/>
+                </button>
+                <button class="oe_stat_button" name="action_open_bundle" type="object"
+                        icon="fa-cubes" invisible="not active_bundle_id">
+                    <div class="o_stat_info">
+                        <span class="o_stat_text">Paquete</span>
+                    </div>
+                </button>
+            </xpath>
+            <xpath expr="//div[hasclass('oe_title')]" position="inside">
+                <field name="composition_summary" class="text-muted"
+                       invisible="not composition_summary"/>
+                <div class="text-muted" invisible="not mounted_in_lot_id">
+                    Montada en: <field name="mounted_in_lot_id" class="oe_inline"/>
+                </div>
+            </xpath>
+            <xpath expr="//group[@name='description']" position="after">
+                <field name="came_with_accessory" invisible="1"/>
+                <notebook invisible="not id">
+                    <page string="Lleva dentro" name="component_inside">
+                        <field name="component_inside_ids" nolabel="1" readonly="1">
+                            <list create="0" delete="0" edit="0"
+                                  decoration-muted="verification == 'declared'"
+                                  decoration-success="verification == 'verified'">
+                                <field name="product_id"/>
+                                <field name="lot_id"/>
+                                <field name="verification" widget="badge"
+                                       decoration-success="verification == 'verified'"
+                                       decoration-muted="verification == 'declared'"/>
+                                <field name="origin"/>
+                                <field name="date_from"/>
+                                <field name="note"/>
+                                <button name="action_open_remove_wizard" type="object"
+                                        string="Sacar" icon="fa-sign-out"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page string="Le acompaña" name="component_accompany">
+                        <field name="component_accompany_ids" nolabel="1" readonly="1">
+                            <list create="0" delete="0" edit="0"
+                                  decoration-muted="verification == 'declared'"
+                                  decoration-success="verification == 'verified'">
+                                <field name="product_id"/>
+                                <field name="lot_id"/>
+                                <field name="verification" widget="badge"
+                                       decoration-success="verification == 'verified'"
+                                       decoration-muted="verification == 'declared'"/>
+                                <field name="origin"/>
+                                <field name="date_from"/>
+                                <field name="note"/>
+                                <button name="action_open_unlink_wizard" type="object"
+                                        string="Desvincular" icon="fa-chain-broken"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page string="Historial de composición" name="component_history">
+                        <field name="component_history_ids" nolabel="1" readonly="1">
+                            <list create="0" delete="0" edit="0"
+                                  decoration-muted="state != 'active'"
+                                  decoration-success="state == 'active' and verification == 'verified'">
+                                <field name="kind"/>
+                                <field name="product_id"/>
+                                <field name="lot_id"/>
+                                <field name="verification" widget="badge"/>
+                                <field name="origin"/>
+                                <field name="state" widget="badge"
+                                       decoration-success="state == 'active'"
+                                       decoration-warning="state == 'unlinked'"
+                                       decoration-danger="state == 'removed'"/>
+                                <field name="date_from"/>
+                                <field name="date_to"/>
+                                <field name="user_id"/>
+                                <field name="unlink_charge" optional="show"/>
+                                <button name="action_open_relink_wizard" type="object"
+                                        string="Volver a vincular" icon="fa-link"
+                                        invisible="state != 'unlinked'"/>
+                            </list>
+                        </field>
+                    </page>
+                </notebook>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_production_lot_tree_unit_composition" model="ir.ui.view">
+        <field name="name">stock.lot.list.unit.composition</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='product_id']" position="after">
+                <field name="composition_summary" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Equipos con composición -->
+    <record id="view_lot_composition_list" model="ir.ui.view">
+        <field name="name">stock.lot.composition.list</field>
+        <field name="model">stock.lot</field>
+        <field name="arch" type="xml">
+            <list string="Equipos con composición" create="0">
+                <field name="product_id"/>
+                <field name="name" decoration-bf="1"/>
+                <field name="product_state_id"/>
+                <field name="composition_summary"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_lot_composition_search" model="ir.ui.view">
+        <field name="name">stock.lot.composition.search</field>
+        <field name="model">stock.lot</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="product_id"/>
+                <field name="composition_summary"/>
+                <filter name="with_accessory" string="Vino con accesorio de fábrica"
+                        domain="[('came_with_accessory', '=', True)]"/>
+                <filter name="second_hand" string="2ª Mano"
+                        domain="[('product_state_id.code', '=', 'second_hand')]"/>
+                <filter name="ex_demo" string="Ex-Demo"
+                        domain="[('product_state_id.code', '=', 'ex_demo')]"/>
+                <group>
+                    <filter name="group_state" string="Estado" context="{'group_by': 'product_state_id'}"/>
+                    <filter name="group_product" string="Producto" context="{'group_by': 'product_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_lot_composition" model="ir.actions.act_window">
+        <field name="name">Equipos con composición</field>
+        <field name="res_model">stock.lot</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('component_history_ids', '!=', False)]</field>
+        <field name="search_view_id" ref="view_lot_composition_search"/>
+    </record>
+    <record id="action_lot_composition_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1"/>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_lot_composition_list"/>
+        <field name="act_window_id" ref="action_lot_composition"/>
+    </record>
+    <record id="action_lot_composition_form" model="ir.actions.act_window.view">
+        <field name="sequence" eval="2"/>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="stock.view_production_lot_form"/>
+        <field name="act_window_id" ref="action_lot_composition"/>
+    </record>
+</odoo>
