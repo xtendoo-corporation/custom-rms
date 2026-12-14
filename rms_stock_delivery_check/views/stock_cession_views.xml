@@ -8,11 +8,21 @@
             <xpath expr="//button[@name='action_confirm']" position="attributes">
                 <attribute name="invisible">state != 'draft' or rms_line_ids</attribute>
             </xpath>
+            <!-- Con equipos de depósito manda la «Situación del depósito»: la barra Borrador/Cedido sobra -->
+            <xpath expr="//field[@name='state'][@widget='statusbar']" position="attributes">
+                <attribute name="invisible">rms_line_ids</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_src_id']" position="attributes">
+                <attribute name="string">Ubicación de origen (inventario)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_dest_id']" position="attributes">
+                <attribute name="string">Ubicación de destino (cliente / externa)</attribute>
+            </xpath>
             <xpath expr="//button[@name='action_confirm']" position="before">
                 <button name="action_rms_prepare_out" type="object" string="Preparar salida con pistola"
                         class="oe_highlight" icon="fa-barcode"
                         invisible="state != 'draft' or not rms_line_ids"/>
-                <button name="action_rms_register_return" type="object" string="Registrar vuelta con pistola"
+                <button name="action_rms_pick_return_serials" type="object" string="Registrar vuelta"
                         class="oe_highlight" icon="fa-undo"
                         invisible="rms_deposit_state not in ('out', 'partial')"/>
                 <button name="action_rms_print_delivery" type="object" string="Imprimir entrega" icon="fa-print"
@@ -28,11 +38,12 @@
                        decoration-success="rms_deposit_state in ('returned', 'closed')"/>
                 <field name="rms_out_count" invisible="rms_deposit_state in ('draft', 'preparing', 'cancel')"/>
                 <field name="rms_days_out" invisible="rms_deposit_state not in ('out', 'partial')"/>
+                <field name="rms_deposit_kind" widget="radio" required="1"/>
             </xpath>
             <xpath expr="//sheet" position="before">
                 <field name="rms_deposit_overdue" invisible="1"/>
                 <div class="alert alert-warning mb-0" role="alert"
-                     invisible="rms_deposit_state not in ('out', 'partial') or rms_deposit_overdue">
+                     invisible="rms_deposit_state not in ('out', 'partial') or rms_deposit_overdue or rms_days_out == 0">
                     Días fuera del equipo que más lleva: <field name="rms_days_out" class="oe_inline fw-bold"/>
                 </div>
                 <div class="alert alert-danger mb-0" role="alert"
@@ -101,6 +112,8 @@
                 <field name="name"/>
                 <field name="date"/>
                 <field name="partner_id" string="Cliente"/>
+                <field name="rms_deposit_kind" optional="show"/>
+                <field name="rms_last_note" string="Última nota" optional="show"/>
                 <field name="rms_out_count" sum="Unidades fuera"/>
                 <field name="rms_days_out"/>
                 <field name="rms_deposit_overdue" column_invisible="1"/>
@@ -120,14 +133,20 @@
             <search>
                 <field name="name"/>
                 <field name="partner_id" string="Cliente"/>
+                <field name="rms_last_note" string="Última nota"/>
                 <filter name="outside" string="Con material fuera" domain="[('rms_deposit_state', 'in', ('out', 'partial'))]"/>
                 <filter name="overdue" string="Más días de los del aviso (depósito largo)"
                         domain="[('rms_deposit_overdue', '=', True)]"/>
+                <filter name="kind_sale" string="Material para venta" domain="[('rms_deposit_kind', '=', 'sale')]"/>
+                <filter name="kind_loan" string="Préstamos (se devuelven)" domain="[('rms_deposit_kind', '=', 'loan')]"/>
+                <filter name="kind_none" string="Sin marcar" domain="[('rms_deposit_kind', '=', False)]"/>
+                <separator/>
                 <filter name="drafts" string="Sin salir todavía" domain="[('rms_deposit_state', 'in', ('draft', 'preparing'))]"/>
                 <filter name="returned" string="Devueltos" domain="[('rms_deposit_state', '=', 'returned')]"/>
                 <filter name="closed" string="Vendidos / regularizados" domain="[('rms_deposit_state', '=', 'closed')]"/>
                 <group>
                     <filter name="by_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
+                    <filter name="by_kind" string="Tipo de depósito" context="{'group_by': 'rms_deposit_kind'}"/>
                     <filter name="by_state" string="Situación" context="{'group_by': 'rms_deposit_state'}"/>
                 </group>
             </search>

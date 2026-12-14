@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Diálogo de vuelta («Vuelve al almacén») y venta («El cliente lo compra») desde depósito -->
+    <record id="view_rms_deposit_serial_wizard_form" model="ir.ui.view">
+        <field name="name">rms.deposit.serial.wizard.form</field>
+        <field name="model">rms.deposit.serial.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Nº de serie en casa del cliente" class="o_rms_touch_dialog">
+                <field name="picking_id" invisible="1"/>
+                <field name="is_return" invisible="1"/>
+                <group>
+                    <group><field name="partner_id" readonly="1"/></group>
+                    <group><field name="picking_id" readonly="1"/></group>
+                </group>
+                <p class="text-muted" invisible="not is_return">
+                    Marca los nº de serie que el cliente devuelve al almacén. Los que no marques siguen en su casa.
+                </p>
+                <p class="text-muted" invisible="is_return">
+                    Marca los nº de serie que el cliente compra (los más antiguos, hasta lo que pide el pedido).
+                </p>
+                <field name="line_ids" nolabel="1">
+                    <list create="0" delete="0" editable="bottom" no_open="1" decoration-muted="already_read">
+                        <field name="selected" widget="boolean_toggle" readonly="already_read"/>
+                        <field name="product_id"/>
+                        <field name="lot_id"/>
+                        <field name="date_out"/>
+                        <field name="days_out"/>
+                        <field name="already_read" optional="hide"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_confirm" type="object" class="btn-primary" data-hotkey="q"
+                            string="Confirmar vuelta" invisible="not is_return"/>
+                    <button name="action_confirm" type="object" class="btn-primary" data-hotkey="q"
+                            string="Confirmar venta" invisible="is_return"/>
+                    <button name="action_scan" type="object" string="Leer con pistola" icon="fa-barcode"
+                            class="btn-secondary"/>
+                    <button name="action_select_all" type="object" string="Marcar todos" class="btn-secondary"/>
+                    <button name="action_select_none" type="object" string="Desmarcar todos" class="btn-secondary"/>
+                    <button string="Descartar" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

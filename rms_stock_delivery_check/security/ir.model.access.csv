@@ -6,3 +6,12 @@ access_rms_used_pack_sale,rms.used.pack sale,model_rms_used_pack,sales_team.grou
 access_rms_used_pack_manager,rms.used.pack manager,model_rms_used_pack,stock.group_stock_manager,1,1,1,1
 access_rms_deposit_line_user,rms.deposit.line user,model_rms_deposit_line,stock.group_stock_user,1,1,1,1
 access_rms_check_skip_wizard_manager,rms.check.skip.wizard manager,model_rms_check_skip_wizard,stock.group_stock_manager,1,1,1,1
+access_rms_deposit_serial_pick_user,rms.deposit.serial.pick user,model_rms_deposit_serial_pick,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_pick_user,rms.order.deposit.pick user,model_rms_order_deposit_pick,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_pick_sale,rms.order.deposit.pick sale,model_rms_order_deposit_pick,sales_team.group_sale_salesman,1,1,1,1
+access_rms_check_reset_wizard_manager,rms.check.reset.wizard manager,model_rms_check_reset_wizard,stock.group_stock_manager,1,1,1,1
+access_rms_deposit_serial_wizard_user,rms.deposit.serial.wizard user,model_rms_deposit_serial_wizard,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_wizard_user,rms.order.deposit.wizard user,model_rms_order_deposit_wizard,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_wizard_sale,rms.order.deposit.wizard sale,model_rms_order_deposit_wizard,sales_team.group_sale_salesman,1,1,1,1
+access_rms_order_deposit_resolve_user,rms.order.deposit.resolve user,model_rms_order_deposit_resolve,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_resolve_sale,rms.order.deposit.resolve sale,model_rms_order_deposit_resolve,sales_team.group_sale_salesman,1,1,1,1

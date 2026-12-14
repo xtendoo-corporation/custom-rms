@@ -1,6 +1,6 @@
 {
     'name': 'RMS Checklist de salida con pistola',
-    'version': '19.0.2.0.0',
+    'version': '19.0.2.6.1',
     'category': 'Inventory/Inventory',
     'summary': 'Checklist de salida: cada caja se lee con la pistola y pone en verde su línea '
                'del albarán. Paquetes de 2ª mano y depósitos en clientes (salida y vuelta).',
@@ -24,6 +24,17 @@ Checklist de salida con pistola
 * Alta de depósito de cliente en un clic (ubicación + ruta + regla), tipos de
   operación DEP/ENV, DEP/VUE y DEP/VTA por sociedad, y facturar según entregado
   en las líneas vendidas desde un depósito. Todo con el flujo estándar de Odoo.
+* Elegir series del cliente con casillas (vuelta DEP/VUE y venta DEP/VTA): listado de los nº de
+  serie que tiene en depósito (producto, serie, fecha de salida), con buscador y «marcar todos»;
+  cada marca pasa al checklist como una lectura normal. El escaneo y el tecleo siguen igual.
+* Enviar a depósito desde el pedido de venta (o desde su entrega pendiente): se eligen los nº de serie
+  del almacén, se crea un depósito vinculado al pedido y, al validar su salida, la entrega del pedido
+  pasa a salir de la ubicación del cliente (DEP/VTA) con esos nº de serie ya leídos. Si el cliente
+  devuelve, la entrega vuelve al almacén normal; si compra, se valida la entrega del pedido.
+* Todo desde el pedido: «Enviar a depósito», «El cliente lo compra» y «Vuelve al almacén» abren un diálogo con las
+  series ya marcadas; si todo sale en verde se valida en el acto (sin pistola) y si no se abre el checklist. En
+  los depósitos «Validar» junta «He terminado» y «Validar» (las salidas normales a cliente siguen en dos pasos), y
+  la venta parcial desde depósito no necesita administrador.
 * Documentos PDF de depósito: entrega (firma del cliente) y devolución (firma
   en almacén), una hoja por albarán de vuelta.
 * Checklist obligatorio por tipo de operación solo con nº de serie; un
@@ -48,7 +59,9 @@ Checklist de salida con pistola
         'views/delivery_scan_views.xml',
         'views/used_pack_views.xml',
         'views/stock_cession_views.xml',
+        'views/deposit_serial_pick_views.xml',
         'views/sale_order_views.xml',
+        'views/deposit_order_views.xml',
         'views/res_partner_views.xml',
         'views/menus.xml',
         'views/res_config_settings_views.xml',

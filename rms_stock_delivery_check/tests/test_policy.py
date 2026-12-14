@@ -64,13 +64,42 @@ class TestCheckRequiredOnlySerial(DeliveryCheckCommon):
         with self.assertRaises(AccessError):
             picking.with_user(self.operator)._rms_validate_skipping_check('quiero')
         self.assertNotEqual(picking.state, 'done')
-        # el botón solo lo ve el responsable
-        view = self.env['stock.picking'].with_user(self.operator).get_view(
-            self.env.ref('stock.view_picking_form').id)
-        self.assertNotIn('action_rms_skip_check', view['arch'])
-        view = self.env['stock.picking'].with_user(self.manager).get_view(
-            self.env.ref('stock.view_picking_form').id)
-        self.assertIn('action_rms_skip_check', view['arch'])
+        # la acción (menú ⚙ «Acciones» del albarán) solo la ve el responsable de inventario
+        action = self.env.ref('rms_stock_delivery_check.action_server_rms_skip_check')
+        self.assertEqual(action.binding_model_id.model, 'stock.picking')
+        self.assertEqual(action.group_ids, self.env.ref('stock.group_stock_manager'))
+        bound = self.env['ir.actions.actions'].with_user(self.operator).get_bindings('stock.picking')
+        self.assertNotIn(action.id, [a['id'] for a in bound.get('action', [])])
+        bound = self.env['ir.actions.actions'].with_user(self.manager).get_bindings('stock.picking')
+        self.assertIn(action.id, [a['id'] for a in bound.get('action', [])])
+        # y el botón estándar «Validar» no se ofrece con el checklist obligatorio
+        arch = self.env['stock.picking'].with_user(self.manager).get_view(
+            self.env.ref('stock.view_picking_form').id)['arch']
+        self.assertNotIn('action_rms_skip_check', arch)
+
+
+    def test_reset_check_from_actions_menu(self):
+        """«Anular checklist» (menú ⚙): pide confirmación en un asistente y solo el responsable."""
+        self._lot(self.galaxy, 'POL-R')
+        picking = self._picking([(self.galaxy, 1)])
+        self._scan(picking, 'POL-R')
+        self.assertEqual(picking.rms_check_state, 'in_progress')
+        with self.assertRaises(AccessError):
+            picking.with_user(self.operator).action_rms_reset_check()
+        action = picking.with_user(self.manager).action_rms_reset_check()
+        self.assertEqual(action['res_model'], 'rms.check.reset.wizard')
+        self.env['rms.check.reset.wizard'].with_user(self.manager).create(
+            {'picking_id': picking.id}).action_confirm()
+        self.assertEqual(picking.rms_check_state, 'none')
+        # sin checklist abierto no hay nada que anular
+        with self.assertRaises(UserError):
+            picking.with_user(self.manager).action_rms_reset_check()
+
+    def test_standard_validate_hidden_with_checklist(self):
+        """Con checklist obligatorio el «Validar» estándar no se ofrece: solo «Abrir checklist»."""
+        arch = self.env['stock.picking'].with_user(self.manager).get_view(
+            self.env.ref('stock.view_picking_form').id)['arch']
+        self.assertEqual(arch.count('rms_check_mandatory or rms_check_state in'), 2)
 
 
 @tagged('post_install', '-at_install')

@@ -5,7 +5,9 @@ import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
-import { Component, onMounted, onWillUnmount, useRef, useState } from "@odoo/owl";
+import { useSetupAction } from "@web/search/action_hook";
+import { Layout } from "@web/search/layout";
+import { Component, onMounted, onWillUnmount, useEffect, useRef, useState } from "@odoo/owl";
 import {
     BurstReader, QtyWriter, ScanAudio, ScanQueue, actionErrorText, callAction, errorKind, sendRpc,
 } from "@rms_scan_queue/scan_queue";
@@ -57,6 +59,7 @@ const ICONS = { ok: "fa-check", amber: "fa-exclamation-triangle", red: "fa-ban",
 
 export class DeliveryCheck extends Component {
     static template = "rms_stock_delivery_check.DeliveryCheck";
+    static components = { Layout };
     static props = { ...standardActionServiceProps };
 
     setup() {
@@ -67,7 +70,9 @@ export class DeliveryCheck extends Component {
         this.inputRef = useRef("codeInput");
         const action = this.props.action || {};
         this.pickingId = (action.params && action.params.picking_id) || (action.context && action.context.active_id);
+        this.display = { controlPanel: {}, searchPanel: false };
         this.state = useState({
+            feedOpen: null, // null = automático: abierta solo si hay ámbar o rojo
             data: null,
             loading: true,
             busy: false,
@@ -122,6 +127,14 @@ export class DeliveryCheck extends Component {
                 this.reader.redirectKey(ev);
             }
         };
+
+        // Las migas de pan estándar no dejan salir con lecturas sin enviar.
+        useSetupAction({ beforeLeave: () => !(this.canScan && this.queue.blocked("salir")) });
+
+        // La casilla solo existe cuando llegan los datos: el foco va cuando aparece
+        // (con la pistola física hay que poder leer sin tocar la pantalla).
+        useEffect((el, can) => { if (el && can) { this._focusInput(); } },
+            () => [this.inputRef.el, this.canScan]);
 
         onMounted(async () => {
             window.addEventListener("keydown", this._onGlobalKeydown, true);
@@ -282,6 +295,19 @@ export class DeliveryCheck extends Component {
         return group.units.filter((unit) => unit.result === "amber" && unit.approval === "pending").length;
     }
 
+    get feedIncidents() {
+        const rows = this.state.data ? this.state.data.feed : [];
+        return rows.filter((row) => !row.undone && (row.result === "amber" || row.result === "red")).length;
+    }
+
+    get feedOpen() {
+        return this.state.feedOpen === null ? this.feedIncidents > 0 : this.state.feedOpen;
+    }
+
+    toggleFeed() {
+        this.state.feedOpen = !this.feedOpen;
+    }
+
     get statusText() {
         const data = this.state.data;
         const counters = data.counters;
@@ -298,7 +324,7 @@ export class DeliveryCheck extends Component {
                 return "Albarán validado con los nº de serie leídos.";
             default:
                 if (!counters.missing && !counters.amber && !counters.unreviewed) {
-                    return "Todo leído. Pulsa «He terminado».";
+                    return data.picking.one_step ? "Todo leído. Pulsa «Validar»." : "Todo leído. Pulsa «He terminado».";
                 }
                 return "Lee con la pistola el nº de serie de cada caja.";
         }
@@ -349,6 +375,29 @@ export class DeliveryCheck extends Component {
         const result = await this._do("rms_check_finish");
         if (result) {
             this.state.banner = null;
+        }
+    }
+
+    // Depósitos (DEP/ENV, DEP/VTA, DEP/VUE): «He terminado» + «Validar» en un paso. Con todo en verde valida;
+    // con ámbar o faltas sin autorización pasa al administrador. Si sale incompleto (parcial) se confirma antes.
+    async finishAndValidate() {
+        if (this.queue.blocked("validar") || this._qtyPending()) {
+            return;
+        }
+        const data = this.state.data;
+        const run = async () => {
+            const result = await this._do("rms_check_finish_and_validate");
+            if (result) {
+                this.state.banner = null;
+            }
+        };
+        if (data.counters.missing && !data.counters.amber) {
+            this._confirm(
+                "Validar",
+                `Salen ${this.fmt(data.counters.read)} de ${this.fmt(data.counters.total)} unidades; el resto sigue en casa del cliente. ¿Validar?`,
+                "Validar", run);
+        } else {
+            await run();
         }
     }
 
@@ -410,6 +459,14 @@ export class DeliveryCheck extends Component {
 
     printSerials() {
         window.open(`/report/pdf/rms_stock_delivery_check.report_delivery_serials/${this.pickingId}`, "_blank");
+    }
+
+    async pickSerials() {
+        if (this.queue.blocked("elegir series")) {
+            return;
+        }
+        const action = await this.orm.call("stock.picking", "action_rms_pick_serials", [[this.pickingId]]);
+        this.action.doAction(action);
     }
 
     back() {
