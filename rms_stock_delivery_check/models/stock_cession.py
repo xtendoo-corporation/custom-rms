@@ -145,6 +145,7 @@ class StockCession(models.Model):
             back = sum(cession._rms_done_lines('return').mapped('quantity'))
             open_qty = sum(row['qty'] for row in cession._rms_open_rows())
             cession.rms_out_count = open_qty
+            cession.rms_sold_count = max(sent - back - open_qty, 0.0)
             if cession.state == 'cancel':
                 state = 'cancel'
             elif sent:
@@ -361,7 +362,7 @@ class StockCession(models.Model):
         """Un movimiento de stock desde/hacia casa de un cliente cambia lo que hay en ella."""
         cessions = self.sudo().search([('rms_deposit_state', 'in', ('out', 'partial')),
                                        ('company_id', 'in', company_ids)])
-        for name in ('rms_deposit_state', 'rms_out_count'):
+        for name in ('rms_deposit_state', 'rms_out_count', 'rms_sold_count'):
             self.env.add_to_compute(self._fields[name], cessions)
 
 

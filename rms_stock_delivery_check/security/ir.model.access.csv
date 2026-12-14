@@ -7,3 +7,5 @@ access_rms_used_pack_manager,rms.used.pack manager,model_rms_used_pack,stock.gro
 access_rms_deposit_line_user,rms.deposit.line user,model_rms_deposit_line,stock.group_stock_user,1,1,1,1
 access_rms_check_skip_wizard_manager,rms.check.skip.wizard manager,model_rms_check_skip_wizard,stock.group_stock_manager,1,1,1,1
 access_rms_deposit_serial_pick_user,rms.deposit.serial.pick user,model_rms_deposit_serial_pick,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_pick_user,rms.order.deposit.pick user,model_rms_order_deposit_pick,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_pick_sale,rms.order.deposit.pick sale,model_rms_order_deposit_pick,sales_team.group_sale_salesman,1,1,1,1

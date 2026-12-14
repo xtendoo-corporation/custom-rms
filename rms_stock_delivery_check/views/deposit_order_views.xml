@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Listado con casillas: nº de serie del almacén que se mandan a casa del cliente -->
+    <record id="view_rms_order_deposit_pick_list" model="ir.ui.view">
+        <field name="name">rms.order.deposit.pick.list</field>
+        <field name="model">rms.order.deposit.pick</field>
+        <field name="arch" type="xml">
+            <list string="Nº de serie del almacén" create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_send_to_deposit" type="object" class="btn-primary"
+                            string="Enviar los marcados a depósito"/>
+                </header>
+                <field name="order_id" column_invisible="1"/>
+                <field name="product_id"/>
+                <field name="lot_id"/>
+                <field name="location_id" optional="hide"/>
+                <field name="pending_qty"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_rms_order_deposit_pick_search" model="ir.ui.view">
+        <field name="name">rms.order.deposit.pick.search</field>
+        <field name="model">rms.order.deposit.pick</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="lot_id" string="Nº de serie"/>
+                <field name="product_id" string="Producto"/>
+                <group>
+                    <filter name="by_product" string="Producto" context="{'group_by': 'product_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Pedido de venta: botón y acceso a sus depósitos -->
+    <record id="view_order_form_rms_deposit" model="ir.ui.view">
+        <field name="name">sale.order.form.rms.deposit</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form/header" position="inside">
+                <button name="action_rms_send_to_deposit" type="object" string="Enviar a depósito"
+                        icon="fa-share-square-o" invisible="state != 'sale'"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_rms_cessions" type="object" class="oe_stat_button" icon="fa-truck"
+                        invisible="rms_cession_count == 0">
+                    <field name="rms_cession_count" widget="statinfo" string="Depósitos"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Entrega pendiente: la misma bifurcación -->
+    <record id="view_picking_form_rms_send_deposit" model="ir.ui.view">
+        <field name="name">stock.picking.form.rms.send.deposit</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form/header" position="inside">
+                <field name="rms_can_send_deposit" invisible="1"/>
+                <button name="action_rms_send_to_deposit" type="object" string="Enviar a depósito"
+                        icon="fa-share-square-o" invisible="not rms_can_send_deposit"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Depósito: pedido vinculado y vendido -->
+    <record id="view_stock_cession_form_rms_order" model="ir.ui.view">
+        <field name="name">stock.cession.form.rms.order</field>
+        <field name="model">stock.cession</field>
+        <field name="inherit_id" ref="rms_stock_delivery_check.view_stock_cession_form_deposit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='rms_deposit_kind']" position="after">
+                <field name="rms_sale_order_id" invisible="not rms_sale_order_id"/>
+                <field name="rms_sold_count" invisible="not rms_sold_count"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_stock_cession_list_rms_order" model="ir.ui.view">
+        <field name="name">stock.cession.list.rms.order</field>
+        <field name="model">stock.cession</field>
+        <field name="inherit_id" ref="rms_stock_delivery_check.view_stock_cession_list_deposit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='rms_deposit_kind']" position="after">
+                <field name="rms_sale_order_id" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -243,10 +243,14 @@ class StockPicking(models.Model):
                     "No está en %(here)s: Odoo lo tiene en %(there)s.",
                     here=self.location_id.display_name, there=other.location_id.display_name)
             return 'already_out', _("Ya salió: Odoo no lo tiene en stock.")
-        other_scan = self.env['rms.delivery.scan'].sudo().search([
+        domain = [
             ('lot_id', '=', lot.id), ('picking_id', '!=', self.id), ('undone', '=', False),
             ('result', 'in', ('ok', 'amber')), ('approval_state', '!=', 'rejected'),
-            ('picking_id.state', 'not in', ('done', 'cancel'))], limit=1)
+            ('picking_id.state', 'not in', ('done', 'cancel'))]
+        if self.rms_check_kind == 'deposit_return':
+            # la entrega del pedido que sale del depósito lo tiene preleído: si el material vuelve, se suelta
+            domain.append(('picking_id.picking_type_id.rms_deposit_kind', '!=', 'sale'))
+        other_scan = self.env['rms.delivery.scan'].sudo().search(domain, limit=1)
         if other_scan:
             return 'reserved_other', _("Ya está leído en otro albarán (%s).", other_scan.picking_id.name)
         other_line = self._rms_other_reservations(lot).filtered(

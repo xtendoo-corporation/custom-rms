@@ -6,3 +6,4 @@ from . import test_deposit_sale
 from . import test_deposit_legacy
 from . import test_deposit_kind_note
 from . import test_deposit_serial_pick
+from . import test_deposit_from_order
