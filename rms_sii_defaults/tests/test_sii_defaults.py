@@ -147,3 +147,90 @@ class TestSiiDefaults(AccountTestInvoicingCommon):
         self.assertEqual(
             inv.sii_description, "Venta de equipos y servicios audiovisuales"
         )
+
+    # --- DUA: proveedor original por «MRN/DUA asociado» de la factura del exportador ---
+
+    MRN = "26ES002801I10T5WR1"
+
+    def test_dua_description_original_supplier(self):
+        self._invoice("in_invoice", ref="53009", partner_id=self.partner_b.id, rms_dua_mrn=self.MRN)
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN)
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_b")
+
+    def test_dua_description_original_supplier_normalized(self):
+        exporter = self._invoice("in_invoice", ref="1", partner_id=self.partner_b.id, rms_dua_mrn=" 26es002801 i10t5wr1 ")
+        self.assertEqual(exporter.rms_dua_mrn, self.MRN)
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN.lower())
+            self.assertEqual(dua.sii_description, f"S/FRA {self.MRN.lower()} partner_b")
+
+    def test_dua_description_aeat_with_exporter(self):
+        aeat = self.env["res.partner"].create(
+            {"name": "AEAT", "vat": "ESQ2826000H", "country_id": self.env.ref("base.es").id}
+        )
+        self._invoice("in_invoice", ref="181419", partner_id=self.partner_b.id, rms_dua_mrn=self.MRN)
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN, partner_id=aeat.id)
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_b")
+
+    def test_dua_description_no_exporter_keeps_current(self):
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN)
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_a")
+
+    def test_dua_description_several_exporters(self):
+        # mismo proveedor en dos facturas: sigue siendo uno solo
+        for ref in ("1", "2"):
+            self._invoice("in_invoice", ref=ref, partner_id=self.partner_b.id, rms_dua_mrn=self.MRN)
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN)
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_b")
+        # proveedores distintos: no se inventa, texto de siempre
+        self._invoice("in_invoice", ref="3", partner_id=self.partner_a.id, rms_dua_mrn=self.MRN)
+        with self._dua():
+            dua2 = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN, partner_id=self.partner_a.id)
+            self.assertEqual(dua2.sii_description, "S/FRA 26ES002801I10T5WR1 partner_a")
+
+    def test_dua_description_other_company_ignored(self):
+        other = self.setup_other_company()
+        company2 = other["company"]
+        self._invoice(
+            "in_invoice",
+            ref="1",
+            partner_id=self.partner_b.id,
+            rms_dua_mrn=self.MRN,
+            company_id=company2.id,
+            journal_id=other["default_journal_purchase"].id,
+        )
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN)
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_a")
+
+    def test_dua_description_updates_when_exporter_annotated_later(self):
+        with self._dua():
+            dua = self._invoice("in_invoice", self.dua_taxes, ref=self.MRN)
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_a")
+            exporter = self._invoice("in_invoice", ref="53009", partner_id=self.partner_b.id)
+            exporter.rms_dua_mrn = self.MRN
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_b")
+            # al quitar el MRN vuelve al de siempre
+            exporter.rms_dua_mrn = False
+            self.assertEqual(dua.sii_description, "S/FRA 26ES002801I10T5WR1 partner_a")
+
+    def test_dua_description_manual_and_posted_kept(self):
+        self._invoice("in_invoice", ref="1", partner_id=self.partner_b.id, rms_dua_mrn=self.MRN)
+        with self._dua():
+            manual = self._invoice(
+                "in_invoice", self.dua_taxes, ref=self.MRN, sii_description="Texto manual"
+            )
+            self.assertEqual(manual.sii_description, "Texto manual")
+            posted = self._invoice("in_invoice", self.dua_taxes, ref="OTRO")
+            self.assertEqual(posted.sii_description, "S/FRA OTRO partner_a")
+            posted.action_post()
+            posted.ref = self.MRN
+            self.assertEqual(posted.sii_description, "S/FRA OTRO partner_a")
+
+    def test_mrn_not_copied(self):
+        exporter = self._invoice("in_invoice", ref="1", rms_dua_mrn=self.MRN)
+        self.assertFalse(exporter.copy().rms_dua_mrn)
