@@ -1,4 +1,4 @@
-from odoo import _, api, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError
 
 from .tools import clean_code
@@ -98,27 +98,32 @@ class SaleOrder(models.Model):
         for move in moves:
             demand[move.product_id] = demand.get(move.product_id, 0.0) + move.product_uom_qty
         stock = self.warehouse_id.lot_stock_id
-        Pick = self.env['rms.order.deposit.pick']
-        Pick.search([('order_id', '=', self.id)]).unlink()
         busy = self.env['rms.delivery.scan'].sudo().search([
             ('undone', '=', False), ('result', 'in', ('ok', 'amber')), ('approval_state', '!=', 'rejected'),
             ('picking_id.state', 'not in', ('done', 'cancel')), ('picking_id.sale_id', '!=', self.id),
             ('lot_id', '!=', False)]).lot_id
         quants = self.env['stock.quant'].sudo().search([
             ('location_id', 'child_of', stock.id), ('quantity', '>', 0), ('lot_id', '!=', False),
-            ('product_id', 'in', [p.id for p in demand]), ('lot_id', 'not in', busy.ids)])
-        vals = [{'order_id': self.id, 'product_id': q.product_id.id, 'lot_id': q.lot_id.id,
-                 'pending_qty': demand[q.product_id], 'location_id': q.location_id.id}
-                for q in quants]
-        if not vals:
+            ('product_id', 'in', [p.id for p in demand]), ('lot_id', 'not in', busy.ids)],
+            order='in_date, id')
+        if not quants:
             raise UserError(_("No hay nº de serie disponibles en el almacén de los productos pendientes de este pedido."))
-        Pick.create(vals)
+        # marcados de entrada: los más antiguos hasta lo pendiente de cada producto
+        left = dict(demand)
+        vals = []
+        for q in quants:
+            take = left.get(q.product_id, 0) >= 1
+            if take:
+                left[q.product_id] -= 1
+            vals.append(Command.create({
+                'product_id': q.product_id.id, 'lot_id': q.lot_id.id, 'location_id': q.location_id.id,
+                'selected': take}))
+        wizard = self.env['rms.order.deposit.wizard'].create({
+            'order_id': self.id, 'picking_id': picking.id or False, 'line_ids': vals})
         return {
-            'type': 'ir.actions.act_window', 'name': _("Enviar a depósito: nº de serie de %s", self.name),
-            'res_model': 'rms.order.deposit.pick', 'view_mode': 'list',
-            'views': [(self.env.ref('rms_stock_delivery_check.view_rms_order_deposit_pick_list').id, 'list')],
-            'search_view_id': self.env.ref('rms_stock_delivery_check.view_rms_order_deposit_pick_search').id,
-            'domain': [('order_id', '=', self.id)], 'target': 'current',
+            'type': 'ir.actions.act_window', 'name': _("Enviar a depósito"),
+            'res_model': 'rms.order.deposit.wizard', 'res_id': wizard.id, 'view_mode': 'form',
+            'views': [(False, 'form')], 'target': 'new',
         }
 
     def _rms_send_lots_to_deposit(self, lots):
@@ -352,18 +357,55 @@ class StockPicking(models.Model):
         return res
 
 
+class RmsOrderDepositWizard(models.TransientModel):
+    """Diálogo «Enviar a depósito»: los nº de serie del almacén con casilla, marcados hasta lo pendiente."""
+
+    _name = 'rms.order.deposit.wizard'
+    _description = 'Enviar a depósito desde un pedido'
+
+    order_id = fields.Many2one('sale.order', string='Pedido', required=True, readonly=True, ondelete='cascade')
+    picking_id = fields.Many2one('stock.picking', string='Entrega', readonly=True, ondelete='cascade')
+    partner_id = fields.Many2one(related='order_id.partner_id', string='Cliente')
+    line_ids = fields.One2many('rms.order.deposit.pick', 'wizard_id', string='Nº de serie del almacén')
+    selected_count = fields.Integer(string='Marcados', compute='_compute_selected_count')
+
+    @api.depends('line_ids.selected')
+    def _compute_selected_count(self):
+        for wizard in self:
+            wizard.selected_count = len(wizard.line_ids.filtered('selected'))
+
+    def action_select_all(self):
+        self.line_ids.selected = True
+        return self._reopen()
+
+    def action_select_none(self):
+        self.line_ids.selected = False
+        return self._reopen()
+
+    def _reopen(self):
+        return {'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': self.id,
+                'view_mode': 'form', 'views': [(False, 'form')], 'target': 'new'}
+
+    def action_confirm(self):
+        self.ensure_one()
+        lots = self.line_ids.filtered('selected').lot_id
+        picking = self.order_id._rms_send_lots_to_deposit(lots)
+        return picking.action_open_delivery_check()
+
+
 class RmsOrderDepositPick(models.TransientModel):
-    """Una fila por nº de serie del almacén que se puede mandar a casa del cliente, con casillas."""
+    """Una fila por nº de serie del almacén que se puede mandar a casa del cliente, con casilla."""
 
     _name = 'rms.order.deposit.pick'
     _description = 'Nº de serie a enviar a depósito desde un pedido (selección)'
-    _order = 'product_id, lot_id'
+    _order = 'product_id, id'
 
-    order_id = fields.Many2one('sale.order', string='Pedido', required=True, ondelete='cascade', index=True)
+    wizard_id = fields.Many2one('rms.order.deposit.wizard', string='Asistente', ondelete='cascade', index=True)
+    order_id = fields.Many2one(related='wizard_id.order_id', string='Pedido')
+    selected = fields.Boolean(string='Enviar')
     product_id = fields.Many2one('product.product', string='Producto', readonly=True)
     lot_id = fields.Many2one('stock.lot', string='Nº de serie', readonly=True)
     location_id = fields.Many2one('stock.location', string='Ubicación', readonly=True)
-    pending_qty = fields.Float(string='Pendiente de entregar', readonly=True)
 
     def action_send_to_deposit(self):
         orders = self.order_id

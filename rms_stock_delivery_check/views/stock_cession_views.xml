@@ -22,11 +22,8 @@
                 <button name="action_rms_prepare_out" type="object" string="Preparar salida con pistola"
                         class="oe_highlight" icon="fa-barcode"
                         invisible="state != 'draft' or not rms_line_ids"/>
-                <button name="action_rms_register_return" type="object" string="Registrar vuelta con pistola"
+                <button name="action_rms_pick_return_serials" type="object" string="Registrar vuelta"
                         class="oe_highlight" icon="fa-undo"
-                        invisible="rms_deposit_state not in ('out', 'partial')"/>
-                <button name="action_rms_pick_return_serials" type="object" string="Elegir series que vuelven"
-                        icon="fa-check-square-o"
                         invisible="rms_deposit_state not in ('out', 'partial')"/>
                 <button name="action_rms_print_delivery" type="object" string="Imprimir entrega" icon="fa-print"
                         invisible="rms_deposit_state in ('draft', 'preparing', 'cancel')"/>

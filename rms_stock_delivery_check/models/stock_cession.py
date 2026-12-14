@@ -348,6 +348,8 @@ class StockCession(models.Model):
         self.action_rms_register_return()
         picking = self.rms_picking_ids.filtered(
             lambda p: p.rms_deposit_role == 'return' and p.state not in ('done', 'cancel'))[:1]
+        if not picking._rms_customer_serial_rows():
+            return picking.action_open_delivery_check()  # sin nº de serie (accesorios): directo al checklist
         return picking.action_rms_pick_serials()
 
     def _rms_picking_done(self, picking):

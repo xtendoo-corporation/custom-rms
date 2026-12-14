@@ -1,7 +1,46 @@
-from odoo import _, api, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError
 
 from .tools import clean_code
+
+
+class RmsDepositSerialWizard(models.TransientModel):
+    """Diálogo para la vuelta (DEP/VUE) o la venta (DEP/VTA) desde depósito: los nº de serie que el cliente tiene
+    con casilla, ya marcados. «Leer con pistola» abre el checklist sin más."""
+
+    _name = 'rms.deposit.serial.wizard'
+    _description = 'Nº de serie en casa del cliente (diálogo)'
+
+    picking_id = fields.Many2one('stock.picking', string='Albarán', required=True, readonly=True, ondelete='cascade')
+    partner_id = fields.Many2one(related='picking_id.partner_id', string='Cliente')
+    is_return = fields.Boolean(compute='_compute_is_return')
+    line_ids = fields.One2many('rms.deposit.serial.pick', 'wizard_id', string='Nº de serie')
+
+    @api.depends('picking_id.rms_deposit_role')
+    def _compute_is_return(self):
+        for wizard in self:
+            wizard.is_return = wizard.picking_id.rms_deposit_role == 'return'
+
+    def _reopen(self):
+        return {'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': self.id,
+                'view_mode': 'form', 'views': [(False, 'form')], 'target': 'new'}
+
+    def action_select_all(self):
+        self.line_ids.filtered(lambda r: not r.already_read).selected = True
+        return self._reopen()
+
+    def action_select_none(self):
+        self.line_ids.selected = False
+        return self._reopen()
+
+    def action_confirm(self):
+        self.ensure_one()
+        return self.line_ids.filtered('selected').action_add_to_picking()
+
+    def action_scan(self):
+        """Leer con pistola: abre el checklist tal cual."""
+        self.ensure_one()
+        return self.picking_id.action_open_delivery_check()
 
 
 class RmsDepositSerialPick(models.TransientModel):
@@ -14,7 +53,9 @@ class RmsDepositSerialPick(models.TransientModel):
     _description = 'Nº de serie en casa del cliente (selección)'
     _order = 'product_id, date_out, lot_id'
 
+    wizard_id = fields.Many2one('rms.deposit.serial.wizard', string='Asistente', ondelete='cascade', index=True)
     picking_id = fields.Many2one('stock.picking', string='Albarán', required=True, ondelete='cascade', index=True)
+    selected = fields.Boolean(string='Marcar')
     product_id = fields.Many2one('product.product', string='Producto', readonly=True)
     lot_id = fields.Many2one('stock.lot', string='Nº de serie', readonly=True)
     date_out = fields.Datetime(string='Salió el', readonly=True)
@@ -105,20 +146,24 @@ class StockPicking(models.Model):
         self.ensure_one()
         if not self.rms_can_pick_serials:
             raise UserError(_("Este albarán no es una vuelta ni una venta desde depósito, o ya no admite lecturas."))
-        Pick = self.env['rms.deposit.serial.pick']
-        Pick.search([('picking_id', '=', self.id)]).unlink()
         read = self.rms_check_scan_ids.filtered(lambda s: s._occupies()).lot_id
         rows = self._rms_customer_serial_rows()
         if not rows:
             raise UserError(_("El cliente no tiene en depósito nº de serie de los productos de este albarán."))
-        Pick.create([{
-            'picking_id': self.id, 'product_id': product.id, 'lot_id': lot.id, 'date_out': date_out or False,
-            'days_out': days, 'already_read': lot in read} for product, lot, date_out, days in rows])
+        # marcados de entrada: los más antiguos hasta lo que aún pide el albarán
+        remaining = self._rms_remaining_by_product()
+        lines = []
+        for product, lot, date_out, days in sorted(rows, key=lambda r: (r[2] or fields.Datetime.now(), r[1].id)):
+            take = lot not in read and remaining.get(product.id, 0) >= 1
+            if take:
+                remaining[product.id] -= 1
+            lines.append(Command.create({
+                'picking_id': self.id, 'product_id': product.id, 'lot_id': lot.id, 'date_out': date_out or False,
+                'days_out': days, 'already_read': lot in read, 'selected': take}))
+        wizard = self.env['rms.deposit.serial.wizard'].create({'picking_id': self.id, 'line_ids': lines})
         return {
-            'type': 'ir.actions.act_window', 'name': _("Nº de serie en casa de %s", self.partner_id.display_name or ''),
-            'res_model': 'rms.deposit.serial.pick', 'view_mode': 'list',
-            'views': [(self.env.ref('rms_stock_delivery_check.view_rms_deposit_serial_pick_list').id, 'list')],
-            'search_view_id': self.env.ref('rms_stock_delivery_check.view_rms_deposit_serial_pick_search').id,
-            'domain': [('picking_id', '=', self.id)], 'target': 'current',
-            'context': {'search_default_not_read': 1},
+            'type': 'ir.actions.act_window',
+            'name': _("Vuelve al almacén") if self.rms_deposit_role == 'return' else _("El cliente lo compra"),
+            'res_model': 'rms.deposit.serial.wizard', 'res_id': wizard.id, 'view_mode': 'form',
+            'views': [(False, 'form')], 'target': 'new',
         }

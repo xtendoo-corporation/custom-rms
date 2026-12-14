@@ -40,7 +40,8 @@ class TestDepositFromOrder(DepositSaleCommon):
     def _send(self, order, names):
         lots = self.lots.filtered(lambda l: l.name in names)
         action = order.action_rms_send_to_deposit()
-        rows = self.env['rms.order.deposit.pick'].search(action['domain']).filtered(lambda r: r.lot_id in lots)
+        rows = self.env['rms.order.deposit.wizard'].browse(action['res_id']).line_ids.filtered(
+            lambda r: r.lot_id in lots)
         self.assertEqual(len(rows), len(lots))
         result = rows.action_send_to_deposit()
         self.assertEqual(result['tag'], 'rms_stock_delivery_check.checklist')
@@ -110,7 +111,7 @@ class TestDepositFromOrder(DepositSaleCommon):
         # vuelve todo
         cession.action_rms_pick_return_serials()
         back = cession.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'return')
-        self.env['rms.deposit.serial.pick'].search([('picking_id', '=', back.id)]).action_add_to_picking()
+        self.env['rms.deposit.serial.wizard'].browse(cession.action_rms_pick_return_serials()['res_id']).action_confirm()
         self._finish(back)
         self.assertEqual(cession.rms_deposit_state, 'returned')
         normal = self._normal(order)
@@ -150,7 +151,7 @@ class TestDepositFromOrder(DepositSaleCommon):
         # T-2 vuelve al almacén: lo pendiente del pedido vuelve a ser entrega normal
         cession.action_rms_pick_return_serials()
         back = cession.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'return')
-        self.env['rms.deposit.serial.pick'].search([('picking_id', '=', back.id)]).action_add_to_picking()
+        self.env['rms.deposit.serial.wizard'].browse(cession.action_rms_pick_return_serials()['res_id']).action_confirm()
         self._finish(back)
         self.assertEqual(cession.rms_deposit_state, 'closed')
         self.assertFalse(self._dep(order))
@@ -173,7 +174,7 @@ class TestDepositFromOrder(DepositSaleCommon):
             order._action_cancel()
         cession.action_rms_pick_return_serials()
         back = cession.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'return')
-        self.env['rms.deposit.serial.pick'].search([('picking_id', '=', back.id)]).action_add_to_picking()
+        self.env['rms.deposit.serial.wizard'].browse(cession.action_rms_pick_return_serials()['res_id']).action_confirm()
         self._finish(back)
         order._action_cancel()
         self.assertEqual(order.state, 'cancel')
@@ -183,17 +184,24 @@ class TestDepositFromOrder(DepositSaleCommon):
         with self.assertRaises(UserError):
             self._send(order, ('T-1', 'T-2'))  # el pedido solo pide 1
         action = order.action_rms_send_to_deposit()
-        rows = self.env['rms.order.deposit.pick'].search(action['domain'])
+        self.assertEqual(action['target'], 'new')  # diálogo, no listado a página entera
+        wizard = self.env['rms.order.deposit.wizard'].browse(action['res_id'])
+        rows = wizard.line_ids
         self.assertEqual(rows.lot_id, self.lots)
         self.assertEqual(set(rows.location_id.ids), {self.stock.id})
+        self.assertEqual(wizard.selected_count, 1)  # marcados de entrada: solo lo que pide el pedido
+        # confirmar el diálogo con lo marcado de entrada crea el depósito y abre el checklist
+        result = wizard.action_confirm()
+        self.assertEqual(result['tag'], 'rms_stock_delivery_check.checklist')
+        self.assertEqual(order.rms_cession_ids.rms_sale_order_id, order)
 
     def test_07_desde_la_entrega_pendiente(self):
         order = self._order(2)
         picking = self._normal(order)
         self.assertTrue(picking.rms_can_send_deposit)
         action = picking.action_rms_send_to_deposit()
-        self.assertEqual(action['res_model'], 'rms.order.deposit.pick')
-        rows = self.env['rms.order.deposit.pick'].search(action['domain'])
+        self.assertEqual(action['res_model'], 'rms.order.deposit.wizard')
+        rows = self.env['rms.order.deposit.wizard'].browse(action['res_id']).line_ids
         rows.filtered(lambda r: r.lot_id == self.lots[0]).action_send_to_deposit()
         self.assertEqual(order.rms_cession_ids.rms_sale_order_id, order)
 
@@ -212,7 +220,7 @@ class TestDepositFromOrder(DepositSaleCommon):
         self._finish(env_picking)
         cession.action_rms_pick_return_serials()
         back = cession.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'return')
-        self.env['rms.deposit.serial.pick'].search([('picking_id', '=', back.id)]).action_add_to_picking()
+        self.env['rms.deposit.serial.wizard'].browse(cession.action_rms_pick_return_serials()['res_id']).action_confirm()
         self._finish(back)
         normal = self._normal(order)
         self._validate(normal, lots=self.lots[:2])

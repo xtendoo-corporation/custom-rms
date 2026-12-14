@@ -13,14 +13,15 @@ class TestDepositSerialPick(DepositSaleCommon):
 
     def _pick_rows(self, picking):
         action = picking.action_rms_pick_serials()
-        self.assertEqual(action['res_model'], 'rms.deposit.serial.pick')
-        return self.env['rms.deposit.serial.pick'].search(action['domain'])
+        self.assertEqual(action['res_model'], 'rms.deposit.serial.wizard')
+        self.assertEqual(action['target'], 'new')
+        return self.env['rms.deposit.serial.wizard'].browse(action['res_id']).line_ids
 
     def _open_return(self, cession):
         action = cession.action_rms_pick_return_serials()
         picking = cession.rms_picking_ids.filtered(lambda p: p.rms_deposit_role == 'return')
         self.assertEqual(len(picking), 1)
-        return picking, self.env['rms.deposit.serial.pick'].search(action['domain'])
+        return picking, self.env['rms.deposit.serial.wizard'].browse(action['res_id']).line_ids
 
     def test_01_vuelta_lista_solo_series_del_deposito_y_marca_todos(self):
         loc, _route, _created = self._setup_client()
