@@ -14,3 +14,14 @@ class ProductCategory(models.Model):
         string='Product Managers',
         help='Users automatically added as followers of quotations containing products from this category.',
     )
+
+    def write(self, vals):
+        result = super().write(vals)
+        if 'product_manager_ids' in vals or 'parent_id' in vals:
+            orders = self.env['sale.order'].sudo().search([
+                ('order_line.product_id.categ_id', 'child_of', self.ids),
+            ])
+            orders.env.add_to_compute(
+                orders._fields['category_product_manager_ids'], orders
+            )
+        return result
