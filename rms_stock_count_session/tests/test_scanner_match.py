@@ -212,6 +212,30 @@ class TestScannerMatch(TransactionCase):
         self.assertEqual(second['scan']['id'], first['scan']['id'])
         self.assertEqual(self.Scan.search_count([('operator_id', '=', self.operator.id)]), 1)
 
+    def test_repeat_new_serial_and_cross_operator(self):
+        serial = 'ALTA-987654321'
+        original = self.Scan.create({
+            'session_id': self.session.id, 'operator_id': self.operator.id,
+            'code': serial, 'lot_name': serial, 'scan_type': 'serial',
+            'product_id': self.fc.id, 'product_state_id': self.states['new'],
+            'is_new_lot': True,
+        })
+        repeated = self._scan(serial)
+        self.assertEqual(repeated['status'], 'duplicate')
+        self.assertEqual(repeated['scan']['id'], original.id)
+        self.assertEqual(original.product_id, self.fc)
+        self.assertEqual(repeated['scan']['product_name'], self.fc.display_name)
+
+        other = self._join(self.session, 'Bea')
+        crossed = self._scan(serial, other)
+        self.assertEqual(crossed['status'], 'ok')
+        self.assertEqual(crossed['scan']['type'], 'serial')
+        scan = self.Scan.browse(crossed['scan']['id'])
+        self.assertEqual(scan.product_id, self.fc)
+        self.assertTrue(scan.is_new_lot)
+        self.assertIn('ya leído por Ana', scan.message)
+        self.assertIn('no está en Sage', scan.message)
+
     # ------------------------------------------------------------------
     # "Sí, es este"
     # ------------------------------------------------------------------
