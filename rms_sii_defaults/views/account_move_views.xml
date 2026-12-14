@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="invoice_sii_form_rms_dua_mrn" model="ir.ui.view">
+        <field name="name">account.invoice.sii.form.rms.dua.mrn</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="l10n_es_aeat_sii_oca.invoice_sii_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='sii_description']" position="after">
+                <field name="sii_dua_invoice" invisible="1" />
+                <field
+                    name="rms_dua_mrn"
+                    invisible="move_type != 'in_invoice' or sii_dua_invoice"
+                    placeholder="MRN del DUA de esta mercancía"
+                />
+            </xpath>
+        </field>
+    </record>
+</odoo>
