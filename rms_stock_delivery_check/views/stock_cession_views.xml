@@ -15,6 +15,9 @@
                 <button name="action_rms_register_return" type="object" string="Registrar vuelta con pistola"
                         class="oe_highlight" icon="fa-undo"
                         invisible="rms_deposit_state not in ('out', 'partial')"/>
+                <button name="action_rms_pick_return_serials" type="object" string="Elegir series que vuelven"
+                        icon="fa-check-square-o"
+                        invisible="rms_deposit_state not in ('out', 'partial')"/>
                 <button name="action_rms_print_delivery" type="object" string="Imprimir entrega" icon="fa-print"
                         invisible="rms_deposit_state in ('draft', 'preparing', 'cancel')"/>
                 <button name="action_rms_print_return" type="object" string="Imprimir devolución" icon="fa-print"

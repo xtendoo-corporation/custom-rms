@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_rms_deposit_serial_pick_list" model="ir.ui.view">
+        <field name="name">rms.deposit.serial.pick.list</field>
+        <field name="model">rms.deposit.serial.pick</field>
+        <field name="arch" type="xml">
+            <list string="Nº de serie en casa del cliente" create="0" edit="0" delete="0"
+                  decoration-muted="already_read">
+                <header>
+                    <button name="action_add_to_picking" type="object" class="btn-primary"
+                            string="Añadir los marcados al checklist"/>
+                </header>
+                <field name="picking_id" column_invisible="1"/>
+                <field name="product_id"/>
+                <field name="lot_id"/>
+                <field name="date_out"/>
+                <field name="days_out"/>
+                <field name="already_read" widget="boolean"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_rms_deposit_serial_pick_search" model="ir.ui.view">
+        <field name="name">rms.deposit.serial.pick.search</field>
+        <field name="model">rms.deposit.serial.pick</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="lot_id" string="Nº de serie"/>
+                <field name="product_id" string="Producto"/>
+                <filter name="not_read" string="Sin leer todavía" domain="[('already_read', '=', False)]"/>
+                <filter name="read" string="Ya leídos" domain="[('already_read', '=', True)]"/>
+                <group>
+                    <filter name="by_product" string="Producto" context="{'group_by': 'product_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+</odoo>

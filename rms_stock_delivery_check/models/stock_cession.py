@@ -340,6 +340,15 @@ class StockCession(models.Model):
             self.location_dest_id, self.location_src_id, quantities.items())
         return picking.action_open_delivery_check()
 
+    def action_rms_pick_return_serials(self):
+        """Elegir con casillas los nº de serie que vuelven: prepara (o reutiliza) el albarán de vuelta y abre
+        el listado de lo que el cliente tiene en depósito."""
+        self.ensure_one()
+        self.action_rms_register_return()
+        picking = self.rms_picking_ids.filtered(
+            lambda p: p.rms_deposit_role == 'return' and p.state not in ('done', 'cancel'))[:1]
+        return picking.action_rms_pick_serials()
+
     def _rms_picking_done(self, picking):
         """Al validarse la salida del depósito la ficha pasa a hecha. Lo demás (qué salió, qué volvió, qué
         sigue en casa) se lee de los albaranes y del stock: no se apunta nada aparte."""

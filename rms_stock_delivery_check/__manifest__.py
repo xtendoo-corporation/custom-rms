@@ -1,6 +1,6 @@
 {
     'name': 'RMS Checklist de salida con pistola',
-    'version': '19.0.2.1.0',
+    'version': '19.0.2.2.0',
     'category': 'Inventory/Inventory',
     'summary': 'Checklist de salida: cada caja se lee con la pistola y pone en verde su línea '
                'del albarán. Paquetes de 2ª mano y depósitos en clientes (salida y vuelta).',
@@ -24,6 +24,9 @@ Checklist de salida con pistola
 * Alta de depósito de cliente en un clic (ubicación + ruta + regla), tipos de
   operación DEP/ENV, DEP/VUE y DEP/VTA por sociedad, y facturar según entregado
   en las líneas vendidas desde un depósito. Todo con el flujo estándar de Odoo.
+* Elegir series del cliente con casillas (vuelta DEP/VUE y venta DEP/VTA): listado de los nº de
+  serie que tiene en depósito (producto, serie, fecha de salida), con buscador y «marcar todos»;
+  cada marca pasa al checklist como una lectura normal. El escaneo y el tecleo siguen igual.
 * Documentos PDF de depósito: entrega (firma del cliente) y devolución (firma
   en almacén), una hoja por albarán de vuelta.
 * Checklist obligatorio por tipo de operación solo con nº de serie; un
@@ -48,6 +51,7 @@ Checklist de salida con pistola
         'views/delivery_scan_views.xml',
         'views/used_pack_views.xml',
         'views/stock_cession_views.xml',
+        'views/deposit_serial_pick_views.xml',
         'views/sale_order_views.xml',
         'views/res_partner_views.xml',
         'views/menus.xml',

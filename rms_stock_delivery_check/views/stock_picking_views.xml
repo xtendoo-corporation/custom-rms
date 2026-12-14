@@ -10,6 +10,9 @@
                 <button name="action_open_delivery_check" type="object" string="Abrir checklist"
                         class="btn-primary" icon="fa-barcode"
                         invisible="not rms_check_kind or state in ('draft', 'cancel')"/>
+                <field name="rms_can_pick_serials" invisible="1"/>
+                <button name="action_rms_pick_serials" type="object" string="Elegir series del cliente"
+                        icon="fa-check-square-o" invisible="not rms_can_pick_serials"/>
                 <field name="rms_check_mandatory" invisible="1"/>
                 <button name="action_rms_skip_check" type="object" string="Validar sin checklist"
                         groups="stock.group_stock_manager"

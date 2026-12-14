@@ -59,6 +59,10 @@
                            autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="none"
                            t-on-keydown="onCodeKeydown" t-on-input="onCodeInput"/>
                     <button class="btn btn-secondary o_rms_dc_add" t-on-click="addTypedCode">Añadir</button>
+                    <button t-if="data.picking.can_pick_serials" class="btn btn-outline-primary o_rms_dc_pick"
+                            t-on-click="pickSerials" title="Marcar con casillas los nº de serie que tiene el cliente">
+                        <i class="fa fa-check-square-o me-1"/>Elegir de los del cliente
+                    </button>
                 </div>
                 <div class="o_rms_dc_notes">
                     <t t-call="rms_scan_queue.Notes"/>

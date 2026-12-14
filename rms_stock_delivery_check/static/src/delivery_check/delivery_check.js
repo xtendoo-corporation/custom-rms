@@ -412,6 +412,14 @@ export class DeliveryCheck extends Component {
         window.open(`/report/pdf/rms_stock_delivery_check.report_delivery_serials/${this.pickingId}`, "_blank");
     }
 
+    async pickSerials() {
+        if (this.queue.blocked("elegir series")) {
+            return;
+        }
+        const action = await this.orm.call("stock.picking", "action_rms_pick_serials", [[this.pickingId]]);
+        this.action.doAction(action);
+    }
+
     back() {
         if (this.canScan && this.queue.blocked("salir")) {
             return;

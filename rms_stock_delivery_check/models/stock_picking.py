@@ -749,6 +749,7 @@ class StockPicking(models.Model):
                 'partial': self.rms_check_partial or '',
                 'company': self.company_id.name,
                 'source': self.location_id.display_name,
+                'can_pick_serials': self.rms_can_pick_serials,
             },
             'is_manager': self._rms_is_manager(),
             'editable': editable,
