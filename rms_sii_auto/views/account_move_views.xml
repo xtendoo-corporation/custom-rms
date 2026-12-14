@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <!-- Listados (ventas y compras): columna Estado SII -->
+    <record id="view_invoice_tree_rms_sii" model="ir.ui.view">
+        <field name="name">account.invoice.list.rms.sii</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_invoice_tree" />
+        <field name="arch" type="xml">
+            <field name="status_in_payment" position="after">
+                <field name="sii_enabled" column_invisible="True" />
+                <field
+                    name="rms_sii_status"
+                    string="SII"
+                    widget="badge"
+                    optional="show"
+                    decoration-success="rms_sii_status == 'sent'"
+                    decoration-info="rms_sii_status == 'queued'"
+                    decoration-warning="rms_sii_status in ('not_sent', 'modified', 'sent_w_errors')"
+                    decoration-danger="rms_sii_status == 'error'"
+                    decoration-muted="rms_sii_status in ('na', 'cancelled')"
+                />
+                <field name="rms_sii_sent_date" string="Envío SII" optional="show" />
+                <field
+                    name="aeat_send_error"
+                    string="Error SII"
+                    optional="show"
+                    decoration-danger="aeat_send_failed"
+                />
+                <field name="aeat_send_failed" column_invisible="True" />
+            </field>
+        </field>
+    </record>
+
+    <!-- Búsqueda: filtros y agrupación -->
+    <record id="view_account_invoice_filter_rms_sii" model="ir.ui.view">
+        <field name="name">account.invoice.select.rms.sii</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_account_invoice_filter" />
+        <field name="arch" type="xml">
+            <filter name="sii_not_sent" position="before">
+                <filter
+                    name="rms_sii_pending"
+                    string="SII: pendientes (no enviadas, en cola o con error)"
+                    domain="[('rms_sii_status', 'in', ['not_sent', 'queued', 'error', 'modified'])]"
+                />
+                <filter
+                    name="rms_sii_status_not_sent"
+                    string="SII: no enviadas"
+                    domain="[('rms_sii_status', '=', 'not_sent')]"
+                />
+                <filter
+                    name="rms_sii_status_queued"
+                    string="SII: en cola"
+                    domain="[('rms_sii_status', '=', 'queued')]"
+                />
+                <filter
+                    name="rms_sii_status_error"
+                    string="SII: con error"
+                    domain="[('rms_sii_status', 'in', ['error', 'sent_w_errors'])]"
+                />
+                <filter
+                    name="rms_sii_status_sent"
+                    string="SII: enviadas"
+                    domain="[('rms_sii_status', '=', 'sent')]"
+                />
+                <separator />
+            </filter>
+            <xpath expr="//group" position="inside">
+                <filter
+                    string="Estado SII"
+                    name="group_rms_sii_status"
+                    context="{'group_by': 'rms_sii_status'}"
+                />
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Formulario: aviso y estado SII bien visibles -->
+    <record id="view_move_form_rms_sii" model="ir.ui.view">
+        <field name="name">account.move.form.rms.sii</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <field name="aeat_send_failed" invisible="1" />
+                <div
+                    class="alert alert-danger"
+                    role="alert"
+                    invisible="rms_sii_status not in ('error', 'sent_w_errors')"
+                >
+                    <strong>SII:</strong>
+                    <field name="aeat_send_error" readonly="1" nolabel="1" class="oe_inline" />
+                </div>
+                <div
+                    class="alert alert-warning"
+                    role="alert"
+                    invisible="rms_sii_status not in ('not_sent', 'modified')"
+                >
+                    <strong>SII:</strong>
+                    esta factura todavía no está (o no está al día) en el SII.
+                </div>
+            </xpath>
+            <xpath expr="//div[hasclass('oe_title')]" position="inside">
+                <field
+                    name="rms_sii_status"
+                    widget="badge"
+                    invisible="rms_sii_status == 'na'"
+                    decoration-success="rms_sii_status == 'sent'"
+                    decoration-info="rms_sii_status == 'queued'"
+                    decoration-warning="rms_sii_status in ('not_sent', 'modified', 'sent_w_errors')"
+                    decoration-danger="rms_sii_status == 'error'"
+                    decoration-muted="rms_sii_status == 'cancelled'"
+                />
+            </xpath>
+        </field>
+    </record>
+
+    <record id="invoice_sii_form_rms" model="ir.ui.view">
+        <field name="name">account.invoice.sii.form.rms</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="l10n_es_aeat_sii_oca.invoice_sii_form" />
+        <field name="arch" type="xml">
+            <field name="sii_description" position="before">
+                <field name="rms_sii_status" />
+                <field name="rms_sii_sent_date" invisible="not rms_sii_sent_date" />
+            </field>
+        </field>
+    </record>
+
+    <!-- Menú: listado de facturas pendientes de enviar al SII (ventas y compras) -->
+    <record id="view_rms_sii_pending_list" model="ir.ui.view">
+        <field name="name">account.move.list.rms.sii.pending</field>
+        <field name="model">account.move</field>
+        <field name="arch" type="xml">
+            <list string="SII: facturas pendientes" create="0" edit="0">
+                <field name="company_id" groups="base.group_multi_company" />
+                <field name="name" />
+                <field name="move_type" string="Tipo" optional="show" />
+                <field name="partner_id" string="Empresa" />
+                <field name="ref" optional="show" />
+                <field name="invoice_date" optional="show" />
+                <field name="date" string="Fecha contable" optional="hide" />
+                <field name="amount_total_signed" string="Total" sum="Total" />
+                <field name="state" column_invisible="True" />
+                <field name="aeat_send_failed" column_invisible="True" />
+                <field
+                    name="rms_sii_status"
+                    string="SII"
+                    widget="badge"
+                    decoration-info="rms_sii_status == 'queued'"
+                    decoration-warning="rms_sii_status in ('not_sent', 'modified')"
+                    decoration-danger="rms_sii_status == 'error'"
+                />
+                <field name="rms_sii_sent_date" string="Último intento" />
+                <field name="aeat_send_error" string="Error SII" />
+            </list>
+        </field>
+    </record>
+    <record id="action_rms_sii_pending" model="ir.actions.act_window">
+        <field name="name">SII: facturas pendientes de enviar</field>
+        <field name="res_model">account.move</field>
+        <field name="view_mode">list,form</field>
+        <field
+            name="domain"
+        >[('rms_sii_status', 'in', ['not_sent', 'queued', 'error', 'modified'])]</field>
+        <field name="context">{'search_default_group_rms_sii_status': 1}</field>
+        <field name="search_view_id" ref="account.view_account_invoice_filter" />
+    </record>
+    <record id="action_rms_sii_pending_list" model="ir.actions.act_window.view">
+        <field name="sequence" eval="1" />
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_rms_sii_pending_list" />
+        <field name="act_window_id" ref="action_rms_sii_pending" />
+    </record>
+    <menuitem
+        id="menu_rms_sii_pending"
+        name="SII: pendientes de enviar"
+        parent="account.menu_finance_entries"
+        action="action_rms_sii_pending"
+        sequence="95"
+        groups="l10n_es_aeat.group_account_aeat"
+    />
+</odoo>
