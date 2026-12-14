@@ -5,6 +5,8 @@ import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { useSetupAction } from "@web/search/action_hook";
+import { Layout } from "@web/search/layout";
 import { Component, onMounted, onWillUnmount, useRef, useState } from "@odoo/owl";
 import {
     BurstReader, QtyWriter, ScanAudio, ScanQueue, actionErrorText, callAction, errorKind, sendRpc,
@@ -57,6 +59,7 @@ const ICONS = { ok: "fa-check", amber: "fa-exclamation-triangle", red: "fa-ban",
 
 export class DeliveryCheck extends Component {
     static template = "rms_stock_delivery_check.DeliveryCheck";
+    static components = { Layout };
     static props = { ...standardActionServiceProps };
 
     setup() {
@@ -67,7 +70,9 @@ export class DeliveryCheck extends Component {
         this.inputRef = useRef("codeInput");
         const action = this.props.action || {};
         this.pickingId = (action.params && action.params.picking_id) || (action.context && action.context.active_id);
+        this.display = { controlPanel: {}, searchPanel: false };
         this.state = useState({
+            feedOpen: null, // null = automático: abierta solo si hay ámbar o rojo
             data: null,
             loading: true,
             busy: false,
@@ -122,6 +127,9 @@ export class DeliveryCheck extends Component {
                 this.reader.redirectKey(ev);
             }
         };
+
+        // Las migas de pan estándar no dejan salir con lecturas sin enviar.
+        useSetupAction({ beforeLeave: () => !(this.canScan && this.queue.blocked("salir")) });
 
         onMounted(async () => {
             window.addEventListener("keydown", this._onGlobalKeydown, true);
@@ -280,6 +288,19 @@ export class DeliveryCheck extends Component {
 
     pendingUnits(group) {
         return group.units.filter((unit) => unit.result === "amber" && unit.approval === "pending").length;
+    }
+
+    get feedIncidents() {
+        const rows = this.state.data ? this.state.data.feed : [];
+        return rows.filter((row) => !row.undone && (row.result === "amber" || row.result === "red")).length;
+    }
+
+    get feedOpen() {
+        return this.state.feedOpen === null ? this.feedIncidents > 0 : this.state.feedOpen;
+    }
+
+    toggleFeed() {
+        this.state.feedOpen = !this.feedOpen;
     }
 
     get statusText() {

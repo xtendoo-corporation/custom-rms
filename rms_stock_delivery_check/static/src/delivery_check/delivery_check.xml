@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="rms_stock_delivery_check.DeliveryCheck">
-        <div class="o_rms_dc o_action d-flex flex-column h-100">
+        <div class="o_action">
+          <Layout display="display" className="'o_rms_dc d-flex flex-column'">
             <div t-if="state.loading" class="p-4 text-center text-muted">
                 <i class="fa fa-spinner fa-spin me-2"/>Cargando el albarán…
             </div>
@@ -20,32 +21,29 @@
                 <t t-set="c" t-value="data.counters"/>
                 <!-- Barra: qué albarán es y cómo va -->
                 <div class="o_rms_dc_bar">
-                    <button class="btn btn-light o_rms_dc_back" t-on-click="back" title="Volver al albarán">
-                        <i class="fa fa-chevron-left"/>
-                    </button>
                     <div class="o_rms_dc_title">
                         <span class="o_rms_dc_name" t-esc="data.picking.name"/>
                         <span class="o_rms_dc_partner" t-esc="data.picking.partner"/>
                         <span t-if="data.picking.origin" class="o_rms_dc_origin" t-esc="data.picking.origin"/>
                     </div>
-                    <span t-attf-class="o_rms_dc_kind o_rms_dc_kind_#{data.picking.kind}" t-esc="data.picking.kind_label"/>
+                    <span t-attf-class="badge rounded-pill o_rms_dc_kind #{data.picking.kind === 'sale' ? 'text-bg-info' : 'text-bg-primary'}" t-esc="data.picking.kind_label"/>
                     <!-- Dónde están las lecturas ahora mismo: siempre a la vista. -->
                     <t t-call="rms_scan_queue.SaveStatus"/>
                     <div class="o_rms_dc_counters">
-                        <span class="o_rms_dc_counter o_rms_dc_c_ok" title="Leídos">
-                            <b><t t-esc="fmt(c.read)"/> de <t t-esc="fmt(c.total)"/></b> leídos
+                        <span class="badge rounded-pill text-bg-success o_rms_dc_counter" title="Leídos">
+                            <t t-esc="fmt(c.read)"/> de <t t-esc="fmt(c.total)"/> leídos
                         </span>
-                        <span t-attf-class="o_rms_dc_counter #{c.missing ? 'o_rms_dc_c_missing' : 'o_rms_dc_c_zero'}">
-                            <b t-esc="fmt(c.missing)"/> faltan
+                        <span t-if="c.missing" class="badge rounded-pill text-bg-secondary o_rms_dc_counter">
+                            <t t-esc="fmt(c.missing)"/> faltan
                         </span>
-                        <span t-attf-class="o_rms_dc_counter #{c.amber ? 'o_rms_dc_c_amber' : 'o_rms_dc_c_zero'}" title="Los decide el administrador">
-                            <b t-esc="c.amber"/> para administrador
+                        <span t-if="c.amber" class="badge rounded-pill text-bg-warning o_rms_dc_counter" title="Los decide el administrador">
+                            <t t-esc="c.amber"/> para administrador
                         </span>
-                        <span t-attf-class="o_rms_dc_counter #{c.unreviewed ? 'o_rms_dc_c_review' : 'o_rms_dc_c_zero'}" title="Ex-Demo / 2ª mano sin marcar Revisado">
-                            <b t-esc="c.unreviewed"/> sin revisar
+                        <span t-if="c.unreviewed" class="badge rounded-pill text-bg-warning o_rms_dc_counter" title="Ex-Demo / 2ª mano sin marcar Revisado">
+                            <t t-esc="c.unreviewed"/> sin revisar
                         </span>
-                        <span t-attf-class="o_rms_dc_counter #{c.blocked ? 'o_rms_dc_c_red' : 'o_rms_dc_c_zero'}" title="Lecturas bloqueadas (no salen)">
-                            <b t-esc="c.blocked"/> bloqueadas
+                        <span t-if="c.blocked" class="badge rounded-pill text-bg-danger o_rms_dc_counter" title="Lecturas bloqueadas (no salen)">
+                            <t t-esc="c.blocked"/> bloqueadas
                         </span>
                     </div>
                 </div>
@@ -54,12 +52,12 @@
 
                 <!-- Lectura -->
                 <div class="o_rms_dc_scanbar" t-if="data.editable">
-                    <input t-ref="codeInput" type="text" class="form-control o_rms_dc_input"
-                           placeholder="Lee con la pistola el nº de serie de la caja (o escríbelo y pulsa Añadir)"
+                    <input t-ref="codeInput" type="text" class="form-control form-control-lg font-monospace o_rms_dc_input"
+                           placeholder="Lee o escribe el nº de serie"
                            autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="none"
                            t-on-keydown="onCodeKeydown" t-on-input="onCodeInput"/>
-                    <button class="btn btn-secondary o_rms_dc_add" t-on-click="addTypedCode">Añadir</button>
-                    <button t-if="data.picking.can_pick_serials" class="btn btn-outline-primary o_rms_dc_pick"
+                    <button class="btn btn-secondary btn-lg o_rms_dc_add" t-on-click="addTypedCode">Añadir</button>
+                    <button t-if="data.picking.can_pick_serials" class="btn btn-outline-secondary btn-lg o_rms_dc_pick"
                             t-on-click="pickSerials" title="Marcar con casillas los nº de serie que tiene el cliente">
                         <i class="fa fa-check-square-o me-1"/>Elegir de los del cliente
                     </button>
@@ -88,7 +86,7 @@
                                 <span class="o_rms_dc_group_name" t-esc="group.product"/>
                                 <span t-if="group.wanted_state" class="o_rms_dc_tag" t-esc="'Pedido: ' + group.wanted_state"/>
                                 <span t-if="group.by_qty" class="o_rms_dc_tag o_rms_dc_tag_grey">Por cantidad</span>
-                                <span class="o_rms_dc_group_count">
+                                <span t-attf-class="badge rounded-pill o_rms_dc_group_count #{group.complete ? 'text-bg-success' : 'text-bg-secondary'}">
                                     <i t-if="group.complete" class="fa fa-check me-1"/>
                                     <t t-esc="fmt(group.done)"/> de <t t-esc="fmt(group.demand)"/>
                                 </span>
@@ -165,9 +163,12 @@
                         <!-- Lecturas que aún no están en el servidor: con error o pendientes de enviar. -->
                         <t t-call="rms_scan_queue.Failed"/>
                         <t t-call="rms_scan_queue.Pending"/>
-                        <div class="o_rms_dc_side_title">Últimas lecturas</div>
-                        <div t-if="!data.feed.length and !queue.busy" class="text-muted p-2">Todavía no se ha leído nada.</div>
-                        <ul class="o_rms_dc_feed">
+                        <button class="btn btn-link p-0 o_rms_dc_side_title o_rms_dc_feed_toggle" t-on-click="toggleFeed">
+                            <i t-attf-class="fa fa-fw #{feedOpen ? 'fa-caret-down' : 'fa-caret-right'}"/>Últimas lecturas
+                            <span t-if="feedIncidents" class="badge rounded-pill text-bg-warning ms-1" t-esc="feedIncidents"/>
+                        </button>
+                        <div t-if="feedOpen and !data.feed.length and !queue.busy" class="text-muted p-2">Todavía no se ha leído nada.</div>
+                        <ul t-if="feedOpen" class="o_rms_dc_feed">
                             <li t-foreach="data.feed" t-as="row" t-key="row.id"
                                 t-attf-class="o_rms_dc_feed_row o_rms_dc_r_#{row.result} #{row.undone ? 'o_rms_dc_undone' : ''} #{row.id === data.last_scan_id ? 'o_rms_dc_last' : ''}">
                                 <span class="o_rms_dc_feed_icon"><i t-attf-class="fa #{icon(row.result)}"/></span>
@@ -190,11 +191,11 @@
                     <span class="o_rms_dc_status" t-esc="statusText"/>
                     <div class="o_rms_dc_footer_btns">
                         <t t-if="data.editable">
-                            <button class="btn btn-primary btn-lg o_rms_dc_finish" t-att-disabled="state.busy" t-on-click="finish">He terminado</button>
+                            <button class="btn btn-primary o_rms_dc_finish" t-att-disabled="state.busy" t-on-click="finish">He terminado</button>
                         </t>
                         <t t-elif="data.picking.check_state === 'pending_admin'">
                             <t t-if="data.is_manager">
-                                <button class="btn btn-light" t-att-disabled="state.busy" t-on-click="reopen">Devolver al operario</button>
+                                <button class="btn btn-secondary" t-att-disabled="state.busy" t-on-click="reopen">Devolver al operario</button>
                                 <t t-if="c.missing and !c.amber">
                                     <button class="btn btn-warning o_rms_dc_partial_bo" t-att-disabled="state.busy"
                                             t-on-click="() => this.decidePartial('backorder')">Sale incompleto · lo que falta queda pendiente</button>
@@ -204,18 +205,19 @@
                             </t>
                         </t>
                         <t t-elif="data.picking.check_state === 'ready'">
-                            <button class="btn btn-light" t-att-disabled="state.busy" t-on-click="reopen">Seguir leyendo</button>
-                            <button class="btn btn-success btn-lg o_rms_dc_validate" t-att-disabled="state.busy" t-on-click="validate">
-                                <i class="fa fa-check me-2"/>Validar albarán
+                            <button class="btn btn-secondary" t-att-disabled="state.busy" t-on-click="reopen">Seguir leyendo</button>
+                            <button class="btn btn-primary o_rms_dc_validate" t-att-disabled="state.busy" t-on-click="validate">
+                                <i class="fa fa-check me-2"/>Validar
                             </button>
                         </t>
                         <t t-elif="data.picking.state === 'done'">
-                            <button class="btn btn-light o_rms_dc_print" t-on-click="printSerials"><i class="fa fa-print me-2"/>Nº de serie entregados</button>
+                            <button class="btn btn-secondary o_rms_dc_print" t-on-click="printSerials"><i class="fa fa-print me-2"/>Nº de serie entregados</button>
                             <button class="btn btn-primary" t-on-click="back">Volver al albarán</button>
                         </t>
                     </div>
                 </div>
             </t>
+          </Layout>
         </div>
     </t>
 </templates>

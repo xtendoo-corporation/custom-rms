@@ -8,6 +8,16 @@
             <xpath expr="//button[@name='action_confirm']" position="attributes">
                 <attribute name="invisible">state != 'draft' or rms_line_ids</attribute>
             </xpath>
+            <!-- Con equipos de depósito manda la «Situación del depósito»: la barra Borrador/Cedido sobra -->
+            <xpath expr="//field[@name='state'][@widget='statusbar']" position="attributes">
+                <attribute name="invisible">rms_line_ids</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_src_id']" position="attributes">
+                <attribute name="string">Ubicación de origen (inventario)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_dest_id']" position="attributes">
+                <attribute name="string">Ubicación de destino (cliente / externa)</attribute>
+            </xpath>
             <xpath expr="//button[@name='action_confirm']" position="before">
                 <button name="action_rms_prepare_out" type="object" string="Preparar salida con pistola"
                         class="oe_highlight" icon="fa-barcode"
@@ -36,7 +46,7 @@
             <xpath expr="//sheet" position="before">
                 <field name="rms_deposit_overdue" invisible="1"/>
                 <div class="alert alert-warning mb-0" role="alert"
-                     invisible="rms_deposit_state not in ('out', 'partial') or rms_deposit_overdue">
+                     invisible="rms_deposit_state not in ('out', 'partial') or rms_deposit_overdue or rms_days_out == 0">
                     Días fuera del equipo que más lleva: <field name="rms_days_out" class="oe_inline fw-bold"/>
                 </div>
                 <div class="alert alert-danger mb-0" role="alert"

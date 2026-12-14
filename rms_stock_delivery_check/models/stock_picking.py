@@ -609,10 +609,24 @@ class StockPicking(models.Model):
                         picking.picking_type_id.name))
         return super().button_validate()
 
+    def action_rms_reset_check(self):
+        """Abre la confirmación para anular el checklist (acción del menú ⚙)."""
+        self.ensure_one()
+        self._rms_require_manager()
+        if self.rms_check_state in ('none', 'done') or self.state in ('done', 'cancel'):
+            raise UserError(_("Este albarán no tiene un checklist abierto que anular."))
+        return {
+            'type': 'ir.actions.act_window', 'name': _("Anular checklist"),
+            'res_model': 'rms.check.reset.wizard', 'view_mode': 'form', 'target': 'new',
+            'context': {'default_picking_id': self.id},
+        }
+
     def action_rms_skip_check(self):
         """Abre la ventana que pide el motivo para validar sin checklist."""
         self.ensure_one()
         self._rms_require_manager()
+        if not self.rms_check_mandatory or self.state in ('draft', 'done', 'cancel'):
+            raise UserError(_("Este albarán no necesita saltarse el checklist: se valida con normalidad."))
         return {
             'type': 'ir.actions.act_window', 'name': _("Validar sin checklist"),
             'res_model': 'rms.check.skip.wizard', 'view_mode': 'form', 'target': 'new',
@@ -787,3 +801,15 @@ class RmsCheckSkipWizard(models.TransientModel):
     def action_confirm(self):
         self.ensure_one()
         return self.picking_id._rms_validate_skipping_check(self.reason)
+
+
+class RmsCheckResetWizard(models.TransientModel):
+    _name = 'rms.check.reset.wizard'
+    _description = 'Anular checklist'
+
+    picking_id = fields.Many2one('stock.picking', string='Albarán', required=True, readonly=True)
+
+    def action_confirm(self):
+        self.ensure_one()
+        self.picking_id.rms_check_reset()
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
