@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<odoo noupdate="1">
+    <!-- Programa en la cola del SII las facturas contabilizadas que no se
+         enviaron (p. ej. las anteriores a pasar la compañía a método
+         «Automático»). El envío real lo hace el cron estándar
+         «Send Invoices to SII» (l10n_es_aeat_sii_oca). Solo actúa sobre las
+         compañías con sii_method = auto. -->
+    <record id="ir_cron_rms_sii_schedule_pending" model="ir.cron">
+        <field name="name">RMS SII: programar facturas pendientes de enviar</field>
+        <field name="model_id" ref="account.model_account_move" />
+        <field name="state">code</field>
+        <field name="code">model._cron_rms_sii_schedule_pending()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+    </record>
+</odoo>
