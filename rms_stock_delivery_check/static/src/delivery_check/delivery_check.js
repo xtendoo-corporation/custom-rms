@@ -7,7 +7,7 @@ import { standardActionServiceProps } from "@web/webclient/actions/action_servic
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { useSetupAction } from "@web/search/action_hook";
 import { Layout } from "@web/search/layout";
-import { Component, onMounted, onWillUnmount, useRef, useState } from "@odoo/owl";
+import { Component, onMounted, onWillUnmount, useEffect, useRef, useState } from "@odoo/owl";
 import {
     BurstReader, QtyWriter, ScanAudio, ScanQueue, actionErrorText, callAction, errorKind, sendRpc,
 } from "@rms_scan_queue/scan_queue";
@@ -130,6 +130,11 @@ export class DeliveryCheck extends Component {
 
         // Las migas de pan estándar no dejan salir con lecturas sin enviar.
         useSetupAction({ beforeLeave: () => !(this.canScan && this.queue.blocked("salir")) });
+
+        // La casilla solo existe cuando llegan los datos: el foco va cuando aparece
+        // (con la pistola física hay que poder leer sin tocar la pantalla).
+        useEffect((el, can) => { if (el && can) { this._focusInput(); } },
+            () => [this.inputRef.el, this.canScan]);
 
         onMounted(async () => {
             window.addEventListener("keydown", this._onGlobalKeydown, true);

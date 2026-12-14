@@ -67,8 +67,9 @@ $rms-purple-text: var(--bs-primary-text-emphasis, #2d1e29);
         gap: 8px;
         padding: 8px 10px 4px;
     }
+    .o_rms_dc_input { min-height: 48px; }  // tamaño táctil del iPad
     .o_rms_dc_input::placeholder { font-family: var(--bs-body-font-family); }
-    .o_rms_dc_add, .o_rms_dc_pick { white-space: nowrap; }
+    .o_rms_dc_add, .o_rms_dc_pick { white-space: nowrap; min-height: 48px; }
 
     .o_rms_dc_error {
         flex: 0 0 auto;
@@ -113,7 +114,7 @@ $rms-purple-text: var(--bs-primary-text-emphasis, #2d1e29);
         border-left: 1px solid var(--border-color, #dee2e6);
         padding-left: 10px;
     }
-    .o_rms_dc_feed_toggle { text-decoration: none; display: block; text-align: left; }
+    .o_rms_dc_feed_toggle { text-decoration: none; display: block; text-align: left; min-height: 44px; }
     .o_rms_dc_side_title {
         font-size: 0.8rem;
         font-weight: 700;
@@ -165,8 +166,9 @@ $rms-purple-text: var(--bs-primary-text-emphasis, #2d1e29);
     .o_rms_dc_units, .o_rms_dc_feed, .o_rms_dc_outside { list-style: none; margin: 0; padding: 0; }
     .o_rms_dc_unit {
         display: flex;
+        flex-wrap: wrap;  // en iPad el mensaje ámbar baja a su línea en vez de quedar en una columna de una palabra
         align-items: center;
-        gap: 8px;
+        gap: 4px 8px;
         min-height: 46px;
         padding: 4px 8px;
         border-top: 1px solid rgba(0, 0, 0, 0.06);
@@ -184,10 +186,10 @@ $rms-purple-text: var(--bs-primary-text-emphasis, #2d1e29);
     .o_rms_dc_unit_missing { color: $rms-grey; border-left: 4px dashed var(--bs-border-color, #ced4da); font-style: italic; }
     .o_rms_dc_unit_icon { flex: 0 0 1.4rem; text-align: center; }
     .o_rms_dc_unit_serial { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; white-space: nowrap; }
-    .o_rms_dc_unit_msg { flex: 1 1 auto; min-width: 0; font-size: 0.85rem; font-weight: 600; color: $rms-warn-text; }
+    .o_rms_dc_unit_msg { flex: 1 1 14rem; min-width: 0; font-size: 0.85rem; font-weight: 600; color: $rms-warn-text; }
     .o_rms_dc_a_approved .o_rms_dc_unit_msg { color: $rms-ok-text; }
     .o_rms_dc_a_rejected .o_rms_dc_unit_msg { color: $rms-grey; }
-    .o_rms_dc_unit_actions { display: flex; flex: 0 0 auto; gap: 6px; .btn { min-height: 36px; white-space: nowrap; } .fa { color: inherit !important; } }
+    .o_rms_dc_unit_actions { display: flex; flex: 0 0 auto; gap: 6px; margin-left: auto; .btn { min-height: 44px; min-width: 44px; white-space: nowrap; } .fa { color: inherit !important; } }
 
     .o_rms_dc_feed_row {
         display: flex;
@@ -244,6 +246,7 @@ $rms-purple-text: var(--bs-primary-text-emphasis, #2d1e29);
         .o_rms_dc_side { border-left: 0; padding-left: 0; }
         .o_rms_dc_counters { flex-wrap: wrap; }
         .o_rms_dc_footer { flex-direction: column; align-items: stretch; }
+        .o_rms_dc_footer_btns { justify-content: flex-end; }
     }
 }
 
@@ -261,3 +264,9 @@ $rms-purple-text: var(--bs-primary-text-emphasis, #2d1e29);
     .o_rms_dc .o_rms_dc_bar { flex-wrap: wrap; }
     .o_rms_dc .o_rms_dc_title { flex: 1 1 14rem; }
 }
+
+// Diálogos de depósito (enviar, vender, volver): botones y filas tocables en el iPad.
+.modal:has(.o_rms_touch_dialog) .modal-footer .btn { min-height: 44px; }
+.o_rms_touch_dialog .o_list_renderer .o_data_row > td { padding-block: 0.6rem; }
+// El interruptor de Odoo mide 28×14 px: en el iPad se agranda para acertar con el dedo.
+.o_rms_touch_dialog .o_boolean_toggle .form-check-input { font-size: 1.75rem; margin: 0; }

@@ -5,7 +5,7 @@
         <field name="name">rms.order.deposit.wizard.form</field>
         <field name="model">rms.order.deposit.wizard</field>
         <field name="arch" type="xml">
-            <form string="Enviar a depósito">
+            <form string="Enviar a depósito" class="o_rms_touch_dialog">
                 <field name="order_id" invisible="1"/>
                 <field name="picking_id" invisible="1"/>
                 <group>
@@ -40,7 +40,7 @@
         <field name="name">rms.order.deposit.resolve.form</field>
         <field name="model">rms.order.deposit.resolve</field>
         <field name="arch" type="xml">
-            <form string="Depósito del pedido">
+            <form string="Depósito del pedido" class="o_rms_touch_dialog">
                 <field name="mode" invisible="1"/>
                 <group>
                     <group><field name="order_id" readonly="1"/></group>
