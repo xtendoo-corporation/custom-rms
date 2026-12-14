@@ -1,6 +1,8 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import html_escape
+from markupsafe import Markup
+
+from odoo.tools import html_escape  # noqa: F401
 
 
 class RmsUnitComponent(models.Model):
@@ -144,9 +146,10 @@ class RmsUnitComponent(models.Model):
     def _post_change(self, text):
         """Publica el cambio en el chatter del contenedor y de la pieza (si tiene lote)."""
         self.ensure_one()
-        body = '%s <i>(%s, %s)</i>' % (
-            html_escape(text), html_escape(self.env.user.name),
-            html_escape(fields.Datetime.to_string(fields.Datetime.now())))
+        # Markup: si no, el chatter escapa el HTML y enseña «<i>» como texto.
+        body = Markup('%s <i>(%s, %s)</i>') % (
+            text, self.env.user.name,
+            fields.Datetime.to_string(fields.Datetime.context_timestamp(self, fields.Datetime.now()))[:16])
         lots = self.container_lot_id | self.lot_id
         for lot in lots:
             lot.sudo().message_post(body=body)
