@@ -120,6 +120,12 @@ class TestDepositFromOrder(DepositSaleCommon):
         self.assertFalse(self._dep(order))
         self.assertFalse(order.order_line.route_ids)
         self.assertFalse(normal.rms_check_scan_ids.filtered(lambda s: not s.undone))
+        # la entrega que se quedó vacía no queda en borrador ni con lecturas colgando
+        self.assertFalse(self.env['stock.picking'].search([
+            ('picking_type_id.rms_deposit_kind', '=', 'sale'), ('partner_id', '=', self.partner.id),
+            ('state', '=', 'draft')]))
+        self.assertFalse(self.env['rms.delivery.scan'].search([
+            ('lot_id', 'in', self.lots[:2].ids), ('undone', '=', False), ('picking_id.state', 'not in', ('done', 'cancel'))]))
         # bucle: se vuelve a mandar una unidad a depósito (otro depósito del mismo pedido)
         env2, cession2 = self._send(order, ('T-3',))
         self._finish(env2)

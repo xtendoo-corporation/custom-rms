@@ -195,6 +195,7 @@ class SaleOrder(models.Model):
             open_lots = order._rms_open_lots()
             normal, deposit = order._rms_normal_moves(), order._rms_deposit_moves()
             changed = False
+            emptied = self.env['stock.picking']
             for product in set(open_lots) | set(deposit.product_id):
                 norm = normal.filtered(lambda m, p=product: m.product_id == p)
                 dep = deposit.filtered(lambda m, p=product: m.product_id == p)
@@ -203,22 +204,23 @@ class SaleOrder(models.Model):
                 current = sum(dep.mapped('product_uom_qty'))
                 if desired > current:
                     location = open_lots[product][0][1]
-                    order._rms_shift_moves(norm, desired - current, location)
+                    emptied |= order._rms_shift_moves(norm, desired - current, location)
                     changed = True
                 elif desired < current:
-                    order._rms_shift_moves(dep, current - desired, False)
+                    emptied |= order._rms_shift_moves(dep, current - desired, False)
                     changed = True
             order._rms_update_line_routes()
             order._rms_preselect_lots(open_lots)
-            order._rms_drop_empty_pickings()
+            order._rms_drop_empty_pickings(emptied)
             if changed:
                 order.message_post(body=_("La entrega del pedido se ha ajustado a lo que hay en depósito."))
 
     def _rms_shift_moves(self, moves, qty, location):
         """Pasa `qty` unidades de `moves` a salir de `location` (DEP/VTA) o, si `location` es falso, a su sitio
-        normal (almacén). Parte la línea si hace falta."""
+        normal (almacén). Parte la línea si hace falta. Devuelve las entregas que se han quedado sin líneas."""
         self.ensure_one()
         Move = self.env['stock.move'].sudo()
+        emptied = self.env['stock.picking']
         remaining = qty
         for move in moves.sorted('id'):
             if remaining <= 0:
@@ -231,6 +233,7 @@ class SaleOrder(models.Model):
                 piece._action_confirm(merge=False)
             remaining -= take
             piece._do_unreserve()
+            origin = piece.picking_id
             if location:
                 ptype = self.env['stock.warehouse']._rms_deposit_warehouse(self.company_id)._rms_deposit_type('sale')
                 picking = self._rms_target_picking(piece, ptype, location)
@@ -247,6 +250,9 @@ class SaleOrder(models.Model):
             piece._action_assign()
             if piece.picking_id.state == 'draft':
                 piece.picking_id.action_confirm()
+            if origin and not origin.move_ids:
+                emptied |= origin
+        return emptied
 
     def _rms_target_picking(self, move, ptype, source):
         """Entrega pendiente del pedido de ese tipo (se crea si no hay) a la que pasar la línea."""
@@ -309,12 +315,13 @@ class SaleOrder(models.Model):
                     taken |= lot
                     need -= 1
 
-    def _rms_drop_empty_pickings(self):
-        """Una entrega que se quedó sin líneas porque todo pasó a (o volvió de) depósito se borra."""
+    def _rms_drop_empty_pickings(self, pickings):
+        """Una entrega que se quedó sin líneas porque todo pasó a (o volvió de) depósito se borra (con sus
+        lecturas): ya no pertenece al pedido y quedaría en borrador, vacía."""
         self.ensure_one()
-        empty = self.picking_ids.filtered(lambda p: p.state == 'draft' and not p.move_ids)
+        empty = pickings.sudo().filtered(lambda p: p.state == 'draft' and not p.move_ids)
         if empty:
-            empty.sudo().unlink()
+            empty.unlink()
 
 
 class StockPicking(models.Model):
