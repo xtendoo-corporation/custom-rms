@@ -448,6 +448,28 @@ class RmsStockCountScan(models.Model):
             sage_result = self._classify_from_sage(operator, serial, base, brand_note)
             if sage_result:
                 return sage_result
+            key = normalize_serial(serial)
+            if key:
+                domain = [
+                    ("session_id", "=", operator.session_id.id), ("scan_type", "=", "serial"),
+                    ("ignored", "=", False), ("product_id", "!=", False),
+                    # Solo altas: si ya está emparejada (o sugerida) con una
+                    # línea de Sage, la hereda _classify_similar más abajo.
+                    ("sage_match_state", "not in", ["confirmed", "suggested"]),
+                ]
+                previous = self.search(domain + [("serial_normalized", "=", key)], limit=1)
+                if not previous:
+                    previous = self.search(domain + [("serial_normalized", "in", serial_alternatives(key))], limit=1)
+                if previous:
+                    return dict(
+                        base, scan_type="serial", product_id=previous.product_id.id, lot_name=serial,
+                        is_new_lot=previous.is_new_lot or not previous.lot_id, quantity=1.0,
+                        _session_serial_match=True,
+                        message="%s · nº %s ya leído por %s el %s (no está en Sage)" % (
+                            previous.product_id.display_name, serial,
+                            previous.operator_id.name or previous.operator_id.user_id.name,
+                            fields.Datetime.context_timestamp(self, previous.scanned_at).strftime("%d/%m")),
+                    )
 
         if camera:
             return dict(base, scan_type="unknown", lot_name=serial, quantity=0.0,
@@ -738,6 +760,7 @@ class RmsStockCountScan(models.Model):
             return {"status": "empty", "scan": False, "state": operator._scanner_state() if not self.env.context.get("sage_batch") else None}
 
         vals = dict(classification) if classification is not None else self._classify(operator, code)
+        session_serial_match = vals.pop("_session_serial_match", False)
 
         # Un número de serie es una unidad: si ESTE operario ya lo ha
         # leído, no se vuelve a contar. Que lo lea otro operario es justo
@@ -749,7 +772,8 @@ class RmsStockCountScan(models.Model):
                     ("operator_id", "=", operator.id),
                     ("scan_type", "=", "serial"),
                     ("product_id", "=", product.id),
-                    ("serial_normalized", "=", normalize_serial(vals["lot_name"])),
+                    ("serial_normalized", "in", [normalize_serial(vals["lot_name"])] +
+                     (serial_alternatives(normalize_serial(vals["lot_name"])) if session_serial_match else [])),
                     ("ignored", "=", False),
                 ], limit=1)
                 chosen_state = self.env["product.state"].browse(
