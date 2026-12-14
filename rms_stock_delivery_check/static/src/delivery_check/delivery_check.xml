@@ -191,7 +191,11 @@
                     <span class="o_rms_dc_status" t-esc="statusText"/>
                     <div class="o_rms_dc_footer_btns">
                         <t t-if="data.editable">
-                            <button class="btn btn-primary o_rms_dc_finish" t-att-disabled="state.busy" t-on-click="finish">He terminado</button>
+                            <button t-if="data.picking.one_step" class="btn btn-primary o_rms_dc_validate o_rms_dc_onestep"
+                                    t-att-disabled="state.busy" t-on-click="finishAndValidate">
+                                <i class="fa fa-check me-2"/>Validar
+                            </button>
+                            <button t-else="" class="btn btn-primary o_rms_dc_finish" t-att-disabled="state.busy" t-on-click="finish">He terminado</button>
                         </t>
                         <t t-elif="data.picking.check_state === 'pending_admin'">
                             <t t-if="data.is_manager">

@@ -166,6 +166,26 @@ class SaleOrder(models.Model):
             deposit=cession.name, picking=picking.name, lots=', '.join(lots.mapped('name'))))
         return picking
 
+    def _rms_send_and_validate(self, lots):
+        """Enviar a depósito sin pasar por el checklist cuando todas las series salen en verde (marcarlas en la
+        oficina basta). Si alguna sale en ámbar o en rojo, abre el checklist con todo ya leído. Se valida con
+        permisos de sistema como el resto del alta del depósito; las lecturas, el depósito y el albarán quedan
+        a nombre del usuario."""
+        self.ensure_one()
+        picking = self._rms_send_lots_to_deposit(lots).sudo()
+        scans = picking.rms_check_scan_ids.filtered(lambda s: not s.undone)
+        clean = len(scans) == len(lots) and all(s.result == 'ok' and not s.needs_review for s in scans)
+        if clean:
+            result = picking.rms_check_finish_and_validate()
+            if result['status'] == 'done':
+                cession = picking.rms_cession_id
+                return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+                    'title': cession.name, 'type': 'success',
+                    'message': _("%(n)s equipo(s) en casa de %(partner)s.", n=len(lots),
+                                 partner=self.partner_id.display_name),
+                    'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}}}
+        return picking.action_open_delivery_check()
+
     def _rms_release_lots(self, lots):
         """Los nº de serie que se mandan a depósito ya no se leen en la entrega normal del pedido."""
         self.ensure_one()
@@ -389,8 +409,7 @@ class RmsOrderDepositWizard(models.TransientModel):
     def action_confirm(self):
         self.ensure_one()
         lots = self.line_ids.filtered('selected').lot_id
-        picking = self.order_id._rms_send_lots_to_deposit(lots)
-        return picking.action_open_delivery_check()
+        return self.order_id._rms_send_and_validate(lots)
 
 
 class RmsOrderDepositPick(models.TransientModel):

@@ -54,7 +54,10 @@ class RmsDepositSerialPick(models.TransientModel):
     _order = 'product_id, date_out, lot_id'
 
     wizard_id = fields.Many2one('rms.deposit.serial.wizard', string='Asistente', ondelete='cascade', index=True)
-    picking_id = fields.Many2one('stock.picking', string='Albarán', required=True, ondelete='cascade', index=True)
+    resolve_id = fields.Many2one('rms.order.deposit.resolve', string='Resolver desde el pedido', ondelete='cascade',
+                                 index=True)
+    cession_id = fields.Many2one('stock.cession', string='Depósito', ondelete='cascade')
+    picking_id = fields.Many2one('stock.picking', string='Albarán', ondelete='cascade', index=True)
     selected = fields.Boolean(string='Marcar')
     product_id = fields.Many2one('product.product', string='Producto', readonly=True)
     lot_id = fields.Many2one('stock.lot', string='Nº de serie', readonly=True)

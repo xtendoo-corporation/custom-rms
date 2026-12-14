@@ -319,7 +319,7 @@ export class DeliveryCheck extends Component {
                 return "Albarán validado con los nº de serie leídos.";
             default:
                 if (!counters.missing && !counters.amber && !counters.unreviewed) {
-                    return "Todo leído. Pulsa «He terminado».";
+                    return data.picking.one_step ? "Todo leído. Pulsa «Validar»." : "Todo leído. Pulsa «He terminado».";
                 }
                 return "Lee con la pistola el nº de serie de cada caja.";
         }
@@ -370,6 +370,29 @@ export class DeliveryCheck extends Component {
         const result = await this._do("rms_check_finish");
         if (result) {
             this.state.banner = null;
+        }
+    }
+
+    // Depósitos (DEP/ENV, DEP/VTA, DEP/VUE): «He terminado» + «Validar» en un paso. Con todo en verde valida;
+    // con ámbar o faltas sin autorización pasa al administrador. Si sale incompleto (parcial) se confirma antes.
+    async finishAndValidate() {
+        if (this.queue.blocked("validar") || this._qtyPending()) {
+            return;
+        }
+        const data = this.state.data;
+        const run = async () => {
+            const result = await this._do("rms_check_finish_and_validate");
+            if (result) {
+                this.state.banner = null;
+            }
+        };
+        if (data.counters.missing && !data.counters.amber) {
+            this._confirm(
+                "Validar",
+                `Salen ${this.fmt(data.counters.read)} de ${this.fmt(data.counters.total)} unidades; el resto sigue en casa del cliente. ¿Validar?`,
+                "Validar", run);
+        } else {
+            await run();
         }
     }
 

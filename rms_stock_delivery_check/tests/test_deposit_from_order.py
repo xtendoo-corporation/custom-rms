@@ -29,7 +29,9 @@ class TestDepositFromOrder(DepositSaleCommon):
 
     def _finish(self, picking, partial=None):
         status = picking.rms_check_finish()['status']
-        if partial:
+        if partial and picking.picking_type_id.rms_deposit_kind == 'sale':
+            self.assertEqual(status, 'ready')  # lo que no se compra sigue en depósito: sin administrador
+        elif partial:
             self.assertEqual(status, 'pending_admin')
             picking.rms_check_decide_partial(partial)
         else:
@@ -190,10 +192,11 @@ class TestDepositFromOrder(DepositSaleCommon):
         self.assertEqual(rows.lot_id, self.lots)
         self.assertEqual(set(rows.location_id.ids), {self.stock.id})
         self.assertEqual(wizard.selected_count, 1)  # marcados de entrada: solo lo que pide el pedido
-        # confirmar el diálogo con lo marcado de entrada crea el depósito y abre el checklist
+        # confirmar el diálogo con lo marcado de entrada (todo en verde) crea el depósito y lo valida
         result = wizard.action_confirm()
-        self.assertEqual(result['tag'], 'rms_stock_delivery_check.checklist')
+        self.assertEqual(result['tag'], 'display_notification')
         self.assertEqual(order.rms_cession_ids.rms_sale_order_id, order)
+        self.assertEqual(order.rms_cession_ids.picking_id.state, 'done')
 
     def test_07_desde_la_entrega_pendiente(self):
         order = self._order(2)

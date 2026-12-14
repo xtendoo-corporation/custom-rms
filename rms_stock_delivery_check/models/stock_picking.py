@@ -420,7 +420,7 @@ class StockPicking(models.Model):
                 "Falta marcar «Revisado» en %(n)s equipo(s) Ex-Demo / 2ª mano: %(serials)s",
                 n=len(summary['unreviewed']), serials=', '.join(summary['unreviewed'].mapped('lot_id.name'))))
         vals = {'rms_check_finished_by_id': self.env.uid, 'rms_check_finished_at': fields.Datetime.now()}
-        partial_ok = self.rms_check_kind == 'deposit_return'  # lo que no vuelve sigue en el cliente
+        partial_ok = self._rms_partial_ok()
         if summary['pending'] or (summary['missing'] and not partial_ok):
             self.sudo().write(dict(vals, rms_check_state='pending_admin', rms_check_partial=False))
             lines = [escape(_("%(serial)s: %(why)s", serial=s.lot_id.name or s.code, why=s.message or ''))
@@ -435,6 +435,21 @@ class StockPicking(models.Model):
             self.sudo().write(dict(vals, rms_check_state='ready'))
             status = 'ready'
         return {'status': status, 'state': self.rms_check_get_state()}
+
+    def _rms_partial_ok(self):
+        """Entregas donde faltar unidades no es una incidencia (no pasan al administrador): la vuelta de un depósito
+        (lo que no vuelve sigue en el cliente) y la venta desde un depósito (lo que no compra sigue allí)."""
+        self.ensure_one()
+        return self.rms_check_kind == 'deposit_return' or self.picking_type_id.rms_deposit_kind == 'sale'
+
+    def rms_check_finish_and_validate(self):
+        """«Validar» en un paso: «He terminado» y, si queda listo (todo verde), valida en la misma llamada.
+        Con ámbar o unidades que faltan sin poder salir, pasa al administrador como siempre. No sustituye a
+        ``rms_check_finish`` ni a ``rms_check_validate``: los llama."""
+        result = self.rms_check_finish()
+        if result['status'] != 'ready':
+            return result
+        return self.rms_check_validate()
 
     def rms_check_reopen(self):
         """Volver a leer. Desde «pendiente de administrador» solo lo devuelve
@@ -536,14 +551,16 @@ class StockPicking(models.Model):
             raise UserError(_("Este albarán ya está cerrado."))
         self._rms_sync_packs()
         summary = self._rms_summary()
-        partial_ok = self.rms_check_kind == 'deposit_return'
+        partial_ok = self._rms_partial_ok()
         if summary['pending'] or summary['unreviewed'] or not summary['read'] or (
                 summary['missing'] and not (self.rms_check_partial or partial_ok)):
             self.sudo().rms_check_state = 'in_progress'
             raise UserError(_("El checklist ha cambiado y ya no está completo. Vuelve a pulsar «He terminado»."))
         self._rms_apply_scans()
         context = {'rms_check_validated': True, 'skip_backorder': True, 'skip_sms': True}
-        if summary['missing'] and (partial_ok or self.rms_check_partial == 'no_backorder'):
+        # Vuelta: lo que no vuelve sigue en el cliente y no queda nada pendiente. Venta desde depósito: lo que no se
+        # compra sigue en el depósito y su resto queda como entrega pendiente (backorder), que se cuadra sola.
+        if summary['missing'] and (self.rms_check_kind == 'deposit_return' or self.rms_check_partial == 'no_backorder'):
             context['picking_ids_not_to_backorder'] = self.ids
         self.with_context(**context).button_validate()
         if self.state != 'done':
@@ -768,6 +785,8 @@ class StockPicking(models.Model):
                 'company': self.company_id.name,
                 'source': self.location_id.display_name,
                 'can_pick_serials': self.rms_can_pick_serials,
+                # D4: solo en las operaciones de depósito; las salidas normales a cliente (OUT) siguen en dos pasos
+                'one_step': bool(self.rms_deposit_role or self.picking_type_id.rms_deposit_kind),
             },
             'is_manager': self._rms_is_manager(),
             'editable': editable,

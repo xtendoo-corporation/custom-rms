@@ -13,3 +13,5 @@ access_rms_check_reset_wizard_manager,rms.check.reset.wizard manager,model_rms_c
 access_rms_deposit_serial_wizard_user,rms.deposit.serial.wizard user,model_rms_deposit_serial_wizard,stock.group_stock_user,1,1,1,1
 access_rms_order_deposit_wizard_user,rms.order.deposit.wizard user,model_rms_order_deposit_wizard,stock.group_stock_user,1,1,1,1
 access_rms_order_deposit_wizard_sale,rms.order.deposit.wizard sale,model_rms_order_deposit_wizard,sales_team.group_sale_salesman,1,1,1,1
+access_rms_order_deposit_resolve_user,rms.order.deposit.resolve user,model_rms_order_deposit_resolve,stock.group_stock_user,1,1,1,1
+access_rms_order_deposit_resolve_sale,rms.order.deposit.resolve sale,model_rms_order_deposit_resolve,sales_team.group_sale_salesman,1,1,1,1
