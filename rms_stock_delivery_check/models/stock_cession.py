@@ -1,11 +1,12 @@
 import operator
 from datetime import timedelta
 
-from odoo import _, api, fields, models
+from odoo import _, api, fields, models, tools
 from odoo.exceptions import UserError
 
 ALERT_DAYS_PARAM = 'rms_stock_delivery_check.deposit_alert_days'
 DEFAULT_ALERT_DAYS = 30
+NOTE_CHARS = 40
 OPERATORS = {'>': operator.gt, '>=': operator.ge, '<': operator.lt, '<=': operator.le, '=': operator.eq,
              '!=': operator.ne}
 
@@ -40,7 +41,35 @@ class StockCession(models.Model):
     rms_deposit_overdue = fields.Boolean(
         string='Depósito largo', compute='_compute_rms_deposit_overdue', search='_search_rms_deposit_overdue',
         help="Hay equipos fuera desde hace más días de los configurados para avisar.")
+    rms_deposit_kind = fields.Selection([
+        ('sale', 'Material para venta'),
+        ('loan', 'Préstamo (se devuelve)'),
+    ], string='Tipo de depósito', default='loan', tracking=True, copy=True,
+        help="Sustituye a las series A/B de Sage: «Material para venta» se deja al cliente para que lo compre; "
+             "«Préstamo» tiene que volver. Los depósitos anteriores a esta marca quedan sin valor (no cambia "
+             "nada de su funcionamiento) y se pide al editarlos.")
+    rms_last_note = fields.Char(
+        string='Última nota', compute='_compute_rms_last_note', store=True,
+        help="Primeros caracteres de la última nota interna del chatter (p. ej. «LP» = préstamo largo plazo).")
     rms_alert_date = fields.Datetime(string='Último aviso de depósito largo', copy=False, readonly=True)
+
+    @api.depends('message_ids')
+    def _compute_rms_last_note(self):
+        note = self.env.ref('mail.mt_note')
+        Message = self.env['mail.message'].sudo()
+        for cession in self:
+            msg = Message.search([
+                ('model', '=', 'stock.cession'), ('res_id', '=', cession.id), ('subtype_id', '=', note.id),
+                ('message_type', '=', 'comment')], order='id desc', limit=1) if cession.id else Message
+            text = tools.html2plaintext(msg.body or '').strip() if msg else ''
+            text = ' '.join(text.split())
+            cession.rms_last_note = (text[:NOTE_CHARS] + '…') if len(text) > NOTE_CHARS else text
+
+    def message_post(self, **kwargs):
+        # mail.message apunta con res_id (Many2oneReference): el ORM no dispara el recálculo del almacenado
+        message = super().message_post(**kwargs)
+        self._compute_rms_last_note()
+        return message
 
     def _rms_done_lines(self, role):
         """Líneas hechas de los albaranes de salida («out») o de vuelta («return») de este depósito."""

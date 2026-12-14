@@ -28,6 +28,7 @@
                        decoration-success="rms_deposit_state in ('returned', 'closed')"/>
                 <field name="rms_out_count" invisible="rms_deposit_state in ('draft', 'preparing', 'cancel')"/>
                 <field name="rms_days_out" invisible="rms_deposit_state not in ('out', 'partial')"/>
+                <field name="rms_deposit_kind" widget="radio" required="1"/>
             </xpath>
             <xpath expr="//sheet" position="before">
                 <field name="rms_deposit_overdue" invisible="1"/>
@@ -101,6 +102,8 @@
                 <field name="name"/>
                 <field name="date"/>
                 <field name="partner_id" string="Cliente"/>
+                <field name="rms_deposit_kind" optional="show"/>
+                <field name="rms_last_note" string="Última nota" optional="show"/>
                 <field name="rms_out_count" sum="Unidades fuera"/>
                 <field name="rms_days_out"/>
                 <field name="rms_deposit_overdue" column_invisible="1"/>
@@ -120,14 +123,20 @@
             <search>
                 <field name="name"/>
                 <field name="partner_id" string="Cliente"/>
+                <field name="rms_last_note" string="Última nota"/>
                 <filter name="outside" string="Con material fuera" domain="[('rms_deposit_state', 'in', ('out', 'partial'))]"/>
                 <filter name="overdue" string="Más días de los del aviso (depósito largo)"
                         domain="[('rms_deposit_overdue', '=', True)]"/>
+                <filter name="kind_sale" string="Material para venta" domain="[('rms_deposit_kind', '=', 'sale')]"/>
+                <filter name="kind_loan" string="Préstamos (se devuelven)" domain="[('rms_deposit_kind', '=', 'loan')]"/>
+                <filter name="kind_none" string="Sin marcar" domain="[('rms_deposit_kind', '=', False)]"/>
+                <separator/>
                 <filter name="drafts" string="Sin salir todavía" domain="[('rms_deposit_state', 'in', ('draft', 'preparing'))]"/>
                 <filter name="returned" string="Devueltos" domain="[('rms_deposit_state', '=', 'returned')]"/>
                 <filter name="closed" string="Vendidos / regularizados" domain="[('rms_deposit_state', '=', 'closed')]"/>
                 <group>
                     <filter name="by_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
+                    <filter name="by_kind" string="Tipo de depósito" context="{'group_by': 'rms_deposit_kind'}"/>
                     <filter name="by_state" string="Situación" context="{'group_by': 'rms_deposit_state'}"/>
                 </group>
             </search>
