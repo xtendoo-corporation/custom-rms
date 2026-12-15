@@ -128,6 +128,9 @@
                             <span t-if="brand.total" class="o_rms_cs_lcount"><b t-esc="brand.counted"/> de <b t-esc="brand.total"/></span>
                             <span t-if="brand.total and brand.counted >= brand.total" class="o_rms_cs_lpill o_rms_cs_lpill_done"><i class="fa fa-check"/> Completa</span>
                             <span t-elif="brand.total" class="o_rms_cs_lpill o_rms_cs_lpill_left">faltan <b t-esc="brand.total - brand.counted"/></span>
+                            <span t-if="brand.outside" class="o_rms_cs_lpill o_rms_cs_lpill_outside"
+                                  title="Nº de serie leídos en esta nave que no están en su lista de Sage (no están en Sage o Sage los tiene en otro sitio). Salen en rojo o ámbar dentro de su producto.">
+                                +<b t-esc="brand.outside"/> fuera de Sage</span>
                             <span t-if="brand.review" class="o_rms_cs_lpill o_rms_cs_lpill_review" title="Leídos con un estado distinto al de Sage">
                                 ⚠ <t t-esc="brand.review"/> con otro estado</span>
                             <span t-if="brand.qty_total and brand.qty_units !== undefined" class="o_rms_cs_lpill o_rms_cs_lpill_qty"
@@ -157,10 +160,13 @@
                                             <span t-if="product.no_product" class="o_rms_cs_lproduct_flag"> · sin producto en Odoo</span>
                                         </span>
                                         <span t-if="product.review" class="o_rms_cs_lpill o_rms_cs_lpill_review">⚠ <t t-esc="product.review"/></span>
-                                        <span class="o_rms_cs_lcount">
+                                        <span t-if="product.total" class="o_rms_cs_lcount">
                                             <i t-if="product.counted >= product.total" class="fa fa-check"/>
                                             <b t-esc="product.counted"/> de <b t-esc="product.total"/>
                                         </span>
+                                        <span t-if="product.outside" class="o_rms_cs_lpill o_rms_cs_lpill_physical"
+                                              t-att-title="'Equipos leídos de este producto: ' + product.counted + ' de la lista de Sage y ' + product.outside + ' fuera de ella (en rojo o ámbar al abrirlo)'">
+                                            físicas <b t-esc="product.physical"/></span>
                                     </button>
                                     <!-- Nivel 3: nº de serie -->
                                     <ul t-if="ls.openProducts[pkey]" class="o_rms_cs_lserials">
@@ -216,7 +222,22 @@
                                                     </div>
                                                 </li>
                                             </t>
-                                            <li t-if="!group.rows.length" class="o_rms_cs_lempty">Ningún equipo con este filtro.</li>
+                                            <!-- Leídos en la nave y fuera de la lista de Sage: suman a las «físicas». -->
+                                            <li t-foreach="group.outside or []" t-as="out" t-key="'o' + out.id"
+                                                class="o_rms_cs_lserial o_rms_cs_lserial_outside"
+                                                t-att-class="out.in_sage ? 'o_rms_cs_k_wh' : 'o_rms_cs_k_none'" t-att-data-serial="out.serial">
+                                                <div class="o_rms_cs_lserial_main" t-on-click="() => this.toggleListDetail(out, 'o')">
+                                                    <span class="o_rms_cs_row_icon" aria-hidden="true"><t t-if="out.in_sage">!</t><t t-else="">✕</t></span>
+                                                    <span class="o_rms_cs_row_serial" t-esc="out.serial"/>
+                                                    <span class="o_rms_cs_lserial_text o_rms_cs_row_reason" t-esc="out.where"/>
+                                                </div>
+                                                <div t-if="ls.detail === 'o' + out.id" class="o_rms_cs_lserial_detail o_rms_cs_keep_focus">
+                                                    <span>Lo leyó <b t-esc="out.by or 'alguien'"/><t t-if="out.at"> · <t t-esc="out.at"/></t>
+                                                        · recuento <t t-esc="out.sess"/><t t-if="!out.here"> (otro recuento)</t>
+                                                        · cuenta en las físicas de este producto.</span>
+                                                </div>
+                                            </li>
+                                            <li t-if="!group.rows.length and !(group.outside or []).length" class="o_rms_cs_lempty">Ningún equipo con este filtro.</li>
                                             <li t-if="group.total > group.rows.length" class="o_rms_cs_lmore">
                                                 <button class="btn btn-outline-secondary" t-on-click="() => this.listMoreSerials(brand, product)">
                                                     Ver más (quedan <t t-esc="group.total - group.rows.length"/>)</button>

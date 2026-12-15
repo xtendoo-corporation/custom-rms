@@ -223,6 +223,67 @@ class RmsStockCountOperator(models.Model):
              GROUP BY sc.product_id, sc.serial_normalized""",
             self.session_id.id, SQL(" AND ").join(conditions) if conditions else SQL("TRUE"))
 
+    def _list_outside_sql(self, warehouses, flt='all', query='', brand_id=None, key=None):
+        """Lo leído en la nave que NO está en su lista de Sage: nº de serie
+        leídos en cualquier recuento no cancelado de esta nave que no son de
+        ninguna línea de la Lista (no están en Sage, o Sage los tiene en otro
+        almacén o en depósito). Una fila por equipo y producto, con su marca
+        (categoría raíz del producto). Suman a las «físicas» del producto."""
+        sites = sorted(set(warehouses.mapped("site_number")) - {0})
+        conditions = []
+        for word in self._list_words(query):
+            conditions.append(SQL(
+                "(sc.serial_normalized LIKE %s OR regexp_replace(upper(concat_ws(' ', sc.lot_name, pp.default_code, "
+                "pt.name->>'es_ES', pt.name->>'en_US', pc.name, bc.name)), '[^0-9A-Z]', '', 'g') LIKE %s)",
+                "%" + (word.lstrip("0") or word) + "%", "%" + word + "%"))
+        shown = SQL("FALSE") if flt == 'pending' else (SQL(" AND ").join(conditions) if conditions else SQL("TRUE"))
+        where = [SQL("TRUE")]
+        if brand_id is not None:
+            where.append(SQL("o.brand = %s", int(brand_id or 0)))
+        if key:
+            where.append(SQL("o.product_id = %s", int(key[1:])) if key.startswith("p") and key[1:].isdigit()
+                         else SQL("FALSE"))
+        return SQL("""
+            SELECT o.* FROM (
+                SELECT max(sc.id) AS id, sc.product_id, sc.serial_normalized, max(sc.lot_name) AS serial,
+                       COALESCE(NULLIF(split_part(pc.parent_path, '/', 1), '')::int, 0) AS brand,
+                       min(pp.default_code) AS default_code,
+                       min(COALESCE(pt.name->>'es_ES', pt.name->>'en_US')) AS product_name,
+                       string_agg(DISTINCT op.name, ', ') AS operators, max(sc.scanned_at) AS scanned_at,
+                       (array_agg(ss.name ORDER BY sc.scanned_at DESC, sc.id DESC))[1] AS session_name,
+                       bool_or(sc.session_id = %s) AS here,
+                       bool_or(%s) AS shown
+                  FROM rms_stock_count_scan sc
+                  JOIN rms_stock_count_session ss ON ss.id = sc.session_id
+                  JOIN rms_stock_count_operator op ON op.id = sc.operator_id
+                  JOIN product_product pp ON pp.id = sc.product_id
+                  JOIN product_template pt ON pt.id = pp.product_tmpl_id
+                  LEFT JOIN product_category pc ON pc.id = pt.categ_id
+                  LEFT JOIN product_category bc ON bc.id = NULLIF(split_part(pc.parent_path, '/', 1), '')::int
+                  LEFT JOIN stock_location loc ON loc.id = COALESCE(sc.location_id, ss.location_id)
+                  LEFT JOIN stock_warehouse wh ON wh.id = loc.warehouse_id
+                 WHERE ss.state <> 'cancel' AND sc.scan_type = 'serial' AND NOT COALESCE(sc.ignored, FALSE)
+                   AND COALESCE(sc.serial_normalized, '') <> '' AND COALESCE(sc.lot_name, '') <> ''
+                   AND COALESCE(substring(btrim(wh.code) from '[0-9]+$')::int, 0) = ANY(%s)
+                   AND NOT EXISTS (
+                        SELECT 1 FROM rms_sage_stock_line l
+                         WHERE """ + _LIST_SAGE_WHERE + """ AND l.sage_warehouse_id = ANY(%s)
+                           AND (""" + sql_same_serial('l.serial_normalized', 'sc.serial_normalized') + """
+                                OR (sc.sage_match_state = 'confirmed' AND l.serial_normalized = sc.sage_match_key)))
+                 GROUP BY sc.product_id, sc.serial_normalized, pc.parent_path
+            ) o
+             WHERE %s""",
+            self.session_id.id, shown, sites, warehouses.ids, SQL(" AND ").join(where))
+
+    def _list_outside_counts(self, warehouses, flt, query, brand_id=None):
+        """Cuántos equipos fuera de la lista hay por marca (o por producto de
+        una marca) y cuántos se enseñan con el filtro y la búsqueda."""
+        group = "o.brand" if brand_id is None else "o.product_id"
+        self.env.cr.execute(SQL(
+            "SELECT " + group + ", count(*), count(*) FILTER (WHERE o.shown), min(o.default_code), min(o.product_name)"
+            " FROM (%s) o GROUP BY 1", self._list_outside_sql(warehouses, flt, query, brand_id=brand_id)))
+        return {row[0]: row[1:] for row in self.env.cr.fetchall()}
+
     # ------------------------------------------------------------------
     # Datos de cada nivel
     # ------------------------------------------------------------------
@@ -250,6 +311,11 @@ class RmsStockCountOperator(models.Model):
             if show_qty:
                 # Unidades: es lo que se mueve con cada lectura de material suelto.
                 entry.update(qty_units=units, qty_units_counted=units_counted)
+        # Leído en la nave y fuera de su lista: suma a las «físicas».
+        for brand, (outside, outside_shown, _ref, _name) in self._list_outside_counts(warehouses, flt, query).items():
+            entry = brands.setdefault(brand, {"id": brand, "total": 0, "counted": 0, "review": 0, "shown": 0,
+                                              "qty_total": 0, "qty_counted": 0, "qty_shown": 0})
+            entry.update(outside=outside, outside_shown=outside_shown)
         names = {categ.id: categ.name for categ in
                  self.env["product.category"].sudo().browse([b for b in brands if b]).exists()}
         for brand in brands.values():
@@ -264,7 +330,7 @@ class RmsStockCountOperator(models.Model):
             "qty_total": sum(b["qty_total"] for b in rows),
             "qty_counted": sum(b["qty_counted"] for b in rows),
             # Solo las marcas con algo que enseñar con el filtro y la búsqueda.
-            "brands": [b for b in rows if b["shown"] or b["qty_shown"]],
+            "brands": [b for b in rows if b["shown"] or b["qty_shown"] or b.get("outside_shown")],
             "extra_count": 0 if flt == 'pending' else extra,
         }
 
@@ -296,6 +362,20 @@ class RmsStockCountOperator(models.Model):
             "no_product": not row[0],
             "total": row[5], "counted": row[6], "review": row[7],
         } for row in cr.fetchall()]
+        outside = self._list_outside_counts(warehouses, flt, query, brand_id=int(brand_id or 0))
+        for product in products:
+            extra = outside.pop(product["product_id"], None) if product["product_id"] else None
+            product["outside"] = extra[0] if extra else 0
+            product["physical"] = product["counted"] + product["outside"]
+        # Productos que solo tienen equipos fuera de la lista (Sage no tiene
+        # ninguno en esta nave): también salen en su marca.
+        only_outside = [{
+            "key": "p%d" % product_id, "product_id": product_id,
+            "ref": ref or "", "name": name or "", "no_product": False,
+            "total": 0, "counted": 0, "review": 0, "outside": count, "physical": count,
+        } for product_id, (count, shown, ref, name) in outside.items() if product_id and shown]
+        products = sorted(products + only_outside,
+                          key=lambda p: ((p["name"] or "").casefold(), p["ref"] or "")) if only_outside else products
         if qty_by_brand is None:
             qty_by_brand = self._list_qty_rows(warehouses, flt, query)
         qty_rows = qty_by_brand.get(int(brand_id or 0), [])
@@ -336,7 +416,38 @@ class RmsStockCountOperator(models.Model):
              LIMIT %s OFFSET %s""",
             self._list_base(warehouses, flt, query, brand_id=brand_id, key=key), limit, offset))
         rows = self.env.cr.fetchall()
+        outside = []
+        if not offset:
+            self.env.cr.execute(SQL("""
+                SELECT o.id, o.serial, o.serial_normalized, o.operators, o.scanned_at, o.session_name, o.here,
+                       w.code, w.in_deposit, w.partner_name
+                  FROM (%s) o
+                  LEFT JOIN LATERAL (
+                        SELECT COALESCE(sw.code, l.warehouse_code) AS code,
+                               COALESCE(l.in_deposit, FALSE) OR l.stock_kind <> 'stock' AS in_deposit, l.partner_name
+                          FROM rms_sage_stock_line l
+                          LEFT JOIN rms_sage_warehouse sw ON sw.id = l.sage_warehouse_id
+                         WHERE l.is_current AND l.quantity > 0 AND COALESCE(l.serial_normalized, '') <> ''
+                           AND """ + sql_same_serial('l.serial_normalized', 'o.serial_normalized') + """
+                         ORDER BY COALESCE(l.in_deposit, FALSE) OR l.stock_kind <> 'stock', l.id DESC LIMIT 1
+                  ) w ON TRUE
+                 WHERE o.shown
+                 ORDER BY o.serial_normalized, o.id
+                 LIMIT 1000""", self._list_outside_sql(warehouses, flt, query, brand_id=brand_id, key=key)))
+            for r in self.env.cr.fetchall():
+                if not r[7]:
+                    where = "No está en Sage"
+                elif r[8]:
+                    where = "Sage lo tiene en depósito" + (" (%s)" % r[9] if r[9] else "")
+                else:
+                    where = "Sage lo tiene en otro almacén (%s)" % r[7]
+                outside.append({
+                    "id": r[0], "serial": r[1] or "", "norm": r[2] or "", "by": r[3] or "",
+                    "at": self._list_time(r[4]), "sess": r[5] or "", "here": bool(r[6]),
+                    "in_sage": bool(r[7]), "where": where,
+                })
         return {
+            "outside": outside,
             "offset": offset,
             "total": rows[0][14] if rows else 0,
             "rows": [{

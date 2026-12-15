@@ -246,6 +246,9 @@ $rms-l-line: #dee2e6;
     .o_rms_cs_lpill_review { background: $rms-l-warn-bg; color: #664d03; border-color: #f3d58a; font-weight: 600; }
     .o_rms_cs_lpill_qty { background: transparent; color: #495057; border: 1px dashed #adb5bd; }
     .o_rms_cs_lpill_partial { background: $rms-l-warn-bg; color: #664d03; border-color: #f3d58a; }
+    // Físicas: leído de la lista + leído fuera de ella (no está en Sage o está en otro sitio).
+    .o_rms_cs_lpill_physical { background: #e7f1ff; color: #084298; border-color: #9ec5fe; font-weight: 600; }
+    .o_rms_cs_lpill_outside { background: #fff; color: #842029; border-color: #f1aeb5; }
 
     // Altas: leído y no está en Sage.
     .o_rms_cs_lextra > .o_rms_cs_lbrand {

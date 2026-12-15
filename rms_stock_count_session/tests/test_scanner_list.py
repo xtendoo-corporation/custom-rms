@@ -182,6 +182,55 @@ class TestScannerList(TransactionCase):
         self.assertEqual(self._brand(data, self.atlas)['total'], 5)
         self.assertEqual(self.operator.scanner_list_brands('pending')['extra_count'], 0)
 
+    def test_physical_counts_outside_the_list(self):
+        """«Físicas» de un producto: lo leído de su lista de Sage más lo leído
+        en la nave fuera de ella (no está en Sage, otra nave, depósito)."""
+        self._scan('AMP-0001')
+        self.operator.current_product_id = self.amp
+        self._scan('ALTA-9001')                         # no está en Sage
+        self._scan('AMP-MADRID')                        # Sage lo tiene en otra nave
+        self._scan('AMP-DEPOSITO')                      # Sage lo tiene en depósito
+        nuevo = self.env['product.product'].create({
+            'name': 'LISTAT SOLO FUERA', 'default_code': 'LT-NEW', 'categ_id': self.atlas.id,
+            'is_storable': True, 'tracking': 'serial'})
+        self.operator.current_product_id = nuevo
+        self._scan('NEW-0001')                          # producto sin nada en Sage en esta nave
+        data = self.operator.scanner_list_brands()
+        atlas = self._brand(data, self.atlas)
+        self.assertEqual((atlas['total'], atlas['counted'], atlas['outside']), (5, 1, 4))
+        self.assertEqual(data['extra_count'], 2)        # el grupo de altas no cambia
+        products = {p['product_id']: p for p in self.operator.scanner_list_products(self.atlas.id)['products']}
+        amp = products[self.amp.id]
+        self.assertEqual((amp['total'], amp['counted'], amp['outside'], amp['physical']), (3, 1, 3, 4))
+        self.assertEqual((products[nuevo.id]['total'], products[nuevo.id]['physical']), (0, 1))
+        self.assertEqual(products[self.speaker.id]['outside'], 0)
+        outside = {r['serial']: r for r in self._serials(self.amp)['outside']}
+        self.assertEqual(set(outside), {'ALTA-9001', 'AMP-MADRID', 'AMP-DEPOSITO'})
+        self.assertFalse(outside['ALTA-9001']['in_sage'])
+        self.assertIn('otro almacén', outside['AMP-MADRID']['where'])
+        self.assertIn('depósito', outside['AMP-DEPOSITO']['where'])
+        self.assertEqual([r['serial'] for r in self._serials(nuevo)['outside']], ['NEW-0001'])
+        # Releerlo no suma dos veces.
+        luis = self._join(self.session, 'Luis')
+        luis.current_product_id = self.amp
+        self._scan('ALTA-9001', operator=luis)
+        amp = next(p for p in self.operator.scanner_list_products(self.atlas.id)['products']
+                   if p['product_id'] == self.amp.id)
+        self.assertEqual(amp['physical'], 4)
+        # "Solo lo que falta": la cifra sigue, pero los equipos de fuera no se listan.
+        pending = {p['product_id']: p for p in self.operator.scanner_list_products(self.atlas.id, 'pending')['products']}
+        self.assertEqual(pending[self.amp.id]['physical'], 4)
+        self.assertNotIn(nuevo.id, pending)
+        self.assertEqual(self._serials(self.amp, flt='pending')['outside'], [])
+        # Un recuento cancelado no cuenta.
+        other = self.Session.create({'location_id': self.wh['RMS7'].lot_stock_id.id})
+        pedro = self._join(other, 'Pedro')
+        pedro.current_product_id = self.amp
+        self.Scan.scanner_register(pedro.id, 'ALTA-9555', product_state_id=self.states['new'])
+        self.assertEqual(self._brand(self.operator.scanner_list_brands(), self.atlas)['outside'], 5)
+        other.state = 'cancel'
+        self.assertEqual(self._brand(self.operator.scanner_list_brands(), self.atlas)['outside'], 4)
+
     def test_filters(self):
         self._scan('AMP-0001')
         self._scan('GLX-0001')
