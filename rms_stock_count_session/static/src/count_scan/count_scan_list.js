@@ -665,9 +665,10 @@ patch(StockCountScan.prototype, {
     // Atajos: detalle de un equipo, "Imprimir y contar", "Por cantidad"
     // ------------------------------------------------------------------
 
-    toggleListDetail(row) {
+    toggleListDetail(row, prefix = "") {
         const ls = this.state.list;
-        ls.detail = ls.detail === row.id ? null : row.id;
+        const id = prefix ? prefix + row.id : row.id;
+        ls.detail = ls.detail === id ? null : id;
         this._listBackToGun();
     },
 
