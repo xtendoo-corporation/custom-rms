@@ -305,6 +305,38 @@ class TestScannerList(TransactionCase):
         self.assertNotIn(str(SAGE_QTY * 2), text)
         self.assertNotIn('cost', text)
 
+    def test_by_quantity_counted_but_not_in_sage_here(self):
+        """Lo contado por cantidad que Sage no tiene en stock en esta nave
+        (en depósito, en otra nave o en ningún sitio) también sale en la Lista,
+        marcado como «no en Sage», sin cambiar los totales «por cantidad»."""
+        roca = self.env['product.product'].create({
+            'name': 'LISTAT ALTAVOZ ROCA', 'default_code': 'LT-ROCA', 'categ_id': self.atlas.id,
+            'is_storable': True, 'tracking': 'none'})
+        self._line('01', roca, False, warehouse='AL1', quantity=2)                 # otra nave
+        self._line('01', roca, False, quantity=2, deposit=True)                    # en depósito
+        self.assertNotIn('LT-ROCA', [q['ref'] for q in self.operator.scanner_list_products(self.atlas.id)['qty']])
+        self.operator.scanner_qty_count(roca.id, 5, self.states['new'])
+        qty = {q['ref']: q for q in self.operator.scanner_list_products(self.atlas.id)['qty']}
+        self.assertEqual((qty['LT-ROCA']['in_sage'], qty['LT-ROCA']['is_counted'], qty['LT-ROCA']['counted'],
+                          qty['LT-ROCA']['product_id']), (False, True, 5, roca.id))
+        self.assertTrue(qty['LT-CABLE']['in_sage'])
+        atlas = self._brand(self.operator.scanner_list_brands(), self.atlas)
+        self.assertEqual((atlas['qty_total'], atlas['qty_counted']), (1, 0))      # solo lo de Sage
+        # Buscador y filtros.
+        self.assertIn('LT-ROCA', [q['ref'] for q in self.operator.scanner_list_products(self.atlas.id, 'all', 'roca')['qty']])
+        self.assertNotIn('LT-ROCA', [q['ref'] for q in self.operator.scanner_list_products(self.atlas.id, 'all', 'cable')['qty']])
+        self.assertNotIn('LT-ROCA', [q['ref'] for q in self.operator.scanner_list_products(self.atlas.id, 'pending')['qty']])
+        self.assertIn('LT-ROCA', [q['ref'] for q in self.operator.scanner_list_products(self.atlas.id, 'done')['qty']])
+        # Una marca que solo tiene esto también sale.
+        solo = self.env['product.category'].create({'name': 'LISTATEST Solo contado'})
+        piedra = self.env['product.product'].create({
+            'name': 'LISTAT PIEDRA', 'default_code': 'LT-PIEDRA', 'categ_id': solo.id,
+            'is_storable': True, 'tracking': 'none'})
+        self.operator.scanner_qty_count(piedra.id, 3, self.states['new'])
+        self.assertIn(solo.id, [b['id'] for b in self.operator.scanner_list_brands()['brands']])
+        self.assertEqual([q['ref'] for q in self.operator.scanner_list_products(solo.id)['qty']], ['LT-PIEDRA'])
+        self.operator._list_print_data(False, False)                             # el PDF no se rompe
+
     def test_by_quantity_with_sage_quantity_enabled(self):
         """Con el parámetro activado: «N de M», el artículo sigue en "lo que
         falta" hasta completarlo y la marca cuenta unidades."""
