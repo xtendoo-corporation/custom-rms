@@ -312,14 +312,58 @@ class RmsStockCountOperator(models.Model):
              WHERE %s""",
             warehouses.ids, self.session_id.id, shown, sites, SQL(" AND ").join(where))
 
-    def _list_outside_counts(self, warehouses, flt, query, brand_id=None):
+    def _list_outside_rows(self, warehouses, flt, query):
+        """Todo lo leído fuera de la lista de la nave, UNA vez por petición
+        (marcas, productos y nº de serie salen de aquí): con un producto
+        abierto por consulta el refresco de la Lista tardaba segundos."""
+        self.env.cr.execute(SQL("""
+            SELECT o.id, o.product_id, o.brand, o.serial, o.serial_normalized, o.default_code, o.product_name,
+                   o.operators, o.scanned_at, o.session_name, o.here, o.shown
+              FROM (%s) o
+             ORDER BY o.serial_normalized, o.id""", self._list_outside_sql(warehouses, flt, query)))
+        keys = ("id", "product_id", "brand", "serial", "norm", "ref", "name", "by", "at", "sess", "here", "shown")
+        return [dict(zip(keys, row)) for row in self.env.cr.fetchall()]
+
+    def _list_outside_where(self, norms):
+        """Dónde tiene Sage cada nº de serie (normalizado) de fuera de la
+        lista: {nº: texto}. Solo para los equipos que se enseñan."""
+        forms = {}
+        for norm in filter(None, norms):
+            variants = {norm, "SN" + norm}
+            if norm.startswith("SN") and len(norm) > 4:
+                variants.add(norm[2:].lstrip("0") or "0")
+            for variant in variants:
+                forms.setdefault(variant, set()).add(norm)
+        if not forms:
+            return {}
+        self.env.cr.execute(SQL("""
+            SELECT l.serial_normalized, COALESCE(sw.code, l.warehouse_code),
+                   COALESCE(l.in_deposit, FALSE) OR l.stock_kind <> 'stock', l.partner_name
+              FROM rms_sage_stock_line l
+              LEFT JOIN rms_sage_warehouse sw ON sw.id = l.sage_warehouse_id
+             WHERE l.serial_normalized = ANY(%s) AND l.is_current AND l.quantity > 0
+             ORDER BY 3, l.id DESC""", list(forms)))
+        result = {}
+        for serial, code, deposit, partner in self.env.cr.fetchall():
+            text = ("Sage lo tiene en depósito" + (" (%s)" % partner if partner else "")) if deposit \
+                else "Sage lo tiene en otro almacén (%s)" % code
+            for norm in forms.get(serial, ()):
+                result.setdefault(norm, text)       # primero lo que está en stock
+        return result
+
+    def _list_outside_counts(self, warehouses, flt, query, brand_id=None, rows=None):
         """Cuántos equipos fuera de la lista hay por marca (o por producto de
-        una marca) y cuántos se enseñan con el filtro y la búsqueda."""
-        group = "o.brand" if brand_id is None else "o.product_id"
-        self.env.cr.execute(SQL(
-            "SELECT " + group + ", count(*), count(*) FILTER (WHERE o.shown), min(o.default_code), min(o.product_name)"
-            " FROM (%s) o GROUP BY 1", self._list_outside_sql(warehouses, flt, query, brand_id=brand_id)))
-        return {row[0]: row[1:] for row in self.env.cr.fetchall()}
+        una marca) y cuántos se enseñan: {clave: (total, enseñados, ref, nombre)}."""
+        if rows is None:
+            rows = self._list_outside_rows(warehouses, flt, query)
+        counts = {}
+        for row in rows:
+            if brand_id is not None and row["brand"] != int(brand_id or 0):
+                continue
+            key = row["brand"] if brand_id is None else row["product_id"]
+            total, shown, ref, name = counts.get(key, (0, 0, row["ref"], row["name"]))
+            counts[key] = (total + 1, shown + (1 if row["shown"] else 0), ref, name)
+        return counts
 
     # ------------------------------------------------------------------
     # Datos de cada nivel
@@ -328,7 +372,7 @@ class RmsStockCountOperator(models.Model):
     def _list_time(self, value):
         return fields.Datetime.context_timestamp(self, value).strftime("%d/%m %H:%M") if value else ""
 
-    def _list_summary(self, warehouses, flt, query):
+    def _list_summary(self, warehouses, flt, query, outside_rows=None):
         """Nivel 1: marcas con sus totales (N de M) y las altas del recuento."""
         cr = self.env.cr
         cr.execute(SQL("""
@@ -350,7 +394,8 @@ class RmsStockCountOperator(models.Model):
                 # Unidades: es lo que se mueve con cada lectura de material suelto.
                 entry.update(qty_units=units, qty_units_counted=units_counted)
         # Leído en la nave y fuera de su lista: suma a las «físicas».
-        for brand, (outside, outside_shown, _ref, _name) in self._list_outside_counts(warehouses, flt, query).items():
+        for brand, (outside, outside_shown, _ref, _name) in self._list_outside_counts(
+                warehouses, flt, query, rows=outside_rows).items():
             entry = brands.setdefault(brand, {"id": brand, "total": 0, "counted": 0, "review": 0, "shown": 0,
                                               "qty_total": 0, "qty_counted": 0, "qty_shown": 0})
             entry.update(outside=outside, outside_shown=outside_shown)
@@ -382,7 +427,7 @@ class RmsStockCountOperator(models.Model):
             by_brand.setdefault(row[0], []).append(row)
         return by_brand
 
-    def _list_products(self, warehouses, brand_id, flt, query, qty_by_brand=None):
+    def _list_products(self, warehouses, brand_id, flt, query, qty_by_brand=None, outside_rows=None):
         """Nivel 2: productos de una marca (N de M) y sus artículos por cantidad."""
         cr = self.env.cr
         cr.execute(SQL("""
@@ -400,7 +445,7 @@ class RmsStockCountOperator(models.Model):
             "no_product": not row[0],
             "total": row[5], "counted": row[6], "review": row[7],
         } for row in cr.fetchall()]
-        outside = self._list_outside_counts(warehouses, flt, query, brand_id=int(brand_id or 0))
+        outside = self._list_outside_counts(warehouses, flt, query, brand_id=int(brand_id or 0), rows=outside_rows)
         for product in products:
             extra = outside.pop(product["product_id"], None) if product["product_id"] else None
             product["outside"] = extra[0] if extra else 0
@@ -438,7 +483,7 @@ class RmsStockCountOperator(models.Model):
                 qty[-1]["sage_qty"] = sage_qty or 0.0
         return {"products": products, "qty": qty}
 
-    def _list_serials(self, warehouses, brand_id, key, flt, query, offset=0, limit=None):
+    def _list_serials(self, warehouses, brand_id, key, flt, query, offset=0, limit=None, outside_rows=None):
         """Nivel 3: los equipos de un producto, con su color."""
         limit = max(1, min(int(limit or self._LIST_PAGE), 1000))
         offset = max(0, int(offset or 0))
@@ -455,34 +500,19 @@ class RmsStockCountOperator(models.Model):
             self._list_base(warehouses, flt, query, brand_id=brand_id, key=key), limit, offset))
         rows = self.env.cr.fetchall()
         outside = []
-        if not offset:
-            self.env.cr.execute(SQL("""
-                SELECT o.id, o.serial, o.serial_normalized, o.operators, o.scanned_at, o.session_name, o.here,
-                       w.code, w.in_deposit, w.partner_name
-                  FROM (%s) o
-                  LEFT JOIN LATERAL (
-                        SELECT COALESCE(sw.code, l.warehouse_code) AS code,
-                               COALESCE(l.in_deposit, FALSE) OR l.stock_kind <> 'stock' AS in_deposit, l.partner_name
-                          FROM rms_sage_stock_line l
-                          LEFT JOIN rms_sage_warehouse sw ON sw.id = l.sage_warehouse_id
-                         WHERE l.is_current AND l.quantity > 0 AND COALESCE(l.serial_normalized, '') <> ''
-                           AND """ + sql_same_serial('l.serial_normalized', 'o.serial_normalized') + """
-                         ORDER BY COALESCE(l.in_deposit, FALSE) OR l.stock_kind <> 'stock', l.id DESC LIMIT 1
-                  ) w ON TRUE
-                 WHERE o.shown
-                 ORDER BY o.serial_normalized, o.id
-                 LIMIT 1000""", self._list_outside_sql(warehouses, flt, query, brand_id=brand_id, key=key)))
-            for r in self.env.cr.fetchall():
-                if not r[7]:
-                    where = "No está en Sage"
-                elif r[8]:
-                    where = "Sage lo tiene en depósito" + (" (%s)" % r[9] if r[9] else "")
-                else:
-                    where = "Sage lo tiene en otro almacén (%s)" % r[7]
+        product_id = int(key[1:]) if key and key.startswith("p") and key[1:].isdigit() else None
+        if not offset and product_id:
+            if outside_rows is None:
+                outside_rows = self._list_outside_rows(warehouses, flt, query)
+            mine = [r for r in outside_rows if r["shown"] and r["product_id"] == product_id
+                    and r["brand"] == int(brand_id or 0)][:1000]
+            where_by_norm = self._list_outside_where([r["norm"] for r in mine])
+            for r in mine:
                 outside.append({
-                    "id": r[0], "serial": r[1] or "", "norm": r[2] or "", "by": r[3] or "",
-                    "at": self._list_time(r[4]), "sess": r[5] or "", "here": bool(r[6]),
-                    "in_sage": bool(r[7]), "where": where,
+                    "id": r["id"], "serial": r["serial"] or "", "norm": r["norm"] or "", "by": r["by"] or "",
+                    "at": self._list_time(r["at"]), "sess": r["sess"] or "", "here": bool(r["here"]),
+                    "in_sage": r["norm"] in where_by_norm,
+                    "where": where_by_norm.get(r["norm"], "No está en Sage"),
                 })
         return {
             "outside": outside,
@@ -508,7 +538,7 @@ class RmsStockCountOperator(models.Model):
     # API del escáner (vista "Lista")
     # ------------------------------------------------------------------
 
-    def _list_result(self, warehouses, flt, query):
+    def _list_result(self, warehouses, flt, query, outside_rows=None):
         progress_names = list(dict.fromkeys(
             "%s (%s)" % (w.name, w.code) if w.name != w.code else w.code
             for w in warehouses.sorted(lambda w: (w.sage_company_code, w.code))))
@@ -521,7 +551,7 @@ class RmsStockCountOperator(models.Model):
             "brands": [], "extra_count": 0, "products": {}, "serials": {},
         }
         if warehouses:
-            result.update(self._list_summary(warehouses, flt, query))
+            result.update(self._list_summary(warehouses, flt, query, outside_rows))
         return result
 
     def scanner_list_brands(self, flt='all', query=''):
@@ -574,7 +604,8 @@ class RmsStockCountOperator(models.Model):
         marcas y, si son pocos, sus productos con los equipos encontrados."""
         flt = self._list_filter(flt)
         warehouses = self._list_scope()
-        result = self._list_result(warehouses, flt, query)
+        outside_rows = self._list_outside_rows(warehouses, flt, query) if warehouses else []
+        result = self._list_result(warehouses, flt, query, outside_rows)
         if not warehouses:
             return result
         visible = {brand["id"] for brand in result["brands"]}
@@ -588,7 +619,7 @@ class RmsStockCountOperator(models.Model):
         open_products = 0
         qty_by_brand = self._list_qty_rows(warehouses, flt, query) if wanted else {}
         for brand_id, product_specs in wanted:
-            data = self._list_products(warehouses, brand_id, flt, query, qty_by_brand)
+            data = self._list_products(warehouses, brand_id, flt, query, qty_by_brand, outside_rows)
             result["products"][str(brand_id)] = data
             keys = {product["key"] for product in data["products"]}
             if product_specs is None:
@@ -603,7 +634,7 @@ class RmsStockCountOperator(models.Model):
                 open_products += 1
                 loaded = max(self._LIST_PAGE, min(int(spec[1] or 0), 1000))
                 result["serials"]["%s|%s" % (brand_id, spec[0])] = self._list_serials(
-                    warehouses, brand_id, spec[0], flt, query, 0, loaded)
+                    warehouses, brand_id, spec[0], flt, query, 0, loaded, outside_rows)
         return result
 
     def scanner_list_print(self, brand_id=False, only_pending=True):
