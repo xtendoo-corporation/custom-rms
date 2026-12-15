@@ -1,6 +1,6 @@
 {
     'name': 'RMS Checklist de salida con pistola',
-    'version': '19.0.2.6.1',
+    'version': '19.0.2.7.0',
     'category': 'Inventory/Inventory',
     'summary': 'Checklist de salida: cada caja se lee con la pistola y pone en verde su línea '
                'del albarán. Paquetes de 2ª mano y depósitos en clientes (salida y vuelta).',
@@ -35,6 +35,8 @@ Checklist de salida con pistola
   series ya marcadas; si todo sale en verde se valida en el acto (sin pistola) y si no se abre el checklist. En
   los depósitos «Validar» junta «He terminado» y «Validar» (las salidas normales a cliente siguen en dos pasos), y
   la venta parcial desde depósito no necesita administrador.
+* Columna «Entrada/Salida» en la trazabilidad (movimientos de producto/serie): Entrada, Salida, Interno
+  o Fuera del almacén según ubicación origen/destino y nuestro almacén; con filtros y agrupación.
 * Documentos PDF de depósito: entrega (firma del cliente) y devolución (firma
   en almacén), una hoja por albarán de vuelta.
 * Checklist obligatorio por tipo de operación solo con nº de serie; un
@@ -56,6 +58,7 @@ Checklist de salida con pistola
         'report/delivery_serials_report.xml',
         'report/deposit_report.xml',
         'views/stock_picking_views.xml',
+        'views/stock_move_line_views.xml',
         'views/delivery_scan_views.xml',
         'views/used_pack_views.xml',
         'views/stock_cession_views.xml',
