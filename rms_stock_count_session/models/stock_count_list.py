@@ -243,7 +243,18 @@ class RmsStockCountOperator(models.Model):
         if key:
             where.append(SQL("o.product_id = %s", int(key[1:])) if key.startswith("p") and key[1:].isdigit()
                          else SQL("FALSE"))
+        # Las claves de la lista de la nave van en una CTE y se cruzan por
+        # igualdad (una por forma del nº de serie): así son hash joins. Con
+        # un IN/OR dentro de un NOT EXISTS Postgres compara lectura por línea.
+        stripped = ("CASE WHEN left(sc.serial_normalized, 2) = 'SN' AND length(sc.serial_normalized) > 4 "
+                    "THEN COALESCE(NULLIF(ltrim(substr(sc.serial_normalized, 3), '0'), ''), '0') "
+                    "ELSE sc.serial_normalized END")
         return SQL("""
+            WITH lst AS (
+                SELECT DISTINCT l.serial_normalized AS k
+                  FROM rms_sage_stock_line l
+                 WHERE """ + _LIST_SAGE_WHERE + """ AND l.sage_warehouse_id = ANY(%s)
+            )
             SELECT o.* FROM (
                 SELECT max(sc.id) AS id, sc.product_id, sc.serial_normalized, max(sc.lot_name) AS serial,
                        COALESCE(NULLIF(split_part(pc.parent_path, '/', 1), '')::int, 0) AS brand,
@@ -265,15 +276,15 @@ class RmsStockCountOperator(models.Model):
                  WHERE ss.state <> 'cancel' AND sc.scan_type = 'serial' AND NOT COALESCE(sc.ignored, FALSE)
                    AND COALESCE(sc.serial_normalized, '') <> '' AND COALESCE(sc.lot_name, '') <> ''
                    AND COALESCE(substring(btrim(wh.code) from '[0-9]+$')::int, 0) = ANY(%s)
-                   AND NOT EXISTS (
-                        SELECT 1 FROM rms_sage_stock_line l
-                         WHERE """ + _LIST_SAGE_WHERE + """ AND l.sage_warehouse_id = ANY(%s)
-                           AND (""" + sql_same_serial('l.serial_normalized', 'sc.serial_normalized') + """
-                                OR (sc.sage_match_state = 'confirmed' AND l.serial_normalized = sc.sage_match_key)))
+                   AND NOT EXISTS (SELECT 1 FROM lst WHERE lst.k = sc.serial_normalized)
+                   AND NOT EXISTS (SELECT 1 FROM lst WHERE lst.k = 'SN' || sc.serial_normalized)
+                   AND NOT EXISTS (SELECT 1 FROM lst WHERE lst.k = """ + stripped + """)
+                   AND NOT (sc.sage_match_state = 'confirmed'
+                            AND EXISTS (SELECT 1 FROM lst WHERE lst.k = sc.sage_match_key))
                  GROUP BY sc.product_id, sc.serial_normalized, pc.parent_path
             ) o
              WHERE %s""",
-            self.session_id.id, shown, sites, warehouses.ids, SQL(" AND ").join(where))
+            warehouses.ids, self.session_id.id, shown, sites, SQL(" AND ").join(where))
 
     def _list_outside_counts(self, warehouses, flt, query, brand_id=None):
         """Cuántos equipos fuera de la lista hay por marca (o por producto de
