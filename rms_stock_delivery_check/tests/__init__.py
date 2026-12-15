@@ -8,3 +8,4 @@ from . import test_deposit_kind_note
 from . import test_deposit_serial_pick
 from . import test_deposit_from_order
 from . import test_deposit_ux
+from . import test_move_direction
