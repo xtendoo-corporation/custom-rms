@@ -168,10 +168,15 @@ class RmsStockCountOperator(models.Model):
                    AND ss.state <> 'cancel' AND NOT COALESCE(sc.ignored, FALSE)
                    AND COALESCE(substring(btrim(wh.code) from '[0-9]+$')::int, 0) = ANY(%s)
                  GROUP BY 1
+            ), sage_here AS (
+                SELECT DISTINCT l.product_id
+                  FROM rms_sage_stock_line l
+                 WHERE """ + self._QTY_SAGE_WHERE + """
+                   AND l.sage_warehouse_id = ANY(%s) AND l.product_id IS NOT NULL
             )
             SELECT g.brand, g.product_id, g.article_code, g.article_name, g.ok,
                    c.product_id IS NOT NULL AS is_counted, COALESCE(c.qty, 0) AS counted,
-                   (g.shown AND %s) AS shown, g.sage_qty
+                   (g.shown AND %s) AS shown, g.sage_qty, TRUE AS in_sage
               FROM (
                 SELECT COALESCE(min(l.brand_categ_id), 0) AS brand, l.product_id,
                        min(l.article_code) AS article_code, min(l.article_name) AS article_name,
@@ -186,12 +191,33 @@ class RmsStockCountOperator(models.Model):
                    AND COALESCE(pt.tracking, 'none') = 'none'
                  GROUP BY l.product_id, CASE WHEN l.product_id IS NULL THEN l.article_code END
               ) g
-              LEFT JOIN counted c ON c.product_id = g.product_id""",
-            sites,
+              LEFT JOIN counted c ON c.product_id = g.product_id
+            UNION ALL
+            -- Contado en la nave por cantidad y que Sage no tiene en stock en
+            -- esta nave (p. ej. en depósito o en otra nave): también sale.
+            SELECT COALESCE(NULLIF(split_part(pc.parent_path, '/', 1), '')::int, 0), c.product_id,
+                   pp.default_code, COALESCE(pt.name->>'es_ES', pt.name->>'en_US'), TRUE,
+                   TRUE, c.qty, (%s AND %s), 0, FALSE
+              FROM counted c
+              JOIN product_product pp ON pp.id = c.product_id
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+              LEFT JOIN product_category pc ON pc.id = pt.categ_id
+              LEFT JOIN product_category bc ON bc.id = NULLIF(split_part(pc.parent_path, '/', 1), '')::int
+             WHERE COALESCE(pt.tracking, 'none') = 'none'
+               AND NOT EXISTS (SELECT 1 FROM sage_here h WHERE h.product_id = c.product_id)""",
+            sites, warehouses.ids,
             SQL("COALESCE(c.qty, 0) < g.sage_qty") if flt == 'pending' and partial else
             SQL("c.product_id IS NULL") if flt == 'pending' else
             SQL("c.product_id IS NOT NULL") if flt == 'done' else SQL("TRUE"),
-            shown, warehouses.ids)
+            shown, warehouses.ids,
+            SQL("FALSE") if flt == 'pending' else SQL("TRUE"), self._list_counted_query_sql(query))
+
+    def _list_counted_query_sql(self, query):
+        """Búsqueda para lo contado que no está en Sage (sin línea de Sage)."""
+        conditions = [SQL(
+            "regexp_replace(upper(concat_ws(' ', pp.default_code, pt.name->>'es_ES', pt.name->>'en_US', pc.name, "
+            "bc.name)), '[^0-9A-Z]', '', 'g') LIKE %s", "%" + key + "%") for key in self._list_words(query)]
+        return SQL(" AND ").join(conditions) if conditions else SQL("TRUE")
 
     def _list_extra_sql(self, query=''):
         """Altas: nº de serie leídos en ESTE recuento que no están en Sage (lo
@@ -313,7 +339,8 @@ class RmsStockCountOperator(models.Model):
                            "qty_total": 0, "qty_counted": 0, "qty_shown": 0} for row in cr.fetchall()}
         show_qty = self._list_show_sage_qty()
         cr.execute(SQL("""
-            SELECT q.brand, count(*), count(*) FILTER (WHERE q.is_counted), count(*) FILTER (WHERE q.shown),
+            SELECT q.brand, count(*) FILTER (WHERE q.in_sage), count(*) FILTER (WHERE q.is_counted AND q.in_sage),
+                   count(*) FILTER (WHERE q.shown),
                    COALESCE(sum(q.sage_qty), 0), COALESCE(sum(LEAST(q.counted, q.sage_qty)), 0)
               FROM (%s) q GROUP BY 1""", self._list_qty_sql(warehouses, flt, query)))
         for brand, total, counted, shown, units, units_counted in cr.fetchall():
@@ -393,7 +420,7 @@ class RmsStockCountOperator(models.Model):
         by_id = {p.id: p for p in self.env["product.product"].browse([r[1] for r in qty_rows if r[1]]).exists()}
         qty = []
         show_qty = self._list_show_sage_qty()
-        for _brand, product_id, article, name, ok, is_counted, counted, _shown, sage_qty in qty_rows:
+        for _brand, product_id, article, name, ok, is_counted, counted, _shown, sage_qty, in_sage in qty_rows:
             product = by_id.get(product_id)
             if product_id and not product:
                 continue
@@ -404,7 +431,7 @@ class RmsStockCountOperator(models.Model):
                 "name": product.display_name if product else (name or article or ""),
                 "ref": (product.default_code if product else "") or article or "",
                 "sage_name": name or "", "article": article or "",
-                "in_sage": True, "ok": bool(ok and product),
+                "in_sage": bool(in_sage), "ok": bool(ok and product),
                 "is_counted": bool(is_counted), "counted": counted or 0.0,
             })
             if show_qty:
@@ -618,7 +645,7 @@ class RmsStockCountOperator(models.Model):
         qty_rows = [row for brand, brand_rows in self._list_qty_rows(warehouses, flt, "").items()
                     if brand_filter is None or brand == brand_filter for row in brand_rows]
         products = {p.id: p for p in self.env["product.product"].browse([r[1] for r in qty_rows if r[1]]).exists()}
-        for brand, product_id, article, name, _ok, is_counted, counted, _shown, _sage_qty in qty_rows:
+        for brand, product_id, article, name, _ok, is_counted, counted, _shown, _sage_qty, _in_sage in qty_rows:
             product = products.get(product_id)
             by_brand.setdefault(brand, {"products": {}, "qty": []})["qty"].append({
                 "ref": (product.default_code if product else "") or article or "",

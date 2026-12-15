@@ -255,6 +255,7 @@
                                         <span class="o_rms_cs_lproduct_name">
                                             <t t-esc="item.sage_name or item.name"/>
                                             <span t-if="!item.ok" class="o_rms_cs_lproduct_flag"> · falta crear el producto</span>
+                                            <span t-if="!item.in_sage" class="o_rms_cs_lproduct_flag o_rms_cs_lproduct_flag_nosage"> · no está en Sage en esta nave</span>
                                         </span>
                                         <t t-if="item.sage_qty !== undefined">
                                             <span t-if="item.counted > item.sage_qty" class="o_rms_cs_lpill o_rms_cs_lpill_review"><b t-esc="formatQty(item.counted)"/> de <b t-esc="formatQty(item.sage_qty)"/> · sobran <b t-esc="formatQty(item.counted - item.sage_qty)"/></span>
