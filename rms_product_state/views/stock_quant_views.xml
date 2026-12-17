@@ -31,7 +31,8 @@
         <field name="model">stock.quant</field>
         <field name="inherit_id" ref="stock.quant_search_view"/>
         <field name="arch" type="xml">
-            <xpath expr="//filter[@name='internal_loc']" position="after">
+            <xpath expr="//filter[@name='filter_in_date']" position="after">
+                <separator/>
                 <filter string="Apartadas" name="rms_reserved"
                         domain="[('rms_reserved_order_id', '!=', False)]"/>
             </xpath>

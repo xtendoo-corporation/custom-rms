@@ -52,3 +52,14 @@ class TestQuantReserved(TransactionCase):
         with self.assertQueryCount(__system__=8):
             quants.mapped('rms_reserved_order_id')
             quants.mapped('rms_reserved_user_id')
+
+    def test_reserved_filter_is_its_own_group(self):
+        """«Apartadas» no se combina con OR con «Ubicaciones internas»: va tras un separador."""
+        from lxml import etree
+        view = self.env['stock.quant'].get_view(view_type='search')
+        arch = etree.fromstring(view['arch'])
+        node = arch.xpath("//filter[@name='rms_reserved']")[0]
+        prev = node.getprevious()
+        self.assertEqual(prev.tag, 'separator')
+        nxt = node.getnext()
+        self.assertTrue(nxt is None or nxt.tag == 'separator')
