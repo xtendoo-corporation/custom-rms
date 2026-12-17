@@ -43,9 +43,12 @@ class SaleOrder(models.Model):
 
     @api.depends('rms_cession_ids', 'rms_cession_ids.rms_deposit_state')
     def _compute_rms_cession_count(self):
+        # sudo acotado: los comerciales (sin Inventario) abren el presupuesto y solo ven el contador,
+        # no leen stock.cession.
         for order in self:
-            order.rms_cession_count = len(order.rms_cession_ids)
-            order.rms_deposit_open = any(c.rms_deposit_state in OPEN_STATES for c in order.rms_cession_ids)
+            cessions = order.sudo().rms_cession_ids
+            order.rms_cession_count = len(cessions)
+            order.rms_deposit_open = any(c.rms_deposit_state in OPEN_STATES for c in cessions)
 
     def action_view_rms_cessions(self):
         self.ensure_one()

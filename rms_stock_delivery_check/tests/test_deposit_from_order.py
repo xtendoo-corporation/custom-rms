@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from .test_deposit_sale import DepositSaleCommon
@@ -232,3 +232,23 @@ class TestDepositFromOrder(DepositSaleCommon):
         self.assertEqual(normal.location_id, self.stock)
         self.assertEqual(order.invoice_status, 'to invoice')
         self.assertEqual(cession.rms_deposit_state, 'returned')
+
+    def test_10_comercial_sin_inventario_abre_el_pedido_con_deposito(self):
+        """Los contadores de depósito no exigen acceso a stock.cession (comerciales sin Inventario)."""
+        order = self._order(1)
+        env_picking, cession = self._send(order, ('T-1',))
+        self.assertTrue(cession)
+        salesman = self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'Comercial sin inventario', 'login': 'comercial_sin_inv_dep',
+            'company_id': self.company.id, 'company_ids': [Command.set(self.company.ids)],
+            'group_ids': [Command.set([self.env.ref('base.group_user').id,
+                                       self.env.ref('sales_team.group_sale_salesman').id])]})
+        self.assertFalse(salesman.has_group('stock.group_stock_user'))
+        order.user_id = salesman  # regla «solo documentos propios»
+        as_salesman = order.with_user(salesman)
+        with self.assertRaises(AccessError):
+            cession.with_user(salesman).read(['name'])
+        self.assertEqual(as_salesman.rms_cession_count, 1)
+        self.assertTrue(as_salesman.rms_deposit_open)
+        as_salesman.invalidate_recordset()
+        self.assertEqual(as_salesman.read(['rms_cession_count', 'rms_deposit_open'])[0]['rms_cession_count'], 1)
