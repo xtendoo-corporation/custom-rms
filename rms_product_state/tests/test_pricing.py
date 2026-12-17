@@ -10,6 +10,8 @@ class TestSerialPricing(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # independiente del ajuste de la BD (el límite de Descontinuado tiene sus propios tests)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.limit_discontinued_stock', False)
         cls.second_hand = cls.env.ref('rms_product_state.state_second_hand')
         cls.ex_demo = cls.env.ref('rms_product_state.state_ex_demo')
         cls.partner = cls.env['res.partner'].create({'name': 'Cliente precios'})
@@ -64,6 +66,16 @@ class TestSerialPricing(TransactionCase):
         line = self._line(self._lot('PR-C', self.ex_demo, 1000.0))
         self.assertEqual(line.price_unit, 1000.0)
         self.assertAlmostEqual(line.price_subtotal, 800.0)
+
+    def test_changing_state_discount_keeps_existing_lines(self):
+        line = self._line(self._lot('PR-D1', self.second_hand, 100.0))
+        self.assertAlmostEqual(line.discount, 10.0)
+        self.second_hand.default_discount = 15.0
+        line.invalidate_recordset()
+        self.assertAlmostEqual(line.discount1, 10.0)
+        self.assertAlmostEqual(line.price_subtotal, 90.0)
+        new = self._line(self._lot('PR-D2', self.second_hand, 100.0))
+        self.assertAlmostEqual(new.discount1, 15.0)
 
     def test_mixed_boxes_average(self):
         line = self._line(self._lot('PR-3', self.second_hand, 60.0),

@@ -87,10 +87,12 @@ class SaleOrderLine(models.Model):
             return sum(prices) / len(prices)
         return price
 
-    @api.depends('serial_ids', 'serial_ids.product_state_id',
-                 'serial_ids.product_state_id.default_discount')
+    @api.depends('serial_ids', 'serial_ids.product_state_id')
     def _compute_discount1(self):
-        """El descuento del estado sustituye al de la tarifa (no se acumulan)."""
+        """El descuento del estado sustituye al de la tarifa (no se acumulan).
+
+        No depende de ``default_discount``: cambiar el % de un estado solo afecta a las líneas nuevas,
+        nunca a las ya existentes (menos aún a las de pedidos confirmados)."""
         super()._compute_discount1()
         for line in self:
             state = line._rms_serial_state()
