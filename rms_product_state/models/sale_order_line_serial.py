@@ -167,18 +167,35 @@ class SaleOrderLineSerial(models.Model):
                     f"El número de serie '{rec.lot_id.name}' (Nuevo) no está en el inventario: "
                     "solo se pueden elegir series Nuevo con existencias.")
 
+    @api.model
+    def _rms_holding_domain(self):
+        """Dominio (sobre ``sale.order.line.serial``) de las series «ocupadas»: apartadas por un presupuesto o
+        pedido vivo. ÚNICA definición de «reserva viva»: la unicidad global, «Apartado en» / «Apartadas»
+        de Existencias y el selector la usan. Aquí: todo lo que no esté cancelado.
+        ``rms_sale_reservation`` la sobrescribe (caducidad de la reserva, pedidos ya entregados)."""
+        return [('sale_order_line_id.order_id.state', '!=', 'cancel')]
+
+    def _rms_lock_lots(self):
+        """Bloqueo de fila de los nº de serie antes de comprobar la unicidad: dos comerciales que cogen la
+        misma caja a la vez se serializan (el segundo ve ya el presupuesto del primero)."""
+        lot_ids = sorted(set(self.lot_id.ids))
+        if lot_ids:
+            self.env.cr.execute('SELECT id FROM stock_lot WHERE id IN %s ORDER BY id FOR UPDATE', (tuple(lot_ids),))
+
+    def _rms_holding_message(self, other):
+        """Texto del error cuando la serie ya está apartada en ``other`` (series ocupantes)."""
+        orders = other.sale_order_line_id.order_id.mapped('name')
+        return (f"El número de serie '{other[0].lot_id.name}' ya está asignado en otro presupuesto/pedido "
+                f"activo ({', '.join(orders)}).")
+
     def _check_lot_not_sold_elsewhere(self):
+        self._rms_lock_lots()
         for rec in self:
             # sudo: la unicidad es global; las reglas por vendedor ocultarían
             # las asignaciones de otros comerciales.
             other = self.sudo().search([
                 ('lot_id', '=', rec.lot_id.id),
                 ('id', '!=', rec.id),
-                ('sale_order_line_id.order_id.state', '!=', 'cancel'),
-            ])
+            ] + self._rms_holding_domain())
             if other:
-                orders = other.sale_order_line_id.order_id.mapped('name')
-                raise ValidationError(
-                    f"El número de serie '{rec.lot_id.name}' ya está asignado en otro presupuesto/pedido "
-                    f"activo ({', '.join(orders)})."
-                )
+                raise ValidationError(self._rms_holding_message(other))

@@ -24,10 +24,8 @@ class StockQuant(models.Model):
     @api.model
     def _rms_reserved_serials(self, lots):
         """{lot_id: sale.order} en una sola consulta (sudo: ve presupuestos ajenos)."""
-        serials = self.env['sale.order.line.serial'].sudo().search([
-            ('lot_id', 'in', lots.ids),
-            ('sale_order_line_id.order_id.state', '!=', 'cancel'),
-        ])
+        Serial = self.env['sale.order.line.serial'].sudo()
+        serials = Serial.search([('lot_id', 'in', lots.ids)] + Serial._rms_holding_domain())
         return {s.lot_id.id: s.sale_order_line_id.order_id for s in serials}
 
     @api.depends('lot_id')
@@ -39,7 +37,8 @@ class StockQuant(models.Model):
             quant.rms_reserved_user_id = order.user_id.id if order else False
 
     def _search_rms_reserved_order(self, operator, value):
-        domain = [('sale_order_line_id.order_id.state', '!=', 'cancel')]
+        Serial = self.env['sale.order.line.serial'].sudo()
+        domain = Serial._rms_holding_domain()
         values = [value] if isinstance(value, (bool, int, str)) or not value else list(value)
         if not any(values):
             # «Apartadas» = ('rms_reserved_order_id', '!=', False); libres, el inverso.
@@ -47,7 +46,7 @@ class StockQuant(models.Model):
         else:
             positive = True
             domain.append(('sale_order_line_id.order_id', operator, value))
-        lots = self.env['sale.order.line.serial'].sudo().search(domain).lot_id
+        lots = Serial.search(domain).lot_id
         return [('lot_id', 'in' if positive else 'not in', lots.ids)]
 
     @api.model

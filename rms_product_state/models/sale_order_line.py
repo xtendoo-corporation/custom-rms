@@ -118,16 +118,24 @@ class SaleOrderLine(models.Model):
                                       allowed_company_ids=[order.company_id.id]).qty_available
                  for p in products.sudo()}
         # sudo: las reglas de vendedor ocultarían los presupuestos de otros.
-        groups = self.sudo()._read_group([
+        lines = self.sudo().search([
             ('product_id', 'in', products.ids),
             ('order_id.state', 'in', ('draft', 'sent', 'sale')),
             ('order_id.company_id', '=', order.company_id.id),
             ('order_id.warehouse_id', '=', warehouse.id),
             ('id', 'not in', exclude_lines.ids),
             ('display_type', '=', False),
-        ], ['product_id'], ['product_uom_qty:sum', 'qty_delivered:sum'])
-        committed = {product.id: max(qty - delivered, 0.0) for product, qty, delivered in groups}
+        ])
+        committed = defaultdict(float)
+        for line in self._rms_committed_lines(lines):
+            committed[line.product_id.id] += max(line.product_uom_qty - line.qty_delivered, 0.0)
         return {pid: stock[pid] - committed.get(pid, 0.0) for pid in stock}
+
+    @api.model
+    def _rms_committed_lines(self, lines):
+        """Líneas que comprometen stock en el límite de Descatalogado. Gancho: ``rms_sale_reservation``
+        deja fuera las de presupuestos cuya reserva ya se liberó."""
+        return lines
 
     def _rms_check_discontinued_stock(self):
         if not self._rms_limit_discontinued_enabled():

@@ -62,9 +62,8 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
             # sudo: hay que ver también las reservas de otros comerciales.
             reservations = Serial.sudo().search([
                 ('lot_id', 'in', lots.ids),
-                ('sale_order_line_id.order_id.state', '!=', 'cancel'),
                 ('sale_order_line_id', '!=', wiz.sale_order_line_id.id),
-            ])
+            ] + Serial._rms_holding_domain())
             reserved_by = {
                 res.lot_id.id: (res.sale_order_line_id.order_id.user_id.name or 'un comercial')
                 for res in reservations
