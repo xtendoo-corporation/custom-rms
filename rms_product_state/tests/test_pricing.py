@@ -53,6 +53,18 @@ class TestSerialPricing(TransactionCase):
         self.assertEqual(line.price_unit, 80.0)
         self.assertAlmostEqual(line.discount, 10.0)
 
+    def test_lot_price_is_prior_to_state_discount(self):
+        """Lote 1000 € => línea 1000 € con el dto del estado => 900 €."""
+        for state, name in ((self.second_hand, 'PR-A'), (self.ex_demo, 'PR-B')):
+            line = self._line(self._lot(name, state, 1000.0))
+            self.assertEqual(line.price_unit, 1000.0)
+            self.assertAlmostEqual(line.discount, state.default_discount)
+            self.assertAlmostEqual(line.price_subtotal, 900.0)
+        self.ex_demo.default_discount = 20.0
+        line = self._line(self._lot('PR-C', self.ex_demo, 1000.0))
+        self.assertEqual(line.price_unit, 1000.0)
+        self.assertAlmostEqual(line.price_subtotal, 800.0)
+
     def test_mixed_boxes_average(self):
         line = self._line(self._lot('PR-3', self.second_hand, 60.0),
                           self._lot('PR-4', self.second_hand, 0.0))
