@@ -5,7 +5,7 @@ from odoo.tests.common import TransactionCase, new_test_user
 
 @tagged('post_install', '-at_install')
 class TestSerialPricing(TransactionCase):
-    """Precio por nº de serie, descuento del estado y precio editable en línea."""
+    """Precio NETO por nº de serie (+ descuento de la tarifa del cliente) y precio editable en línea."""
 
     @classmethod
     def setUpClass(cls):
@@ -38,11 +38,9 @@ class TestSerialPricing(TransactionCase):
                 'sale_order_line_id': line.id, 'lot_id': lot.id})
         return line
 
-    def test_default_discount_is_in_state(self):
-        self.assertEqual(self.second_hand.default_discount, 10.0)
-        self.assertEqual(self.ex_demo.default_discount, 10.0)
-        with self.assertRaises(ValidationError):
-            self.second_hand.default_discount = 120
+    def test_state_has_no_discount_field(self):
+        """El descuento por estado se eliminó: el precio de la serie es el neto final."""
+        self.assertNotIn('default_discount', self.env['product.state']._fields)
 
     def test_lot_without_price_cannot_be_quoted(self):
         """2ª Mano / Ex-Demo: sin precio de lote no se presupuesta (ya no hay tarifa de reserva)."""
@@ -86,43 +84,57 @@ class TestSerialPricing(TransactionCase):
     def test_lot_price_wins_over_tariff(self):
         line = self._line(self._lot('PR-2', self.ex_demo, 80.0))
         self.assertEqual(line.price_unit, 80.0)
-        self.assertAlmostEqual(line.discount, 10.0)
+        self.assertAlmostEqual(line.discount, 0.0)
 
-    def test_lot_price_is_prior_to_state_discount(self):
-        """Lote 1000 € => línea 1000 € con el dto del estado => 900 €."""
+    def test_lot_price_is_net_final(self):
+        """Lote 1000 € => línea 1000 € sin descuento => subtotal 1000 €."""
         for state, name in ((self.second_hand, 'PR-A'), (self.ex_demo, 'PR-B')):
             line = self._line(self._lot(name, state, 1000.0))
             self.assertEqual(line.price_unit, 1000.0)
-            self.assertAlmostEqual(line.discount, state.default_discount)
-            self.assertAlmostEqual(line.price_subtotal, 900.0)
-        self.ex_demo.default_discount = 20.0
-        line = self._line(self._lot('PR-C', self.ex_demo, 1000.0))
-        self.assertEqual(line.price_unit, 1000.0)
-        self.assertAlmostEqual(line.price_subtotal, 800.0)
+            self.assertEqual((line.discount1, line.discount2, line.discount3), (0.0, 0.0, 0.0))
+            self.assertAlmostEqual(line.price_subtotal, 1000.0)
 
-    def test_changing_state_discount_keeps_existing_lines(self):
-        line = self._line(self._lot('PR-D1', self.second_hand, 100.0))
-        self.assertAlmostEqual(line.discount, 10.0)
-        self.second_hand.default_discount = 15.0
-        line.invalidate_recordset()
-        self.assertAlmostEqual(line.discount1, 10.0)
-        self.assertAlmostEqual(line.price_subtotal, 90.0)
-        new = self._line(self._lot('PR-D2', self.second_hand, 100.0))
-        self.assertAlmostEqual(new.discount1, 15.0)
+    def _pricelist_order(self, discount):
+        pricelist = self.env['product.pricelist'].create({
+            'name': 'Tarifa dto %s' % discount,
+            'item_ids': [(0, 0, {
+                'applied_on': '3_global', 'compute_price': 'percentage',
+                'percent_price': discount, 'discount1': discount})],
+        })
+        return self.env['sale.order'].create({
+            'partner_id': self.partner.id, 'pricelist_id': pricelist.id})
+
+    def test_customer_pricelist_discount_applies_over_net_price(self):
+        """Cliente con tarifa del 10 %: neto × 0,9. El precio de la línea sigue siendo el neto."""
+        for state, name in ((self.second_hand, 'PR-T1'), (self.ex_demo, 'PR-T2')):
+            line = self._line(self._lot(name, state, 1000.0), order=self._pricelist_order(10.0))
+            self.assertEqual(line.price_unit, 1000.0)
+            self.assertAlmostEqual(line.discount1, 10.0)
+            self.assertAlmostEqual(line.price_subtotal, 900.0)
+
+    def test_customer_without_discount_pays_net_price(self):
+        """Cliente sin descuento en su tarifa: el neto de la serie, tal cual."""
+        line = self._line(self._lot('PR-T3', self.second_hand, 1000.0), order=self._pricelist_order(0.0))
+        self.assertEqual(line.price_unit, 1000.0)
+        self.assertEqual((line.discount1, line.discount2, line.discount3), (0.0, 0.0, 0.0))
+        self.assertAlmostEqual(line.price_subtotal, 1000.0)
+
+    def test_triple_discount_pricelist_over_net_price(self):
+        pricelist = self.env['product.pricelist'].create({
+            'name': 'Tarifa 10+5',
+            'item_ids': [(0, 0, {
+                'applied_on': '3_global', 'compute_price': 'percentage', 'percent_price': 14.5,
+                'discount1': 10.0, 'discount2': 5.0})],
+        })
+        order = self.env['sale.order'].create({'partner_id': self.partner.id, 'pricelist_id': pricelist.id})
+        line = self._line(self._lot('PR-T4', self.second_hand, 1000.0), order=order)
+        self.assertEqual((line.discount1, line.discount2), (10.0, 5.0))
+        self.assertAlmostEqual(line.price_subtotal, 855.0)
 
     def test_mixed_boxes_average(self):
         line = self._line(self._lot('PR-3', self.second_hand, 60.0),
                           self._lot('PR-4', self.second_hand, 100.0))
         self.assertEqual(line.price_unit, 80.0)
-
-    def test_discount_is_configurable_in_one_place(self):
-        self.ex_demo.default_discount = 25.0
-        line = self._line(self._lot('PR-5', self.ex_demo, 80.0))
-        self.assertAlmostEqual(line.discount, 25.0)
-
-    def test_state_discount_replaces_pricelist_discount(self):
-        line = self._line(self._lot('PR-6', self.second_hand, 100.0))
-        self.assertEqual((line.discount1, line.discount2, line.discount3), (10.0, 0.0, 0.0))
 
     def test_manual_price_is_not_overwritten(self):
         lot = self._lot('PR-7', self.second_hand, 60.0)
@@ -162,4 +174,4 @@ class TestSerialPricing(TransactionCase):
         line = self._line(self._lot('PR-10', self.second_hand, 60.0), order=order)
         line.with_user(user).write({'price_unit': 1.0, 'discount': 99.0})
         self.assertEqual(line.price_unit, 60.0)
-        self.assertAlmostEqual(line.discount, 10.0)
+        self.assertAlmostEqual(line.discount, 0.0)

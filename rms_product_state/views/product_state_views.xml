@@ -8,7 +8,6 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="code"/>
-                <field name="default_discount"/>
                 <field name="active"/>
             </list>
         </field>
@@ -24,8 +23,7 @@
                         <group>
                             <field name="name"/>
                             <field name="code"/>
-                            <field name="default_discount"/>
-                        </group>
+                                    </group>
                         <group>
                             <field name="sequence"/>
                             <field name="active"/>

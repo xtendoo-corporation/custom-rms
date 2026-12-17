@@ -15,8 +15,8 @@ class StockLot(models.Model):
     custom_price = fields.Float(
         string='Precio Custom (Ex-Demo/2ª Mano)',
         digits='Product Price',
-        help="Precio de venta de esta unidad, previo al descuento del estado. Obligatorio para "
-             "presupuestar o vender unidades 2ª Mano / Ex-Demo."
+        help="Precio NETO FINAL de esta unidad en el presupuesto (sin descuento de estado). "
+             "Obligatorio (> 0) para presupuestar o vender unidades 2ª Mano / Ex-Demo."
     )
     product_state_code = fields.Char(
         related='product_state_id.code',
@@ -69,7 +69,7 @@ class StockLot(models.Model):
         return lines
 
     def _rms_check_sale_price(self):
-        """2ª Mano y Ex-Demo se venden al precio del lote (previo al descuento del estado):
+        """2ª Mano y Ex-Demo se venden al precio del lote (precio neto final, sin descuento de estado):
         sin precio no se presupuestan ni se venden."""
         for lot in self:
             if lot.product_state_code in ('second_hand', 'ex_demo') and lot.custom_price <= 0:

@@ -15,13 +15,11 @@
             <field name="name">Ex-Demo</field>
             <field name="code">ex_demo</field>
             <field name="sequence">30</field>
-            <field name="default_discount">10</field>
         </record>
         <record id="state_second_hand" model="product.state">
             <field name="name">2ª Mano</field>
             <field name="code">second_hand</field>
             <field name="sequence">40</field>
-            <field name="default_discount">10</field>
         </record>
         <record id="state_discontinued" model="product.state">
             <field name="name">Descontinuado</field>
