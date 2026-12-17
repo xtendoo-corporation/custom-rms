@@ -4,7 +4,7 @@
         <field name="name">sale.order.line.serial.selector.wizard.form</field>
         <field name="model">sale.order.line.serial.selector.wizard</field>
         <field name="arch" type="xml">
-            <form string="Vender como 2ª Mano / Ex-Demo">
+            <form string="Elegir números de serie">
                 <field name="sale_order_line_id" invisible="1"/>
                 <field name="lot_candidates" invisible="1"/>
                 <group>

@@ -43,3 +43,15 @@ Estados de producto (catálogo: En catálogo / Descontinuado) y de unidad/nº de
    (test `test_pricelist_discontinued_rule_replaces_family_rule`). Una regla sobre `Descatalogado / {MARCA}`
    gana a una sobre el padre `Descatalogado`.
 4. Se mantiene la restricción de presupuestar un Descontinuado solo hasta el stock disponible.
+
+## Series Nuevo en el presupuesto (19.0.1.3.0)
+
+- El selector de series (botón de la línea) admite también **Nuevo**, además de 2ª Mano / Ex-Demo
+  (Demo sigue sin poder presupuestarse).
+- Una serie Nuevo **va a precio de tarifa**: no lleva precio de lote ni es obligatorio; si el lote
+  tuviera un `custom_price` suelto, se ignora.
+- Nuevo está **condicionado a stock**: el selector solo ofrece series con existencias en ubicación
+  interna de la empresa del pedido y `sale.order.line.serial` lo valida.
+- Sigue el sistema de reservas existente: la serie queda «Apartada en» ese presupuesto
+  (`sale.order.line.serial`; unicidad entre presupuestos/pedidos no cancelados) y, al confirmar, el
+  albarán reserva esa serie.

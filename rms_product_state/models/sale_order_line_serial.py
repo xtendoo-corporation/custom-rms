@@ -1,12 +1,13 @@
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 
-ALLOWED_SERIAL_STATE_CODES = ('second_hand', 'ex_demo')
+ALLOWED_SERIAL_STATE_CODES = ('new', 'second_hand', 'ex_demo')
+PRICED_CODES = ('second_hand', 'ex_demo')
 
 
 class SaleOrderLineSerial(models.Model):
     _name = 'sale.order.line.serial'
-    _description = 'Número de serie (2ª Mano / Ex-Demo) de una línea de venta'
+    _description = 'Número de serie (Nuevo / 2ª Mano / Ex-Demo) de una línea de venta'
     _rec_name = 'lot_id'
 
     sale_order_line_id = fields.Many2one(
@@ -57,9 +58,12 @@ class SaleOrderLineSerial(models.Model):
             if self._lock_prices():
                 vals.pop('price_unit', None)
             if vals.get('lot_id') and 'price_unit' not in vals:
-                vals['price_unit'] = self.env['stock.lot'].browse(vals['lot_id']).custom_price
+                lot = self.env['stock.lot'].browse(vals['lot_id'])
+                # Nuevo no tiene precio propio: va a precio de tarifa.
+                vals['price_unit'] = lot.custom_price if lot.product_state_code in PRICED_CODES else 0.0
         records = super().create(vals_list)
         records._check_state_allowed()
+        records._check_new_in_stock()
         records._check_lot_not_sold_elsewhere()
         records.sale_order_line_id._sync_serial_state_discount()
         return records
@@ -72,12 +76,14 @@ class SaleOrderLineSerial(models.Model):
             # Cada registro puede tener un lote y un precio custom diferentes.
             for rec in self:
                 lot = self.env['stock.lot'].browse(vals.get('lot_id', rec.lot_id.id))
-                super(SaleOrderLineSerial, rec).write(dict(vals, price_unit=lot.custom_price))
+                super(SaleOrderLineSerial, rec).write(dict(
+                    vals, price_unit=lot.custom_price if lot.product_state_code in PRICED_CODES else 0.0))
             res = True
         else:
             res = super().write(vals)
         if 'lot_id' in vals:
             self._check_state_allowed()
+            self._check_new_in_stock()
             self._check_lot_not_sold_elsewhere()
         self.sale_order_line_id._sync_serial_state_discount()
         return res
@@ -113,8 +119,28 @@ class SaleOrderLineSerial(models.Model):
                 raise ValidationError(
                     f"El número de serie '{rec.lot_id.name}' está en estado "
                     f"'{rec.lot_id.product_state_id.name}'. Solo se pueden vender por número de serie "
-                    "unidades en estado 2ª Mano o Ex-Demo."
+                    "unidades en estado Nuevo, 2ª Mano o Ex-Demo."
                 )
+
+    @api.model
+    def _rms_lots_in_stock(self, lots, company):
+        """Subconjunto de ``lots`` con existencias en ubicación interna de ``company``."""
+        quants = self.env['stock.quant'].sudo()._read_group([
+            ('lot_id', 'in', lots.ids),
+            ('location_id.usage', '=', 'internal'),
+            ('location_id.company_id', '=', company.id),
+        ], ['lot_id'], ['quantity:sum'])
+        return self.env['stock.lot'].browse([lot.id for lot, qty in quants if qty > 0])
+
+    def _check_new_in_stock(self):
+        """Nuevo condicionado a stock: la serie elegida debe estar en inventario (apartada en un
+        único presupuesto: lo garantiza ``_check_lot_not_sold_elsewhere``)."""
+        for rec in self.sudo().filtered(lambda r: r.lot_id.product_state_code == 'new'):
+            company = rec.sale_order_line_id.order_id.company_id
+            if rec.lot_id not in self._rms_lots_in_stock(rec.lot_id, company):
+                raise ValidationError(
+                    f"El número de serie '{rec.lot_id.name}' (Nuevo) no está en el inventario: "
+                    "solo se pueden elegir series Nuevo con existencias.")
 
     def _check_lot_not_sold_elsewhere(self):
         for rec in self:

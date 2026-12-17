@@ -2,6 +2,7 @@ from odoo import models, fields, api
 from odoo.exceptions import UserError
 
 STATE_CODE_SELECTION = [
+    ('new', 'Nuevo'),
     ('second_hand', '2ª Mano'),
     ('ex_demo', 'Ex-Demo'),
 ]
@@ -9,7 +10,7 @@ STATE_CODE_SELECTION = [
 
 class SaleOrderLineSerialSelectorWizard(models.TransientModel):
     _name = 'sale.order.line.serial.selector.wizard'
-    _description = 'Selector de números de serie 2ª Mano / Ex-Demo para una línea de venta'
+    _description = 'Selector de números de serie Nuevo / 2ª Mano / Ex-Demo para una línea de venta'
 
     sale_order_line_id = fields.Many2one('sale.order.line', required=True)
     product_id = fields.Many2one(related='sale_order_line_id.product_id', readonly=True)
@@ -43,6 +44,10 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
                 ('product_id', '=', wiz.product_id.id),
                 ('product_state_code', '=', wiz.state_code),
             ])
+            if wiz.state_code == 'new':
+                # Nuevo condicionado a stock: solo series con existencias (el histórico de vendidas no).
+                company = wiz.sale_order_line_id.order_id.company_id
+                lots = Serial._rms_lots_in_stock(lots, company)
             # sudo: hay que ver también las reservas de otros comerciales.
             reservations = Serial.sudo().search([
                 ('lot_id', 'in', lots.ids),
@@ -73,7 +78,7 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         self.env['sale.order.line.serial'].create([{
             'sale_order_line_id': line.id,
             'lot_id': lot.id,
-            'price_unit': lot.custom_price,
+            'price_unit': lot.custom_price if lot.product_state_code in ('second_hand', 'ex_demo') else 0.0,
         } for lot in self.lot_ids])
         return {'type': 'ir.actions.act_window_close'}
 

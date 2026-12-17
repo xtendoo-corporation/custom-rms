@@ -3,7 +3,8 @@ from collections import defaultdict
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 
-ALLOWED_SERIAL_STATE_CODES = ('second_hand', 'ex_demo')
+# Estados con precio propio de la serie (obligatorio). Nuevo se vende por serie a precio de tarifa.
+PRICED_SERIAL_STATE_CODES = ('second_hand', 'ex_demo')
 LIMIT_STOCK_PARAM = 'rms_product_state.limit_discontinued_stock'
 
 
@@ -13,7 +14,7 @@ class SaleOrderLine(models.Model):
     serial_ids = fields.One2many(
         'sale.order.line.serial', 'sale_order_line_id',
         string='Números de Serie',
-        help="Números de serie concretos (2ª Mano / Ex-Demo) vendidos en esta línea."
+        help="Números de serie concretos (Nuevo / 2ª Mano / Ex-Demo) vendidos en esta línea."
     )
     serial_count = fields.Integer(compute='_compute_serial_count', string='Nº de series')
     serial_state_name = fields.Char(compute='_compute_serial_count', string='Estado de las series')
@@ -68,12 +69,12 @@ class SaleOrderLine(models.Model):
     # marca así «precio puesto a mano» y deja de recalcularlo).
     # ------------------------------------------------------------------
     def _rms_serial_state(self):
-        """Estado (2ª Mano / Ex-Demo) de las series de la línea, o ``False``."""
+        """Estado con precio propio (2ª Mano / Ex-Demo) de las series de la línea; vacío si no (Nuevo: tarifa)."""
         self.ensure_one()
         if not self.serial_ids:
             return self.env['product.state']
         state = self.serial_ids[0].product_state_id
-        return state if state.code in ALLOWED_SERIAL_STATE_CODES else self.env['product.state']
+        return state if state.code in PRICED_SERIAL_STATE_CODES else self.env['product.state']
 
     @api.depends('serial_ids', 'serial_ids.price_unit')
     def _compute_price_unit(self):
@@ -164,7 +165,7 @@ class SaleOrderLine(models.Model):
         self.ensure_one()
         return {
             'type': 'ir.actions.act_window',
-            'name': 'Vender como 2ª Mano / Ex-Demo',
+            'name': 'Elegir números de serie',
             'res_model': 'sale.order.line.serial.selector.wizard',
             'view_mode': 'form',
             'views': [[False, 'form']],
