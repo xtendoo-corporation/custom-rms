@@ -193,6 +193,6 @@ class TestDepositUx(DepositSaleCommon):
         order, cession = self._sent_order(1)
         lot = cession.rms_quant_ids.lot_id
         lot.product_state_id = self.env.ref('rms_product_state.state_demo')
-        with self.assertRaisesRegex(Exception, 'con nº de serie %s debe pasarse a Ex-Demo y tener precio' % lot.name):
+        with self.assertRaisesRegex(Exception, 'con nº de serie %s debe pasarse a Ex-Demo' % lot.name):
             self._resolve(order, 'buy')
             self.env['rms.order.deposit.resolve'].search([], order='id desc', limit=1).action_confirm()

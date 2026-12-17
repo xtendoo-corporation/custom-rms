@@ -82,7 +82,7 @@ class StockMoveLine(models.Model):
                     continue
                 raise ValidationError(
                     f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
-                    "debe pasarse a Ex-Demo y tener precio.")
+                    "debe pasarse a Ex-Demo.")
             if kind:
                 raise ValidationError(
                     f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
