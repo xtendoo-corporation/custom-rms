@@ -7,6 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//group[@name='group_general']" position="inside">
                 <field name="product_state_id" options="{'no_create': True, 'no_edit': True}"/>
+                <field name="rms_prev_categ_id" invisible="not rms_prev_categ_id"/>
                 <field name="rms_recommend_archive" invisible="not rms_recommend_archive" decoration-warning="1"/>
             </xpath>
         </field>

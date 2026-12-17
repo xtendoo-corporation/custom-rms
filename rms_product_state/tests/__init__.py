@@ -4,6 +4,7 @@ from . import test_demo_delivery
 from . import test_salesman_serials
 from . import test_quant_reserved
 from . import test_discontinued_limit
+from . import test_discontinued_categ
 
 from . import test_server_restrictions
 from . import test_w2f_security
