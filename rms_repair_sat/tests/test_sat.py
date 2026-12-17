@@ -219,7 +219,7 @@ class TestRmsRepairSat(TransactionCase):
             dis.unlink()
         with self.assertRaises(AccessError):
             self.env['rms.repair.sat.sage.import'].with_user(user).create({})
-        self.assertTrue(self.env.ref('rms_repair_sat.menu_rms_sat_root').with_user(user)._filter_visible_menus())
+        self.assertTrue(self.env.ref('repair.menu_repair_order').with_user(user)._filter_visible_menus())
 
     def test_07_kanban_groups(self):
         """El kanban agrupa por fase sin errores (todas las fases como columnas)."""

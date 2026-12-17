@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="menu_rms_sat_root" model="ir.ui.menu">
-        <field name="group_ids" eval="[Command.set([ref('group_sat_warehouse'), ref('custom.comerciales')])]"/>
-    </record>
     <record id="menu_rms_sat_repairs" model="ir.ui.menu">
         <field name="group_ids" eval="[Command.set([ref('group_sat_warehouse'), ref('custom.comerciales')])]"/>
     </record>

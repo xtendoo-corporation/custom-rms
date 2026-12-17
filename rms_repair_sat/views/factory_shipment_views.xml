@@ -34,7 +34,7 @@
             </sheet><chatter/></form></field>
     </record>
     <record id="action_factory_shipments" model="ir.actions.act_window"><field name="name">Envíos a fábrica</field><field name="res_model">rms.factory.shipment</field><field name="view_mode">list,form</field></record>
-    <menuitem id="menu_factory_shipments" name="Envíos a fábrica" parent="menu_rms_sat_root" action="action_factory_shipments" sequence="25" groups="rms_repair_sat.group_sat_technician"/>
+    <menuitem id="menu_factory_shipments" name="Envíos a fábrica" parent="repair.menu_repair_order" action="action_factory_shipments" sequence="25" groups="rms_repair_sat.group_sat_technician"/>
     <record id="view_factory_shipment_add_wizard_form" model="ir.ui.view">
         <field name="name">rms.factory.shipment.add.wizard.form</field><field name="model">rms.factory.shipment.add.wizard</field>
         <field name="arch" type="xml"><form string="Añadir reparaciones"><group><field name="shipment_id"/><field name="available_repair_ids" invisible="1"/><field name="repair_ids" widget="many2many_tags"/></group><footer><button name="action_confirm" type="object" string="Añadir" class="btn-primary"/><button string="Cancelar" special="cancel"/></footer></form></field>

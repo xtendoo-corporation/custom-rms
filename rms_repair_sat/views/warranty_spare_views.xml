@@ -33,6 +33,6 @@
         <field name="arch" type="xml"><form string="Revisión"><group><field name="spare_id" invisible="1"/><field name="check_result"/><field name="check_note"/><field name="outcome"/></group><footer><button name="action_confirm" type="object" string="Confirmar" class="btn-primary"/><button string="Cancelar" special="cancel"/></footer></form></field>
     </record>
     <record id="action_rms_warranty_spare" model="ir.actions.act_window"><field name="name">Repuestos en garantía</field><field name="res_model">rms.warranty.spare</field><field name="view_mode">list,form</field></record>
-    <menuitem id="menu_rms_warranty_spare" name="Repuestos en garantía" parent="menu_rms_sat_root" action="action_rms_warranty_spare" sequence="25" groups="rms_repair_sat.group_sat_technician"/>
+    <menuitem id="menu_rms_warranty_spare" name="Repuestos en garantía" parent="repair.menu_repair_order" action="action_rms_warranty_spare" sequence="25" groups="rms_repair_sat.group_sat_technician"/>
     <menuitem id="menu_rms_panel_warranty_spare" name="Repuestos en garantía" parent="menu_rms_panel" action="action_rms_warranty_spare" sequence="25"/>
 </odoo>
