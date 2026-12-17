@@ -102,7 +102,7 @@
         <field name="view_mode">pivot,graph</field><field name="domain">[('rms_close_date', '!=', False)]</field>
         <field name="view_ids" eval="[Command.clear(), Command.create({'view_mode': 'pivot', 'view_id': ref('view_rms_panel_billing_pivot')}), Command.create({'view_mode': 'graph', 'view_id': ref('view_rms_panel_billing_graph')})]"/>
     </record>
-    <menuitem id="menu_rms_panel" name="Panel" parent="menu_rms_sat_root" sequence="80" groups="rms_repair_sat.group_sat_manager"/>
+    <menuitem id="menu_rms_panel" name="Panel" parent="repair.menu_repair_order" sequence="80" groups="rms_repair_sat.group_sat_manager"/>
     <menuitem id="menu_rms_panel_open" name="Reparaciones abiertas" parent="menu_rms_panel" action="action_rms_panel_open" sequence="10"/>
     <menuitem id="menu_rms_panel_factory" name="En fábrica y RA" parent="menu_rms_panel" sequence="20"/>
     <menuitem id="menu_rms_panel_factory_repairs" name="En fábrica" parent="menu_rms_panel_factory" action="action_rms_sat_factory"/>

@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <record id="repair.menu_repair_order" model="ir.ui.menu">
-        <field name="group_ids" eval="[Command.set([ref('base.group_system')])]"/>
+        <field name="name">SAT</field>
+        <field name="group_ids" eval="[Command.set([ref('rms_repair_sat.group_sat_warehouse'), ref('custom.comerciales')])]"/>
+    </record>
+    <function model="ir.ui.menu" name="_rms_sat_rename_root"/>
+    <record id="repair.repair_order_menu" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.set([ref('base.group_no_one')])]"/>
+    </record>
+    <record id="repair.repair_menu_reporting" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.set([ref('base.group_no_one')])]"/>
+    </record>
+    <record id="repair.repair_menu_config" model="ir.ui.menu">
+        <field name="group_ids" eval="[Command.set([ref('base.group_no_one')])]"/>
     </record>
     <record id="repair.action_report_repair_order" model="ir.actions.report">
         <field name="group_ids" eval="[Command.set([ref('base.group_system')])]"/>
