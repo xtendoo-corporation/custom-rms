@@ -24,13 +24,22 @@ class ProductTemplate(models.Model):
         return self.env['product.state'].search([('code', '=', 'new')], limit=1)
 
     def _rms_products_with_stock_serials(self, product_ids):
-        """Variantes que aún tienen alguna serie en ubicación interna o de depósito."""
-        quants = self.env['stock.quant'].sudo()._read_group([
+        """Variantes con existencias: alguna serie en ubicación interna o de depósito, o (sin seguimiento
+        por serie) cantidad en ubicación interna o de tránsito. Lo entregado a un cliente de un producto sin
+        serie no cuenta: no hay nada que devolver."""
+        Quant = self.env['stock.quant'].sudo()
+        quants = Quant._read_group([
             ('product_id', 'in', product_ids), ('lot_id', '!=', False),
             ('quantity', '>', 0),
             ('location_id.usage', 'in', ('internal', 'transit', 'customer')),
         ], ['product_id'], [])
-        return {product.id for product, in quants}
+        plain = Quant._read_group([
+            ('product_id', 'in', product_ids), ('lot_id', '=', False),
+            ('product_id.tracking', '!=', 'serial'),
+            ('quantity', '>', 0),
+            ('location_id.usage', 'in', ('internal', 'transit')),
+        ], ['product_id'], [])
+        return {product.id for product, in quants} | {product.id for product, in plain}
 
     @api.depends('product_state_id', 'product_variant_ids')
     def _compute_rms_recommend_archive(self):

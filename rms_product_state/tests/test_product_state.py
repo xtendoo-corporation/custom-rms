@@ -185,6 +185,17 @@ class TestProductState(TransactionCase):
         self.product_tmpl.invalidate_recordset()
         self.assertFalse(self.product_tmpl.rms_recommend_archive)
 
+    def test_04b_recommend_archive_untracked_with_stock(self):
+        """Un producto sin serie con existencias no se recomienda archivar; sin ellas, sí."""
+        tmpl = self.env['product.template'].create({
+            'name': 'Libro sin serie', 'is_storable': True, 'tracking': 'none',
+            'product_state_id': self.state_discontinued.id})
+        self.assertTrue(tmpl.rms_recommend_archive)
+        self.env['stock.quant']._update_available_quantity(
+            tmpl.product_variant_id, self.env['stock.warehouse'].search([], limit=1).lot_stock_id, 3.0)
+        tmpl.invalidate_recordset(['rms_recommend_archive'])
+        self.assertFalse(tmpl.rms_recommend_archive)
+
     def test_06_lot_cannot_be_discontinued(self):
         with self.assertRaises(ValidationError):
             self.env['stock.lot'].create({
