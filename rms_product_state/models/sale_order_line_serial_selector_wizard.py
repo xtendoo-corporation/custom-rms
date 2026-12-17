@@ -68,11 +68,13 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
                 res.lot_id.id: (res.sale_order_line_id.order_id.user_id.name or 'un comercial')
                 for res in reservations
             }
+            reserved_until = {res.lot_id.id: Serial._rms_reserved_until_label(res) for res in reservations}
             wiz.lot_candidates = [{
                 'id': lot.id,
                 'name': lot.name,
                 'location': lot.location_id.display_name or '',
                 'reserved_by': reserved_by.get(lot.id),
+                'reserved_until': reserved_until.get(lot.id) or False,
             } for lot in lots]
 
     def action_confirm(self):

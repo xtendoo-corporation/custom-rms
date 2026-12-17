@@ -41,6 +41,9 @@ class TestW2FSecurity(TransactionCase):
         self.assertTrue(self.serial.with_user(self.stock).read(['lot_id']))
         with self.assertRaises(AccessError):
             self.serial.with_user(self.stock).write({'price_unit': 1})
+        # Un pedido cancelado ya no aparta la serie (con rms_sale_reservation instalado, las reservas
+        # vivas de otros sí son legibles: ver sus tests de visibilidad).
+        self.order.action_cancel()
         self.order.user_id = self.manager
         with self.assertRaises(AccessError):
             self.serial.with_user(self.salesman).read(['lot_id'])

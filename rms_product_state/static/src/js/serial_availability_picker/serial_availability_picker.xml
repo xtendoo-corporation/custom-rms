@@ -27,6 +27,7 @@
                     <td>
                         <span t-if="candidate.reserved_by" class="badge text-bg-warning">
                             Reservado por <t t-esc="candidate.reserved_by"/>
+                            <t t-if="candidate.reserved_until"> hasta <t t-esc="candidate.reserved_until"/></t>
                         </span>
                     </td>
                 </tr>

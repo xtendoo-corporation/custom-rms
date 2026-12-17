@@ -4,8 +4,6 @@ from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
-SERIAL = 'odoo.addons.rms_product_state.models.sale_order_line_serial.SaleOrderLineSerial'
-
 
 @tagged('post_install', '-at_install')
 class TestHoldingHook(TransactionCase):
@@ -50,7 +48,8 @@ class TestHoldingHook(TransactionCase):
         quant = self.env['stock.quant'].search([('lot_id', '=', self.lot.id)])
         self.assertTrue(quant.rms_reserved_order_id)
         # Con un gancho que dice «nada está ocupado» las tres comprobaciones lo respetan.
-        with patch(f'{SERIAL}._rms_holding_domain', return_value=[('id', '=', 0)]):
+        with patch.object(type(self.env['sale.order.line.serial']), '_rms_holding_domain',
+                          return_value=[('id', '=', 0)]):
             quant.invalidate_recordset()
             self.assertFalse(quant.rms_reserved_order_id)
             self.env['sale.order.line.serial'].create({'sale_order_line_id': line2.id, 'lot_id': self.lot.id})

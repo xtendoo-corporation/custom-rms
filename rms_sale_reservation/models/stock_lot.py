@@ -1,4 +1,5 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.tools.misc import format_datetime
 
 
 class StockLot(models.Model):
@@ -8,6 +9,26 @@ class StockLot(models.Model):
         string='Ocupada', compute='_compute_rms_held', search='_search_rms_held',
         help='La serie está apartada: reserva viva en un presupuesto o pedido confirmado sin entregar. '
              'FUENTE ÚNICA para los paquetes: un paquete solo se ofrece si ninguna de sus series está ocupada.')
+
+    rms_hold_text = fields.Char(string='Reserva', compute='_compute_rms_hold_text')
+
+    @api.depends_context('uid')
+    def _compute_rms_hold_text(self):
+        info = self._rms_holding_info()
+        for lot in self:
+            data = info.get(lot.id)
+            if not data:
+                lot.rms_hold_text = False
+                continue
+            who = self.env['res.users'].sudo().browse(data['user_id']).name or 'un comercial'
+            if data['state'] == 'confirmed':
+                lot.rms_hold_text = _('Vendida en el pedido %(order)s de %(user)s, pendiente de entrega.',
+                                      order=data['order_name'], user=who)
+            else:
+                lot.rms_hold_text = _(
+                    'Reservada por %(user)s (presupuesto %(order)s) hasta %(until)s.',
+                    user=who, order=data['order_name'],
+                    until=format_datetime(self.env, data['deadline']) if data['deadline'] else '')
 
     # ------------------------------------------------------------------
     # API de contrato (lectura, sudo acotado) para el módulo de paquetes
@@ -26,12 +47,12 @@ class StockLot(models.Model):
         ``state``: 'active' | 'grace' | 'confirmed'. Sin cliente (privacidad)."""
         info = {}
         for serial in self._rms_holding_serials():
-            order = serial.sale_order_line_id.order_id
+            confirmed = serial.rms_status == 'confirmed'
             info[serial.lot_id.id] = {
-                'order_name': order.name,
-                'user_id': order.user_id.id,
-                'deadline': order.rms_reservation_deadline if order.state != 'sale' else False,
-                'state': 'confirmed' if order.state == 'sale' else order.rms_reservation_state,
+                'order_name': serial.rms_order_name,
+                'user_id': serial.rms_user_id.id,
+                'deadline': False if confirmed else serial.rms_deadline,
+                'state': serial.rms_status,
             }
         return info
 

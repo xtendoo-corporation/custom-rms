@@ -65,7 +65,7 @@ class TestNewSerialInQuote(TransactionCase):
         lot = self._lot('NS-4')
         self._wizard(self._line(), 'new', lot).action_confirm()
         other = self._line()
-        with self.assertRaisesRegex(ValidationError, 'ya está asignado en otro presupuesto'), self.cr.savepoint():
+        with self.assertRaisesRegex(ValidationError, 'asignado en otro presupuesto|reservado por'), self.cr.savepoint():
             self._wizard(other, 'new', lot).action_confirm()
         # y el selector la enseña reservada por el otro comercial
         wiz = self._wizard(other, 'new', self.env['stock.lot'])

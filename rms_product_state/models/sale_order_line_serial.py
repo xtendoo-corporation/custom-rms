@@ -175,6 +175,11 @@ class SaleOrderLineSerial(models.Model):
         ``rms_sale_reservation`` la sobrescribe (caducidad de la reserva, pedidos ya entregados)."""
         return [('sale_order_line_id.order_id.state', '!=', 'cancel')]
 
+    @api.model
+    def _rms_reserved_until_label(self, serial):
+        """Texto «hasta cuándo» de una serie apartada para el selector (gancho: ``rms_sale_reservation``)."""
+        return False
+
     def _rms_lock_lots(self):
         """Bloqueo de fila de los nº de serie antes de comprobar la unicidad: dos comerciales que cogen la
         misma caja a la vez se serializan (el segundo ve ya el presupuesto del primero)."""
