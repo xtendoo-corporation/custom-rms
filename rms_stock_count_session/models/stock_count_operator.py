@@ -631,6 +631,7 @@ class RmsStockCountOperator(models.Model):
         self.ensure_one()
         self._check_counting()
         product = self.current_product_id
+        last = self.env["rms.stock.count.scan"].search([("operator_id", "=", self.id)], order="id desc", limit=1)
         return {
             "type": "ir.actions.act_window",
             "name": "Etiqueta sustituta",
@@ -642,8 +643,20 @@ class RmsStockCountOperator(models.Model):
                 "default_count_operator_id": self.id,
                 "default_product_state_id": self.current_state_id.id,
                 "default_product_id": product.id if product and product.tracking != "none" else False,
+                # Al cerrar, el escáner pide el aviso de Sage de lo leído después de esta lectura.
+                "rms_since_scan_id": last.id or 0,
             },
         }
+
+    def scanner_label_results(self, since_id):
+        """Lecturas que acaba de crear la etiqueta sustituta, con el aviso de
+        Sage (otra nave, depósito, otra empresa...) igual que con la pistola:
+        la etiqueta crea la lectura sin pasar por el escáner y no avisaba."""
+        self.ensure_one()
+        scans = self.env["rms.stock.count.scan"].search([
+            ("operator_id", "=", self.id), ("id", ">", int(since_id or 0)), ("scan_type", "=", "serial"),
+        ], order="id")
+        return [{"status": "ok", "scan": scan._scanner_payload()} for scan in scans]
 
     def scanner_finish(self):
         self.ensure_one()

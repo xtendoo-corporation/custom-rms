@@ -418,3 +418,22 @@ class TestScannerList(TransactionCase):
         self.assertFalse(data['has_sage'])
         self.assertEqual(data['brands'], [])
         self.assertEqual(operator.scanner_list_products(self.atlas.id), {'products': [], 'qty': []})
+
+    def test_replacement_label_warns_like_the_scanner(self):
+        """La etiqueta sustituta crea la lectura sin pasar por el escáner: al
+        cerrarla, el escáner pide el mismo aviso de Sage que con la pistola
+        (17-dic: 3 UPQ-D3 que Sage tenía en Sevilla se contaron sin aviso)."""
+        self.operator.current_product_id = self.amp
+        action = self.operator.scanner_replacement_label()
+        since = action['context']['rms_since_scan_id']
+        Wizard = self.env['rms.lot.label.wizard'].with_context(action['context'])
+        for serial in ('AMP-MADRID', 'AMP-DEPOSITO'):
+            Wizard.create({'serial_text': serial, 'serial_confirm': serial}).action_create_and_print()
+        results = self.operator.scanner_label_results(since)
+        by_serial = {r['scan']['lot_name']: r['scan']['sage']['v'] for r in results}
+        self.assertEqual(by_serial, {'AMP-MADRID': 'wh', 'AMP-DEPOSITO': 'dep'})
+        # Lo mismo que habría dicho la pistola.
+        other = self._join(self.session, 'Luis')
+        self.assertEqual(self._scan('AMP-MADRID', operator=other)['scan']['sage']['v'], 'wh')
+        # Solo lo de después de abrir la etiqueta.
+        self.assertEqual(self.operator.scanner_label_results(results[-1]['scan']['id']), [])
