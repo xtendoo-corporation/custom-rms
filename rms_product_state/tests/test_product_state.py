@@ -168,13 +168,26 @@ class TestProductState(TransactionCase):
                 'lot_id': lot_a.id,
             })
 
-    def test_04_cron_archive_discontinued(self):
-        # Set product template to discontinued state
+    def test_04_recommend_archive_discontinued(self):
         self.product_tmpl.product_state_id = self.state_discontinued
-        self.product_tmpl.active = True
+        # Sin ninguna serie en inventario ni depósito: se recomienda archivar,
+        # pero no se archiva solo.
+        self.assertTrue(self.product_tmpl.rms_recommend_archive)
+        self.assertTrue(self.product_tmpl.active)
+        self.assertIn(self.product_tmpl, self.env['product.template'].search(
+            [('rms_recommend_archive', '=', True)]))
+        lot = self.env['stock.lot'].create({
+            'name': 'SN-DISC', 'product_id': self.product.id,
+            'company_id': self.env.company.id})
+        self.product_tmpl.is_storable = True
+        self.env['stock.quant']._update_available_quantity(
+            self.product, self.env['stock.warehouse'].search([], limit=1).lot_stock_id, 1.0, lot_id=lot)
+        self.product_tmpl.invalidate_recordset()
+        self.assertFalse(self.product_tmpl.rms_recommend_archive)
 
-        # Run cron function
-        self.env['product.template']._cron_archive_discontinued_products()
-
-        # Since qty_available is 0 (no stock), the product should be archived
-        self.assertFalse(self.product_tmpl.active)
+    def test_06_lot_cannot_be_discontinued(self):
+        with self.assertRaises(ValidationError):
+            self.env['stock.lot'].create({
+                'name': 'SN-X', 'product_id': self.product.id,
+                'company_id': self.env.company.id,
+                'product_state_id': self.state_discontinued.id})

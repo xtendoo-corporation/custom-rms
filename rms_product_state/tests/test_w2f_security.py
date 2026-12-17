@@ -1,4 +1,3 @@
-from unittest.mock import patch
 
 from psycopg2 import IntegrityError
 
@@ -75,21 +74,3 @@ class TestW2FSecurity(TransactionCase):
         with self.assertRaises(IntegrityError), self.cr.savepoint():
             self.serial.copy()
             self.env.flush_all()
-
-    def test_cron_continues_after_message_failure(self):
-        state = self.env.ref('rms_product_state.state_discontinued')
-        products = self.env['product.template'].create([
-            {'name': 'W2F fallo', 'product_state_id': state.id},
-            {'name': 'W2F siguiente', 'product_state_id': state.id},
-        ])
-        original = type(products).message_post
-
-        def message_post(product, **kwargs):
-            if product.id == products[0].id:
-                raise ValueError('Fallo de mensaje de prueba')
-            return original(product, **kwargs)
-
-        with patch.object(type(products), 'message_post', message_post):
-            products._cron_archive_discontinued_products()
-        self.assertTrue(products[0].active)
-        self.assertFalse(products[1].active)

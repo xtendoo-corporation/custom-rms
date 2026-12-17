@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_rms_product_state" model="ir.ui.view">
+        <field name="name">res.config.settings.form.rms.product.state</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='sale_management']//block[@name='quotation_order_setting_container']" position="after">
+                <block title="Productos descontinuados" name="rms_product_state_settings">
+                    <setting string="Limitar al stock disponible"
+                             help="Un producto Descontinuado solo se puede presupuestar hasta las existencias menos lo ya presupuestado o confirmado en otros pedidos. Se comprueba al guardar la línea y al confirmar.">
+                        <field name="rms_limit_discontinued_stock"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

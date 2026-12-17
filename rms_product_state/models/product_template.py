@@ -1,8 +1,4 @@
-import logging
-
 from odoo import models, fields, api
-
-_logger = logging.getLogger(__name__)
 
 
 class ProductTemplate(models.Model):
@@ -10,40 +6,47 @@ class ProductTemplate(models.Model):
 
     product_state_id = fields.Many2one(
         'product.state',
-        string='Estado de Producto',
+        string='Estado en catálogo',
         default=lambda self: self._default_product_state_id(),
-        help="Estado del producto en el catálogo"
+        domain="[('code', 'in', ('new', 'discontinued'))]",
+        help="En catálogo o Descontinuado. No archiva el producto ni cambia el "
+             "precio; un Descontinuado solo se puede presupuestar hasta el stock disponible."
+    )
+    rms_recommend_archive = fields.Boolean(
+        string='Recomendar archivar', compute='_compute_rms_recommend_archive',
+        search='_search_rms_recommend_archive',
+        help="Producto Descontinuado sin ningún nº de serie ni en inventario ni "
+             "en depósito. Lo archiva una persona.",
     )
 
     @api.model
     def _default_product_state_id(self):
         return self.env['product.state'].search([('code', '=', 'new')], limit=1)
 
-    @api.model
-    def _cron_archive_discontinued_products(self):
-        discontinued_state = self.env['product.state'].search([('code', '=', 'discontinued')], limit=1)
-        if not discontinued_state:
-            return
+    def _rms_products_with_stock_serials(self, product_ids):
+        """Variantes que aún tienen alguna serie en ubicación interna o de depósito."""
+        quants = self.env['stock.quant'].sudo()._read_group([
+            ('product_id', 'in', product_ids), ('lot_id', '!=', False),
+            ('quantity', '>', 0),
+            ('location_id.usage', 'in', ('internal', 'transit', 'customer')),
+        ], ['product_id'], [])
+        return {product.id for product, in quants}
 
-        # Avanzar por ID evita repetir productos con stock o con errores.
-        last_id = 0
-        while True:
-            products = self.search([
-                ('product_state_id', '=', discontinued_state.id),
-                ('active', '=', True),
-                ('id', '>', last_id),
-            ], order='id', limit=100)
-            if not products:
-                break
-            last_id = products[-1].id
-            for product in products:
-                try:
-                    with self.env.cr.savepoint():
-                        if product.qty_available <= 0:
-                            product.active = False
-                            product.message_post(
-                                body="Este producto ha sido archivado automáticamente porque su estado es 'Descontinuado' y su stock está liquidado (0 unidades)."
-                            )
-                except Exception:
-                    # El fallo de un producto no debe abortar el resto del lote.
-                    _logger.exception('No se pudo archivar el producto %s', product.id)
+    @api.depends('product_state_id', 'product_variant_ids')
+    def _compute_rms_recommend_archive(self):
+        disc = self.filtered(lambda t: t.product_state_id.code == 'discontinued' and t.active)
+        (self - disc).rms_recommend_archive = False
+        if not disc:
+            return
+        busy = self._rms_products_with_stock_serials(disc.product_variant_ids.ids)
+        for tmpl in disc:
+            tmpl.rms_recommend_archive = not (set(tmpl.product_variant_ids.ids) & busy)
+
+    def _search_rms_recommend_archive(self, operator, value):
+        self.flush_model(['product_state_id', 'active'])
+        candidates = self.search([('product_state_id.code', '=', 'discontinued')])
+        flagged = candidates.filtered('rms_recommend_archive')
+        if isinstance(value, (list, tuple, set)):
+            value = True in value
+        positive = (operator in ('=', 'in')) == bool(value)
+        return [('id', 'in' if positive else 'not in', flagged.ids)]

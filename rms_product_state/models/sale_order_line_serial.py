@@ -86,6 +86,24 @@ class SaleOrderLineSerial(models.Model):
         lines._sync_serial_state_discount()
         return res
 
+    @api.constrains('lot_id', 'sale_order_line_id')
+    def _check_discontinued_in_inventory(self):
+        """Producto Descontinuado: la serie elegida debe estar en inventario
+        (ubicación interna de la empresa del pedido). Mismo interruptor que el
+        límite de cantidad; los productos En catálogo no tienen ninguna comprobación."""
+        if not self.env['sale.order.line']._rms_limit_discontinued_enabled():
+            return
+        for rec in self.sudo().filtered(
+                lambda r: r.lot_id.product_id.product_tmpl_id.product_state_id.code == 'discontinued'):
+            company = rec.sale_order_line_id.order_id.company_id
+            quants = self.env['stock.quant']._read_group([
+                ('lot_id', '=', rec.lot_id.id),
+                ('location_id.usage', '=', 'internal'),
+                ('location_id.company_id', '=', company.id),
+            ], [], ['quantity:sum'])
+            if not quants or (quants[0][0] or 0) <= 0:
+                raise ValidationError('Este equipo no está en el inventario: no se puede presupuestar')
+
     def _check_state_allowed(self):
         for rec in self:
             if rec.lot_id.product_state_id.code not in ALLOWED_SERIAL_STATE_CODES:

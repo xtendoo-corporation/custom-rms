@@ -1,7 +1,10 @@
+from collections import defaultdict
+
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 
 ALLOWED_SERIAL_STATE_CODES = ('second_hand', 'ex_demo')
+LIMIT_STOCK_PARAM = 'rms_product_state.limit_discontinued_stock'
 
 
 class SaleOrderLine(models.Model):
@@ -105,6 +108,61 @@ class SaleOrderLine(models.Model):
         lines._compute_price_unit()
         lines._compute_discount1()
 
+    # ------------------------------------------------------------------
+    # Descontinuado: solo presupuestable hasta el stock disponible
+    # ------------------------------------------------------------------
+    @api.model
+    def _rms_limit_discontinued_enabled(self):
+        value = self.env['ir.config_parameter'].sudo().get_param(LIMIT_STOCK_PARAM, 'False')
+        return str(value).lower() in ('1', 'true')
+
+    def _rms_discontinued_available(self, products, order, exclude_lines):
+        """Disponible por producto en el almacén de ``order``:
+        existencias internas − pendiente de entregar en pedidos borrador/enviado/confirmado.
+        """
+        warehouse = order.warehouse_id
+        stock = {p.id: p.with_context(warehouse_id=warehouse.id, company_id=order.company_id.id,
+                                      allowed_company_ids=[order.company_id.id]).qty_available
+                 for p in products.sudo()}
+        # sudo: las reglas de vendedor ocultarían los presupuestos de otros.
+        groups = self.sudo()._read_group([
+            ('product_id', 'in', products.ids),
+            ('order_id.state', 'in', ('draft', 'sent', 'sale')),
+            ('order_id.company_id', '=', order.company_id.id),
+            ('order_id.warehouse_id', '=', warehouse.id),
+            ('id', 'not in', exclude_lines.ids),
+            ('display_type', '=', False),
+        ], ['product_id'], ['product_uom_qty:sum', 'qty_delivered:sum'])
+        committed = {product.id: max(qty - delivered, 0.0) for product, qty, delivered in groups}
+        return {pid: stock[pid] - committed.get(pid, 0.0) for pid in stock}
+
+    def _rms_check_discontinued_stock(self):
+        if not self._rms_limit_discontinued_enabled():
+            return
+        lines = self.filtered(lambda l: l.product_id and not l.display_type
+                              and l.order_id.state in ('draft', 'sent', 'sale')
+                              and l.product_id.product_tmpl_id.product_state_id.code == 'discontinued')
+        by_order = defaultdict(lambda: self.browse())
+        for line in lines:
+            by_order[line.order_id] |= line
+        for order, order_lines in by_order.items():
+            available = self._rms_discontinued_available(
+                order_lines.product_id, order, order_lines)
+            # Varias líneas del mismo producto en el pedido cuentan juntas.
+            wanted = defaultdict(float)
+            for line in order_lines:
+                wanted[line.product_id] += line.product_uom_qty - line.qty_delivered
+            for product, qty in wanted.items():
+                left = max(available[product.id], 0.0)
+                if qty > left:
+                    raise ValidationError(
+                        f"«{product.display_name}» está descontinuado: quedan {left:g} "
+                        f"disponibles (pides {qty:g}).")
+
+    @api.constrains('product_uom_qty', 'product_id')
+    def _check_discontinued_stock(self):
+        self._rms_check_discontinued_stock()
+
     def action_open_serial_selector(self):
         self.ensure_one()
         return {
@@ -116,3 +174,12 @@ class SaleOrderLine(models.Model):
             'target': 'new',
             'context': {'default_sale_order_line_id': self.id},
         }
+
+
+class SaleOrder(models.Model):
+    _inherit = 'sale.order'
+
+    def action_confirm(self):
+        # Red de seguridad: el stock pudo cambiar desde que se guardó la línea.
+        self.order_line._rms_check_discontinued_stock()
+        return super().action_confirm()

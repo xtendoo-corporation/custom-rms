@@ -24,7 +24,7 @@ class TestDiscontinuedSales(TransactionCase):
 
     def setUp(self):
         super().setUp()
-        for key in ('sell_discontinued', 'only_in_stock', 'safe_archive', 'custom_discounts'):
+        for key in ('sell_discontinued', 'safe_archive', 'custom_discounts'):
             self._set(key, False)
         self._set('discontinued_discount', 0)
 
@@ -178,72 +178,11 @@ class TestDiscontinuedSales(TransactionCase):
                 self.assertEqual(line.price_unit, price)
                 self._discount(line, discount)
 
-    def test_only_in_stock_toggle_and_serial_write(self):
-        self._set('sell_discontinued', True)
-        line = self._line()
-        self._set('only_in_stock', False)
-        self.assertIn(self.lot.id, [c['id'] for c in (self._wizard(line).lot_candidates or [])])
-        self._set('only_in_stock', True)
-        self.assertNotIn(self.lot.id, [c['id'] for c in (self._wizard(line).lot_candidates or [])])
-        with self.assertRaisesRegex(ValidationError, 'Este equipo no está en el inventario'), self.env.cr.savepoint():
-            self._serial(line, self.lot)
-        self._stock(self.lot)
-        self.assertIn(self.lot.id, [c['id'] for c in (self._wizard(line).lot_candidates or [])])
-        serial = self._serial(line, self.lot)
-        empty = self._make_lot('SIN-STOCK', self.product, 50)
-        with self.assertRaisesRegex(ValidationError, 'Este equipo no está en el inventario'), self.env.cr.savepoint():
-            serial.write({'lot_id': empty.id})
-        for code in ('second_hand', 'ex_demo'):
-            with self.subTest(state=code):
-                lot = self._make_lot('STOCK-' + code, self.product, 20,
-                                     self.env.ref('rms_product_state.state_' + code))
-                wizard = self._wizard(self._line(), code)
-                self.assertNotIn(lot.id, [c['id'] for c in (wizard.lot_candidates or [])])
-                self._stock(lot)
-                wizard.invalidate_recordset(['lot_candidates'])
-                self.assertIn(lot.id, [c['id'] for c in (wizard.lot_candidates or [])])
-
-    def test_safe_archive_off_and_on(self):
-        template = self.product.product_tmpl_id
-        self._set('safe_archive', False)
-        self.env['product.template']._cron_archive_discontinued_products()
-        self.assertFalse(template.active)
-        template.active = True
-        self._set('safe_archive', True)
-        self.env['product.template']._cron_archive_discontinued_products()
-        self.assertTrue(template.active)
-        supplier = self.env.ref('stock.stock_location_suppliers')
-        customer = self.env.ref('stock.stock_location_customers')
-        for source, destination in ((supplier, self.stock), (self.stock, customer)):
-            move = self.env['stock.move'].create({
-                'product_id': self.product.id, 'product_uom_qty': 1,
-                'product_uom': self.product.uom_id.id, 'location_id': source.id,
-                'location_dest_id': destination.id, 'company_id': self.env.company.id,
-            })
-            move._action_confirm()
-            move.move_line_ids.unlink()
-            self.env['stock.move.line'].create({
-                'move_id': move.id, 'product_id': self.product.id,
-                'product_uom_id': self.product.uom_id.id, 'quantity': 1,
-                'location_id': source.id, 'location_dest_id': destination.id,
-                'company_id': self.env.company.id, 'lot_id': self.lot.id,
-            })
-            move.picked = True
-            move._action_done()
-            self.assertEqual(move.state, 'done')
-        self.assertEqual(self.product.qty_available, 0)
-        self._set('sell_discontinued', True)
-        serial = self._serial(self._line(), self.lot)
-        self.env['product.template']._cron_archive_discontinued_products()
-        self.assertTrue(template.active)
-        serial.unlink()
-        self.env['product.template']._cron_archive_discontinued_products()
-        self.assertFalse(template.active)
 
     def test_settings_and_uninstall(self):
         from odoo.addons.rms_sale_unit_state import uninstall_hook
 
-        keys = ['sell_discontinued', 'discontinued_discount', 'only_in_stock', 'safe_archive']
+        keys = ['sell_discontinued']
         full = ['rms_sale_unit_state.' + key for key in keys]
         self.params.search([('key', 'in', full)]).unlink()
         self.env['res.config.settings'].create({}).execute()
@@ -251,11 +190,11 @@ class TestDiscontinuedSales(TransactionCase):
         for key in full:
             self.params.set_param(key, '0')
         self.env['res.config.settings'].create({}).execute()
-        self.assertEqual(self.params.get_param(full[1]), '0')
+        self.assertEqual(self.params.get_param(full[0]), '0')
         self.params.set_param('rms_sale_unit_state.extra_key', 'yes')
         self.params.set_param('rms_sale_unit_state_test.keep', 'yes')
         self.env['res.config.settings'].create({}).execute()
-        self.assertEqual([self.params.get_param(key) for key in full], ['0'] * 4)
+        self.assertEqual([self.params.get_param(key) for key in full], ['0'])
         uninstall_hook(self.env)
         self.assertFalse(self.params.search([('key', '=like', 'rms_sale_unit_state.%')]))
         self.assertEqual(self.params.get_param('rms_sale_unit_state_test.keep'), 'yes')
@@ -302,67 +241,7 @@ class TestDiscontinuedSales(TransactionCase):
             with self.assertRaisesRegex(ValidationError, 'Pon el precio de esta caja'), self.env.cr.savepoint():
                 serial.write({'lot_id': free.id})
 
-    def test_only_in_stock_ignores_unrelated_write(self):
-        self._set('sell_discontinued', True)
-        self._set('only_in_stock', True)
-        self._stock(self.lot)
-        serial = self._serial(self._line(), self.lot)
-        self.env['stock.quant']._update_available_quantity(self.product, self.stock, -1, lot_id=self.lot)
-        serial.write({'price_unit': 110})
-        self.assertEqual(serial.price_unit, 110)
-        serial.write({'lot_id': self.lot.id})  # no ha cambiado realmente
-        empty = self._make_lot('OTRA-SIN-STOCK', self.product, 45)
-        with self.assertRaisesRegex(ValidationError, 'Este equipo no está en el inventario'), self.env.cr.savepoint():
-            serial.write({'lot_id': empty.id})
 
-    def test_stock_validation_groups_lots_per_company(self):
-        from unittest.mock import patch
-        from odoo.addons.rms_sale_unit_state.models import stock_availability
-
-        self._set('sell_discontinued', True)
-        self._set('only_in_stock', True)
-        lots = self.lot
-        for number in range(4):
-            lots |= self._make_lot('LOTE-AGRUPADO-%s' % number, self.product, 50)
-        for lot in lots:
-            self._stock(lot)
-        lines = [self._line() for _lot in lots]
-        vals = [{'sale_order_line_id': line.id, 'lot_id': lot.id} for line, lot in zip(lines, lots)]
-        original = stock_availability._lots_in_stock
-        with patch.object(stock_availability, '_lots_in_stock', wraps=original) as check:
-            self.env['sale.order.line.serial'].create(vals)
-        self.assertEqual(check.call_count, 1)
-
-    def test_archive_protection_queries_are_grouped(self):
-        from unittest.mock import patch
-        from odoo.sql_db import Cursor
-
-        self._set('safe_archive', True)
-        products = self.env['product.product'].create([{
-            'name': 'Agrupado %s' % number, 'is_storable': True,
-            'product_state_id': self.discontinued.id,
-        } for number in range(25)])
-        templates = products.product_tmpl_id
-        templates[5:].active = False
-        # Las protecciones se calculan una vez por tanda de productos (no por producto).
-        Template = type(self.env['product.template'])
-        original = Template._rms_archive_protection_sets
-        calls = []
-
-        def counted(records):
-            calls.append(len(records))
-            return original(records)
-
-        with patch.object(Template, '_rms_archive_protection_sets', counted):
-            self.env['product.template']._cron_archive_discontinued_products()
-            five = len(calls)
-            templates[5:].active = True
-            calls.clear()
-            self.env['product.template']._cron_archive_discontinued_products()
-            twenty_five = len(calls)
-        self.assertGreater(five, 0, 'No se ha calculado ninguna protección')
-        self.assertEqual(twenty_five, five, (five, twenty_five))
-        self.assertTrue(all(templates.mapped('active')), 'Sin movimientos no se archiva')
 
     def test_computes_skip_sync_when_flags_off(self):
         from unittest.mock import patch

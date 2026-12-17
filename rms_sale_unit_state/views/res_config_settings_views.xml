@@ -10,14 +10,8 @@
                     <setting string="Vender cajas nuevas de descontinuados" help="Permite elegir cajas nuevas de productos descontinuados y usar su precio propio.">
                         <field name="rms_sell_discontinued"/>
                     </setting>
-                    <setting string="Ofrecer solo cajas en inventario" help="Exige existencias en ubicaciones internas de la empresa para seleccionar una serie.">
-                        <field name="rms_only_in_stock"/>
-                    </setting>
                     <setting string="Los comerciales pueden elegir cajas sin permiso de inventario">
                         <field name="rms_salesperson_boxes"/>
-                    </setting>
-                    <setting string="Archivado seguro de descontinuados" help="Evita archivar productos sin historial o con series, recuentos o existencias de Sage pendientes.">
-                        <field name="rms_safe_archive"/>
                     </setting>
                 </block>
             </xpath>

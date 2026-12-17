@@ -23,7 +23,7 @@ class TestSalespersonBoxes(TransactionCase):
     def setUp(self):
         super().setUp()
         self.params = self.env['ir.config_parameter'].sudo()
-        for flag in ('salesperson_boxes', 'sell_discontinued', 'only_in_stock', 'custom_discounts'):
+        for flag in ('salesperson_boxes', 'sell_discontinued', 'custom_discounts'):
             self.params.set_param('rms_sale_unit_state.' + flag, 'False')
         with self.assertRaises(AccessError):
             self.env['stock.lot'].with_user(self.salesman).check_access('read')
@@ -202,28 +202,6 @@ class TestSalespersonBoxes(TransactionCase):
         })
         self.assertEqual(serial.price_unit, 9)
 
-    def test_discontinued_selector_and_stock_filter(self):
-        self._enable()
-        self._enable('sell_discontinued')
-        self._enable('only_in_stock')
-        product = self.env['product.product'].create({'name': 'Caja descontinuada comercial', 'tracking': 'serial',
-            'is_storable': True, 'product_state_id': self.env.ref('rms_product_state.state_discontinued').id})
-        lot = self.env['stock.lot'].create({'name': 'DISCONTINUADA-COMERCIAL', 'product_id': product.id,
-            'company_id': self.env.company.id, 'custom_price': 80})
-        line = self.env['sale.order.line'].create({'order_id': self.order.id, 'product_id': product.id})
-        wizard = self.env['sale.order.line.serial.selector.wizard'].with_user(self.salesman).create({
-            'sale_order_line_id': line.id, 'state_code': 'discontinued'})
-        self.assertNotIn(lot.id, [c['id'] for c in (wizard.lot_candidates or [])])
-        with self.assertRaisesRegex(ValidationError, 'no está en el inventario'), self.env.cr.savepoint():
-            self._create(line=line, lot=lot)
-        location = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1).lot_stock_id
-        self.env['stock.quant']._update_available_quantity(product, location, 1, lot_id=lot)
-        wizard.invalidate_recordset(['lot_candidates'])
-        self.assertIn(lot.id, [c['id'] for c in (wizard.lot_candidates or [])])
-        self._create(line=line, lot=lot)
-        defaults = self.env['sale.order.line.serial.selector.wizard'].with_user(self.salesman).with_context(
-            default_sale_order_line_id=line.id).default_get(['sale_order_line_id', 'state_code', 'lot_ids'])
-        self.assertEqual(defaults['state_code'], 'discontinued')
 
     def test_selector_rejects_mutating_lot_commands_and_extra_fields(self):
         self._enable()
@@ -262,7 +240,7 @@ class TestSalespersonBoxes(TransactionCase):
             'product_state_id': self.env.ref('rms_product_state.state_second_hand').id, 'custom_price': 50})
         wrong_state = self.env['stock.lot'].create({
             'name': 'ESTADO-NO-PERMITIDO', 'product_id': self.product.id, 'company_id': self.env.company.id,
-            'product_state_id': self.env.ref('rms_product_state.state_discontinued').id, 'custom_price': 50})
+            'product_state_id': self.env.ref('rms_product_state.state_demo').id, 'custom_price': 50})
         wizard = self._wizard()
         for lot in (wrong_product, wrong_state):
             with self.subTest(lot=lot.name):

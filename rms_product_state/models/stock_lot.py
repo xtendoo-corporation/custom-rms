@@ -1,4 +1,5 @@
 from odoo import models, fields, api
+from odoo.exceptions import ValidationError
 
 class StockLot(models.Model):
     _inherit = 'stock.lot'
@@ -8,7 +9,8 @@ class StockLot(models.Model):
         string='Estado',
         default=lambda self: self._default_product_state_id(),
         required=True,
-        help="Estado físico/comercial de este número de serie"
+        domain="[('code', '!=', 'discontinued')]",
+        help="Estado de la unidad: Nuevo, Demo, 2ª Mano o Ex-Demo. «Descontinuado» es del producto, no de la unidad."
     )
     custom_price = fields.Float(
         string='Precio Custom (Ex-Demo/2ª Mano)',
@@ -30,3 +32,10 @@ class StockLot(models.Model):
     def _onchange_product_id_set_state(self):
         if self.product_id and self.product_id.product_tmpl_id.product_state_id:
             self.product_state_id = self.product_id.product_tmpl_id.product_state_id
+
+    @api.constrains('product_state_id')
+    def _check_state_not_discontinued(self):
+        if self.filtered(lambda lot: lot.product_state_id.code == 'discontinued'):
+            raise ValidationError(
+                'Descontinuado es un estado del producto, no de la unidad. '
+                'Elige Nuevo, Demo, 2ª Mano o Ex-Demo.')
