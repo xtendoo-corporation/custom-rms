@@ -1,4 +1,5 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError
 from odoo.tools.misc import format_datetime
 
 HOLDING_STATUSES = ('active', 'grace', 'confirmed')
@@ -15,6 +16,10 @@ class SaleOrderLineSerial(models.Model):
         related='sale_order_line_id.order_id.user_id', string='Comercial', store=True, index=True)
     rms_deadline = fields.Datetime(
         related='sale_order_line_id.order_id.rms_reservation_deadline', string='Hasta', store=True)
+    rms_released = fields.Boolean(
+        string='Liberada', copy=False, index=True,
+        help='La serie ya no cuenta como apartada por este pedido aunque siga sin entregarse del todo: '
+             'volvió por una devolución, o un administrador de ventas la liberó a mano.')
     rms_status = fields.Selection([
         ('active', 'Reservada'),
         ('grace', 'Caducada (en gracia)'),
@@ -25,12 +30,13 @@ class SaleOrderLineSerial(models.Model):
     ], string='Situación', compute='_compute_rms_status', store=True, index=True)
 
     @api.depends('sale_order_line_id.order_id.state', 'sale_order_line_id.order_id.rms_reservation_state',
-                 'sale_order_line_id.rms_fully_delivered')
+                 'sale_order_line_id.rms_fully_delivered', 'rms_released')
     def _compute_rms_status(self):
         for serial in self:
             order = serial.sale_order_line_id.order_id
             if order.state == 'sale':
-                serial.rms_status = 'delivered' if serial.sale_order_line_id.rms_fully_delivered else 'confirmed'
+                done = serial.sale_order_line_id.rms_fully_delivered or serial.rms_released
+                serial.rms_status = 'delivered' if done else 'confirmed'
             elif order.state in ('draft', 'sent'):
                 serial.rms_status = (
                     order.rms_reservation_state if order.rms_reservation_state in ('active', 'grace')
@@ -79,3 +85,19 @@ class SaleOrderLineSerial(models.Model):
         if self.env.context.get('rms_no_reservation'):
             return
         self.sudo().sale_order_line_id.order_id._rms_start_reservation()
+
+    def action_rms_release(self):
+        """«Liberar» (solo administrador de ventas): una serie de un pedido confirmado deja de contar como
+        apartada; una de un presupuesto libera la reserva de todo el presupuesto."""
+        if not self.env.user.has_group('sales_team.group_sale_manager'):
+            raise AccessError(_('Solo un administrador de ventas puede liberar una reserva.'))
+        for serial in self.sudo():
+            order = serial.sale_order_line_id.order_id
+            if serial.rms_status == 'confirmed':
+                serial.rms_released = True
+                order.message_post(body=_('Serie %(lot)s liberada a mano por %(user)s.',
+                                          lot=serial.lot_id.name, user=self.env.user.name))
+                order._rms_on_reservation_released(serial.lot_id)
+            elif serial.rms_status in ('active', 'grace'):
+                order._rms_release_reservation('expired')
+                order.message_post(body=_('Reserva liberada a mano por %s.', self.env.user.name))
