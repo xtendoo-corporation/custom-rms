@@ -1,7 +1,7 @@
 /** @odoo-module **/
 
 import { patch } from "@web/core/utils/patch";
-import { SerialSelectorButton } from "@rms_product_state/js/serial_selector_button/serial_selector_button";
+import { SerialSelectorButton } from "./serial_selector_button";
 
 // En Odoo 19 un many2one llega como {id, display_name}; antes era [id, nombre].
 const m2oId = (value) => (value && (value.id ?? value[0])) || false;

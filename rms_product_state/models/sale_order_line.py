@@ -183,3 +183,19 @@ class SaleOrder(models.Model):
         # Red de seguridad: el stock pudo cambiar desde que se guardó la línea.
         self.order_line._rms_check_discontinued_stock()
         return super().action_confirm()
+
+    def rms_line_for_selector(self, index, product_id):
+        """Resuelve la línea pulsada en el cliente (clic único del selector).
+
+        Solo tras comprobar que el pedido es legible; devuelve ``False`` si la
+        posición no identifica una línea sin ambigüedad.
+        """
+        self.ensure_one()
+        self.check_access('read')
+        if type(index) is not int or index < 0 or type(product_id) is not int:
+            return False
+        lines = self.order_line.filtered(lambda line: not line.display_type and line.product_id)
+        if (index >= len(lines) or lines[index].product_id.id != product_id
+                or len(lines.filtered(lambda line: line.product_id.id == product_id)) != 1):
+            return False
+        return lines[index].id

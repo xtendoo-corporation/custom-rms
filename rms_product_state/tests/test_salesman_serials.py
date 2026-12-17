@@ -50,3 +50,10 @@ class TestSalesmanSerials(TransactionCase):
             'name': 'COM-OTRA', 'product_id': self.product.id, 'company_id': company.id})
         found = self.env['stock.lot'].with_user(self.salesman).search([('id', '=', lot.id)])
         self.assertFalse(found)
+
+    def test_line_for_selector(self):
+        order = self.order.with_user(self.salesman)
+        self.assertEqual(order.rms_line_for_selector(0, self.product.id), self.line.id)
+        self.assertFalse(order.rms_line_for_selector(5, self.product.id))
+        self.assertFalse(order.rms_line_for_selector(0, self.product.id + 999))
+        self.assertFalse(order.rms_line_for_selector('0', self.product.id))

@@ -25,3 +25,9 @@ def migrate(cr, version):
                 pass
         if 0.0 <= value <= 100.0:
             state.default_discount = value
+
+    # Capa rms_sale_unit_state / rms_unit_state_board retirada: sus interruptores
+    # ya no tienen efecto. (Los módulos deben desinstalarse ANTES de desplegar.)
+    cr.execute(
+        "DELETE FROM ir_config_parameter WHERE key LIKE 'rms_sale_unit_state.%' "
+        "OR key = 'rms_unit_state_board.add_to_quote'")
