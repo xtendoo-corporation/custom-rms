@@ -174,6 +174,62 @@ class SaleOrder(models.Model):
         activity_type = self.env.ref('rms_sale_reservation.mail_activity_type_rms_reservation')
         self.activity_ids.filtered(lambda a: a.activity_type_id == activity_type).action_feedback(feedback=feedback)
 
+    # ------------------------------------------------------------------
+    # Caducidad (cron): activa → gracia → liberada
+    # ------------------------------------------------------------------
+    def _rms_activity_user(self):
+        self.ensure_one()
+        candidates = (self.user_id, self.team_id.user_id, self.create_uid)
+        return next((user for user in candidates if user and user.active and not user.share), self.env.user)
+
+    def _rms_lock_still(self, state, field, now):
+        """Vuelve a leer los pedidos con bloqueo (SKIP LOCKED): si una ampliación los tiene cogidos o ya los
+        movió, el cron los deja para la siguiente pasada."""
+        if not self:
+            return self
+        self.env.cr.execute(
+            f'SELECT id FROM sale_order WHERE id IN %s AND rms_reservation_state = %s AND {field} <= %s '
+            'FOR UPDATE SKIP LOCKED', (tuple(self.ids), state, now))
+        return self.browse([row[0] for row in self.env.cr.fetchall()])
+
+    @api.model
+    def _cron_rms_reservation_expire(self):
+        """Cada 15 min, todas las compañías: reservas vencidas → gracia (aviso al comercial);
+        gracia vencida → se liberan las unidades (el presupuesto sigue vivo)."""
+        now = fields.Datetime.now()
+        Order = self.sudo().with_context(active_test=False)
+        to_grace = Order.search([
+            ('rms_reservation_state', '=', 'active'), ('rms_reservation_deadline', '<=', now),
+            ('state', 'in', ('draft', 'sent'))])
+        for order in to_grace._rms_lock_still('active', 'rms_reservation_deadline', now):
+            order._rms_enter_grace()
+        to_free = Order.search([
+            ('rms_reservation_state', '=', 'grace'), ('rms_reservation_grace_deadline', '<=', now),
+            ('state', 'in', ('draft', 'sent'))])
+        for order in to_free._rms_lock_still('grace', 'rms_reservation_grace_deadline', now):
+            order._rms_expire()
+        return True
+
+    def _rms_enter_grace(self):
+        self.ensure_one()
+        user = self._rms_activity_user()
+        until = format_datetime(self.with_user(user).env, self.rms_reservation_grace_deadline, tz=user.tz or None)
+        self.rms_reservation_state = 'grace'
+        self.activity_schedule(
+            'rms_sale_reservation.mail_activity_type_rms_reservation',
+            summary=_('Reserva caducada: llama al cliente antes de %s', until),
+            note=_('La reserva de las series de %(order)s ha caducado. Amplíala antes de esa hora '
+                   'o se liberarán las unidades (el presupuesto sigue vivo).', order=self.name),
+            user_id=user.id)
+        self.message_post(body=_('La reserva ha caducado. Gracia hasta %s.', until))
+
+    def _rms_expire(self):
+        self.ensure_one()
+        self._rms_close_reservation_activities(_('Reserva liberada'))
+        self._rms_release_reservation('expired')
+        self.message_post(body=_('Reserva liberada: las unidades vuelven a estar disponibles para otros. '
+                                 'El presupuesto sigue vivo; puedes reservar de nuevo si siguen libres.'))
+
     def action_confirm(self):
         # Una reserva liberada puede haber perdido sus series a favor de otro: se revalida antes de confirmar.
         for order in self.filtered(lambda o: o.rms_reservation_state in ('none', 'expired')):

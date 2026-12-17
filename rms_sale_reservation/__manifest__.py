@@ -16,6 +16,7 @@ Incluye la API de consulta (``rms_held``, ``_rms_holding_info``) que consumen lo
     'data': [
         'security/ir.model.access.csv',
         'data/mail_activity_type.xml',
+        'data/ir_cron.xml',
         'views/sale_order_views.xml',
         'views/res_config_settings_views.xml',
     ],
