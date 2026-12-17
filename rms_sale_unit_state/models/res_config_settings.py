@@ -8,13 +8,11 @@ class ResConfigSettings(models.TransientModel):
     _inherit = 'res.config.settings'
 
     rms_sell_discontinued = fields.Boolean(string='Vender cajas nuevas de descontinuados')
-    rms_salesperson_boxes = fields.Boolean(string='Los comerciales pueden elegir cajas sin permiso de inventario')
 
     def get_values(self):
         result = super().get_values()
         params = self.env['ir.config_parameter'].sudo()
-        result.update(rms_sell_discontinued=_rms_feature_enabled(self.env, 'sell_discontinued'),
-                      rms_salesperson_boxes=_rms_feature_enabled(self.env, 'salesperson_boxes'))
+        result.update(rms_sell_discontinued=_rms_feature_enabled(self.env, 'sell_discontinued'))
         return result
 
     def set_values(self):
@@ -24,7 +22,6 @@ class ResConfigSettings(models.TransientModel):
         params = self.env['ir.config_parameter']
         for field, key in (
             ('rms_sell_discontinued', 'sell_discontinued'),
-            ('rms_salesperson_boxes', 'salesperson_boxes'),
         ):
             if self[field] != current[field]:
                 params.set_param(PARAM_PREFIX + key, str(self[field]))

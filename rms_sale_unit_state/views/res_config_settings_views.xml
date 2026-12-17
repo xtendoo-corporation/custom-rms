@@ -10,9 +10,6 @@
                     <setting string="Vender cajas nuevas de descontinuados" help="Permite elegir cajas nuevas de productos descontinuados y usar su precio propio.">
                         <field name="rms_sell_discontinued"/>
                     </setting>
-                    <setting string="Los comerciales pueden elegir cajas sin permiso de inventario">
-                        <field name="rms_salesperson_boxes"/>
-                    </setting>
                 </block>
             </xpath>
         </field>

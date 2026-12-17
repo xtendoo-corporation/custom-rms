@@ -1,5 +1,6 @@
 from . import test_product_state
 from . import test_pricing
+from . import test_salesman_serials
 from . import test_quant_reserved
 from . import test_discontinued_limit
 
