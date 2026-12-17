@@ -49,6 +49,8 @@ class StockMoveLine(models.Model):
         return super().write(vals)
 
     def _action_done(self):
+        # La validación es la venta del depósito: ahí el Demo sí se bloquea, esté o no marcada la línea.
+        self.with_context(rms_demo_validating=True)._check_no_demo_in_sale()
         res = super()._action_done()
         for line in self:
             if (line.product_state_id and line.lot_id
@@ -74,6 +76,10 @@ class StockMoveLine(models.Model):
                 continue
             kind = line._rms_demo_block_kind()
             if kind == 'deposit_sale':
+                # Reservar o re-encaminar la entrega del pedido a DEP/VTA no es vender: se avisa al
+                # leer/validar (picked) y, en cualquier caso, en _action_done.
+                if not line.picked and not self.env.context.get('rms_demo_validating'):
+                    continue
                 raise ValidationError(
                     f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
                     "debe pasarse a Ex-Demo y tener precio.")

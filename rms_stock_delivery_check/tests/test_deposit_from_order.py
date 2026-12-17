@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from .test_deposit_sale import DepositSaleCommon
@@ -252,3 +252,28 @@ class TestDepositFromOrder(DepositSaleCommon):
         self.assertTrue(as_salesman.rms_deposit_open)
         as_salesman.invalidate_recordset()
         self.assertEqual(as_salesman.read(['rms_cession_count', 'rms_deposit_open'])[0]['rms_cession_count'], 1)
+
+    def test_11_demo_se_envia_a_deposito_desde_el_pedido(self):
+        """Un Demo se puede enviar a depósito desde el pedido; lo que se bloquea es vender el depósito."""
+        demo = self.env.ref('rms_product_state.state_demo')
+        self.lots[0].product_state_id = demo
+        order = self._order(1)
+        env_picking, cession = self._send(order, ('T-1',))
+        self._finish(env_picking)  # DEP/ENV validado: la entrega pasa a DEP/VTA y reserva el Demo sin error
+        dep = self._dep(order)
+        self.assertTrue(dep)
+        self.assertEqual(cession.rms_deposit_state, 'out')
+        # vender el depósito con el Demo: aviso al marcar/validar la línea
+        with self.assertRaisesRegex(ValidationError, 'Ex-Demo'), self.cr.savepoint():
+            dep.move_ids.move_line_ids.unlink()
+            self.env['stock.move.line'].create({
+                'move_id': dep.move_ids.id, 'picking_id': dep.id, 'product_id': self.serial.id,
+                'lot_id': self.lots[0].id, 'quantity': 1, 'picked': True,
+                'location_id': dep.move_ids.location_id.id, 'location_dest_id': dep.move_ids.location_dest_id.id})
+        with self.assertRaisesRegex(ValidationError, 'Ex-Demo'), self.cr.savepoint():
+            dep.move_ids.move_line_ids.unlink()
+            dep.move_ids.move_line_ids = [Command.create({
+                'product_id': self.serial.id, 'lot_id': self.lots[0].id, 'quantity': 1,
+                'location_id': dep.move_ids.location_id.id, 'location_dest_id': dep.move_ids.location_dest_id.id,
+                'picking_id': dep.id})]
+            dep.move_ids.move_line_ids._action_done()
