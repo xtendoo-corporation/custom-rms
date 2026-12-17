@@ -1161,9 +1161,10 @@ export class StockCountScan extends Component {
         return { kind, text, detail, scanId: scan.id, suggestionId: scan.suggestion_product_id || result.suggestion_product_id };
     }
 
-    _setVerdict(verdict) {
+    _setVerdict(verdict, sticky = false) {
         clearTimeout(this._verdictTimer);
-        this.state.verdict = verdict;
+        this.state.verdict = verdict && sticky ? { ...verdict, sticky: true } : verdict;
+        if (sticky) { return; }
         this._verdictTimer = setTimeout(() => {
             // Suggestions remain actionable without pausing the camera.
             if (!this.state.verdict?.suggestionId) { this.state.verdict = null; }
@@ -1603,6 +1604,7 @@ export class StockCountScan extends Component {
         const action = await this.orm.call(
             "rms.stock.count.operator", "scanner_replacement_label", [[op.id]]
         );
+        const since = action.context?.rms_since_scan_id || 0;
         action.context = { ...action.context,
             default_product_state_id: this.state.operatorState.operator.current_state_id };
         await this.action.doAction(action, {
@@ -1611,6 +1613,19 @@ export class StockCountScan extends Component {
                     "rms.stock.count.operator", "scanner_state", [[op.id]]
                 );
                 this._applyState(operatorState);
+                // La etiqueta crea la lectura sin pasar por el escáner: se pide
+                // aquí el aviso de Sage (otra nave, depósito...) y, si lo hay,
+                // se queda en pantalla hasta pulsar "Entendido".
+                const results = await this.orm.call(
+                    "rms.stock.count.operator", "scanner_label_results", [[op.id], since]
+                );
+                if (results.length) {
+                    for (const reading of results) { this._showResult(reading, false); }
+                    const warn = results.find((r) => ["wh", "dep", "co", "dup", "est"].includes(this.verdictKind(r)));
+                    const shown = warn || results[results.length - 1];
+                    this._setVerdict(this.verdictFor(shown), Boolean(warn));
+                    this._feedback(this.verdictKind(shown), shown.status);
+                }
                 if (this.state.inputMode === "pda") {
                     this._focusInput();
                 }

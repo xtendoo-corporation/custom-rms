@@ -162,11 +162,14 @@
                 <div t-if="state.searchMode" class="alert alert-info py-1 px-2 mb-0">Modo búsqueda · solo se tacha escaneando</div>
                 <!-- Con la pistola el resultado ya sale en la lista: el aviso solo
                      aparece con la cámara o si pide una decisión (sugerencias). -->
-                <div t-if="state.verdict and (state.verdict.suggestionId or state.inputMode !== 'pda')" class="o_rms_cs_verdict" t-att-class="'o_rms_cs_sage_' + state.verdict.kind" role="status" aria-live="polite">
+                <div t-if="state.verdict and (state.verdict.suggestionId or state.verdict.sticky or state.inputMode !== 'pda')" class="o_rms_cs_verdict" t-att-class="'o_rms_cs_sage_' + state.verdict.kind" role="status" aria-live="polite">
                     <div class="o_rms_cs_verdict_text"><strong><t t-esc="verdictIcon(state.verdict.kind)"/> <t t-esc="state.verdict.text"/></strong><div t-if="state.verdict.detail" t-esc="state.verdict.detail"/></div>
                     <div t-if="state.verdict.suggestionId" class="d-flex gap-2 mt-1 o_rms_cs_keep_focus">
                         <button class="btn btn-dark flex-grow-1" t-on-click="useSuggestion">Sí, es ese</button>
                         <button class="btn btn-outline-dark flex-grow-1" t-on-click="() => { this.state.verdict = null; }">No sé</button>
+                    </div>
+                    <div t-if="state.verdict.sticky and !state.verdict.suggestionId" class="d-flex mt-1 o_rms_cs_keep_focus">
+                        <button class="btn btn-dark flex-grow-1" t-on-click="() => { this.state.verdict = null; }">Entendido</button>
                     </div>
                 </div>
                 <!-- Panel de búsqueda de producto / ubicación -->
