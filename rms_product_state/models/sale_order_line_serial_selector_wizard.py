@@ -64,6 +64,7 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         self.ensure_one()
         if not self.lot_ids:
             raise UserError('Selecciona al menos un número de serie.')
+        self.lot_ids._rms_check_sale_price()
         line = self.sale_order_line_id
         # Se fija la cantidad ANTES de crear las series para que la validación
         # de consistencia (cantidad == nº de series) nunca vea un estado intermedio.

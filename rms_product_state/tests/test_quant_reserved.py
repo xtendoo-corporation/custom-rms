@@ -18,7 +18,8 @@ class TestQuantReserved(TransactionCase):
         for i in range(4):
             lot = cls.env['stock.lot'].create({
                 'name': 'AP-%d' % i, 'product_id': cls.product.id,
-                'company_id': cls.env.company.id, 'product_state_id': state.id})
+                'company_id': cls.env.company.id, 'product_state_id': state.id,
+                'custom_price': 100.0})
             cls.env['stock.quant']._update_available_quantity(cls.product, cls.location, 1.0, lot_id=lot)
             cls.lots |= lot
         cls.order = cls.env['sale.order'].create({'partner_id': cls.partner.id, 'user_id': cls.env.uid})

@@ -70,7 +70,7 @@ class TestDiscontinuedLimit(TransactionCase):
         tmpl = self.normal.product_tmpl_id
         tmpl.tracking = 'serial'
         lot = self.env['stock.lot'].create({
-            'name': 'CAT-FUERA', 'product_id': self.normal.id,
+            'name': 'CAT-FUERA', 'product_id': self.normal.id, 'custom_price': 100.0,
             'company_id': self.env.company.id,
             'product_state_id': self.env.ref('rms_product_state.state_second_hand').id})
         line = self._line(self._order(), 1, self.normal)
@@ -81,7 +81,7 @@ class TestDiscontinuedLimit(TransactionCase):
     def test_discontinued_serial_must_be_in_inventory(self):
         self.product.product_tmpl_id.tracking = 'serial'
         lot = self.env['stock.lot'].create({
-            'name': 'DESC-FUERA', 'product_id': self.product.id,
+            'name': 'DESC-FUERA', 'product_id': self.product.id, 'custom_price': 100.0,
             'company_id': self.env.company.id,
             'product_state_id': self.env.ref('rms_product_state.state_second_hand').id})
         order = self._order()

@@ -80,10 +80,10 @@ class SaleOrderLine(models.Model):
         return super()._compute_price_unit()
 
     def _get_display_price_ignore_combo(self):
-        """Precio de tarifa; con series, el de cada caja (lote a 0 = tarifa)."""
+        """Precio de tarifa; con series, el de cada caja (el del lote, obligatorio)."""
         price = super()._get_display_price_ignore_combo()
         if self.serial_ids and self._rms_serial_state():
-            prices = [serial.price_unit or price for serial in self.serial_ids]
+            prices = [serial.price_unit for serial in self.serial_ids]
             return sum(prices) / len(prices)
         return price
 

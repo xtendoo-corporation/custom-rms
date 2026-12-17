@@ -72,6 +72,13 @@ class StockMoveLine(models.Model):
     @api.constrains('lot_id', 'quantity', 'picked', 'move_id')
     def _check_no_demo_in_sale(self):
         for line in self:
+            if (line.lot_id.product_state_code == 'ex_demo' and line.state != 'cancel'
+                    and line._rms_demo_block_kind() == 'deposit_sale'
+                    and (line.picked or self.env.context.get('rms_demo_validating'))
+                    and line.lot_id.custom_price <= 0):
+                raise ValidationError(
+                    f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
+                    "es Ex-Demo y debe tener precio.")
             if line.lot_id.product_state_code != 'demo' or line.state == 'cancel':
                 continue
             kind = line._rms_demo_block_kind()
@@ -82,7 +89,7 @@ class StockMoveLine(models.Model):
                     continue
                 raise ValidationError(
                     f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
-                    "debe pasarse a Ex-Demo.")
+                    "debe pasarse a Ex-Demo y tener precio.")
             if kind:
                 raise ValidationError(
                     f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "

@@ -22,7 +22,7 @@ class SaleOrderLineSerial(models.Model):
     )
     price_unit = fields.Float(
         string='Precio unitario', digits='Product Price',
-        help='Precio de esta unidad concreta (el del nº de serie al añadirla). A 0 se usa el precio de tarifa.'
+        help='Precio de esta unidad concreta (el del nº de serie al añadirla). Viene del precio del lote (obligatorio en 2ª Mano / Ex-Demo).'
     )
 
     _lot_unique_per_line = models.Constraint(
@@ -52,6 +52,7 @@ class SaleOrderLineSerial(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         vals_list = [dict(vals) for vals in vals_list]
+        self.env['stock.lot'].browse([v['lot_id'] for v in vals_list if v.get('lot_id')])._rms_check_sale_price()
         for vals in vals_list:
             if self._lock_prices():
                 vals.pop('price_unit', None)
@@ -65,6 +66,8 @@ class SaleOrderLineSerial(models.Model):
 
     def write(self, vals):
         vals = dict(vals)
+        if vals.get('lot_id'):
+            self.env['stock.lot'].browse(vals['lot_id'])._rms_check_sale_price()
         if self._lock_prices():
             # Cada registro puede tener un lote y un precio custom diferentes.
             for rec in self:

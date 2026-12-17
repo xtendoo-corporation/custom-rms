@@ -26,6 +26,7 @@ class TestW2FSecurity(TransactionCase):
             'name': 'W2F-SERIAL', 'product_id': cls.product.id,
             'company_id': cls.env.company.id,
             'product_state_id': cls.env.ref('rms_product_state.state_second_hand').id,
+            'custom_price': 100.0,
         })
         cls.serial = cls.env['sale.order.line.serial'].create({
             'sale_order_line_id': cls.line.id, 'lot_id': cls.lot.id,

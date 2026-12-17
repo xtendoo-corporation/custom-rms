@@ -44,11 +44,44 @@ class TestSerialPricing(TransactionCase):
         with self.assertRaises(ValidationError):
             self.second_hand.default_discount = 120
 
-    def test_lot_without_price_uses_tariff(self):
-        line = self._line(self._lot('PR-1', self.second_hand))
+    def test_lot_without_price_cannot_be_quoted(self):
+        """2ª Mano / Ex-Demo: sin precio de lote no se presupuesta (ya no hay tarifa de reserva)."""
+        for state, name in ((self.second_hand, 'PR-1'), (self.ex_demo, 'PR-1B')):
+            lot = self._lot(name, state)
+            self.assertFalse(lot.custom_price)
+            msg = 'La caja %s \\(%s\\) no tiene precio: ponle precio en su ficha antes de presupuestarla' % (
+                name, state.name)
+            # create
+            line = self.env['sale.order.line'].create({
+                'order_id': self.order.id, 'product_id': self.product.id, 'product_uom_qty': 1})
+            with self.assertRaisesRegex(ValidationError, msg), self.env.cr.savepoint():
+                self.env['sale.order.line.serial'].create({'sale_order_line_id': line.id, 'lot_id': lot.id})
+            # selector (wizard)
+            wizard = self.env['sale.order.line.serial.selector.wizard'].create({
+                'sale_order_line_id': line.id, 'state_code': state.code, 'lot_ids': [(6, 0, lot.ids)]})
+            with self.assertRaisesRegex(ValidationError, msg), self.env.cr.savepoint():
+                wizard.action_confirm()
+            self.assertFalse(line.serial_ids)
+            # write: cambiar una serie con precio por otra sin precio
+            ok = self._lot(name + '-OK', state, 50.0)
+            serial = self.env['sale.order.line.serial'].create({'sale_order_line_id': line.id, 'lot_id': ok.id})
+            with self.assertRaisesRegex(ValidationError, msg), self.env.cr.savepoint():
+                serial.write({'lot_id': lot.id})
+
+    def test_lot_state_change_without_price_is_allowed(self):
+        """Cambiar el estado en la ficha no exige precio; la obligación es al presupuestar."""
+        lot = self._lot('PR-1C', self.env.ref('rms_product_state.state_new'))
+        lot.product_state_id = self.second_hand
+        lot.product_state_id = self.ex_demo
+        self.assertEqual(lot.product_state_code, 'ex_demo')
+
+    def test_new_state_uses_tariff_without_discount(self):
+        lot = self._lot('PR-1D', self.env.ref('rms_product_state.state_new'))
+        line = self.env['sale.order.line'].create({
+            'order_id': self.order.id, 'product_id': self.product.id, 'product_uom_qty': 1})
         self.assertEqual(line.price_unit, 100.0)
-        self.assertAlmostEqual(line.discount, 10.0)
-        self.assertAlmostEqual(line.price_subtotal, 90.0)
+        self.assertEqual(line.discount, 0.0)
+        self.assertFalse(lot.custom_price)
 
     def test_lot_price_wins_over_tariff(self):
         line = self._line(self._lot('PR-2', self.ex_demo, 80.0))
@@ -79,7 +112,7 @@ class TestSerialPricing(TransactionCase):
 
     def test_mixed_boxes_average(self):
         line = self._line(self._lot('PR-3', self.second_hand, 60.0),
-                          self._lot('PR-4', self.second_hand, 0.0))
+                          self._lot('PR-4', self.second_hand, 100.0))
         self.assertEqual(line.price_unit, 80.0)
 
     def test_discount_is_configurable_in_one_place(self):
@@ -88,7 +121,7 @@ class TestSerialPricing(TransactionCase):
         self.assertAlmostEqual(line.discount, 25.0)
 
     def test_state_discount_replaces_pricelist_discount(self):
-        line = self._line(self._lot('PR-6', self.second_hand))
+        line = self._line(self._lot('PR-6', self.second_hand, 100.0))
         self.assertEqual((line.discount1, line.discount2, line.discount3), (10.0, 0.0, 0.0))
 
     def test_manual_price_is_not_overwritten(self):
