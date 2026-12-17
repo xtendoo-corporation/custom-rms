@@ -172,3 +172,22 @@ class TestMoveProductState(TransactionCase):
         repair.action_repair_end()
         self.assertEqual(repair.state, 'done')
         self.assertEqual(self.lot.product_state_id, self.demo)
+
+    def test_lot_state_change_survives_validation(self):
+        """Cambiar el estado en la ficha con la línea ya reservada no se pisa al validar."""
+        ex_demo = self.env.ref('rms_product_state.state_ex_demo')
+        move = self.env['stock.move'].create({
+            'product_id': self.product.id, 'product_uom_qty': 1, 'product_uom': self.product.uom_id.id,
+            'location_id': self.stock.id, 'location_dest_id': self.destination.id,
+            'company_id': self.env.company.id,
+        })
+        move._action_confirm()
+        move._action_assign()
+        line = move.move_line_ids
+        self.assertEqual(line.lot_id, self.lot)
+        self.assertEqual(line.product_state_id, self.demo)  # copiado al reservar
+        self.lot.product_state_id = ex_demo
+        self.assertEqual(line.product_state_id, ex_demo)  # llega a la línea no hecha
+        move.picked = True
+        move._action_done()
+        self.assertEqual(self.lot.product_state_id, ex_demo)

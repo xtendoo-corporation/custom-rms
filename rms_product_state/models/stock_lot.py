@@ -53,7 +53,19 @@ class StockLot(models.Model):
         if history:
             self.env['stock.lot.state.history'].sudo().create(
                 [dict(vals_, user_id=self.env.uid) for vals_ in history])
+            self._rms_sync_open_move_lines()
         return res
+
+    def _rms_sync_open_move_lines(self):
+        """El estado se copia a la línea de movimiento al reservar/escanear y de ahí vuelve al nº de serie
+        al validar (``stock.move.line._action_done``). Un cambio hecho en la ficha de la serie con la línea
+        aún sin hacer debe llegar a esa línea; si no, la validación lo pisaría con el valor obsoleto."""
+        lines = self.env['stock.move.line'].sudo().search([
+            ('lot_id', 'in', self.ids), ('state', 'not in', ('done', 'cancel'))])
+        for line in lines:
+            if line.product_state_id != line.lot_id.product_state_id:
+                line.product_state_id = line.lot_id.product_state_id
+        return lines
 
     @api.model
     def _default_product_state_id(self):
