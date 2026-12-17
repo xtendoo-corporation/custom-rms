@@ -10,6 +10,8 @@ class TestSerialPricing(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         # independiente del ajuste de la BD (el límite de Descontinuado tiene sus propios tests)
         cls.env['ir.config_parameter'].set_param('rms_product_state.limit_discontinued_stock', False)
         cls.second_hand = cls.env.ref('rms_product_state.state_second_hand')

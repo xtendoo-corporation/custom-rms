@@ -6,6 +6,8 @@ class TestProductState(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         # Get states
         cls.state_new = cls.env.ref('rms_product_state.state_new')
         cls.state_demo = cls.env.ref('rms_product_state.state_demo')

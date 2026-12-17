@@ -55,3 +55,18 @@ Estados de producto (catálogo: En catálogo / Descontinuado) y de unidad/nº de
 - Sigue el sistema de reservas existente: la serie queda «Apartada en» ese presupuesto
   (`sale.order.line.serial`; unicidad entre presupuestos/pedidos no cancelados) y, al confirmar, el
   albarán reserva esa serie.
+
+## 2ª Mano solo en paquete (19.0.1.3.0)
+
+- Parámetro `rms_product_state.second_hand_only_in_pack` (Ajustes → Ventas → «2ª Mano solo en paquete»;
+  activo por defecto, lo crea la migración/datos; ausente = desactivado). Con él, una serie en estado
+  **2ª Mano nunca se presupuesta suelta**: el asistente no la ofrece (muestra el aviso) y
+  `sale.order.line.serial` create/write lanza
+  «Las unidades de 2ª Mano no se presupuestan sueltas: selecciona un paquete de 2ª Mano.»
+  Ex-Demo y Nuevo no se ven afectados.
+- **Para el módulo de paquetes (Álvaro)**: crear las series de un paquete con
+  `line._rms_add_pack_serials(pack.lot_ids)` o, a mano,
+  `env['sale.order.line.serial'].with_context(rms_second_hand_from_pack=True).create(...)`.
+  Con ese contexto se salta el bloqueo (y se siguen validando precio, unicidad y estado).
+- El modelo `rms.used.pack` de `rms_stock_delivery_check` (paquetes autorizados, solo para el checklist
+  de salida) no se ha tocado.

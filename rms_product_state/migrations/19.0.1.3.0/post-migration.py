@@ -13,3 +13,9 @@ def migrate(cr, version):
     cr.execute(
         "DELETE FROM ir_config_parameter WHERE key LIKE 'rms_sale_unit_state.%' "
         "OR key LIKE 'rms_unit_state_board.%' OR key LIKE 'rms_product_state.%discount%'")
+
+    # 2ª Mano solo en paquete: activo por defecto (se puede desactivar en Ajustes → Ventas).
+    cr.execute("""
+        INSERT INTO ir_config_parameter (key, value, create_date, write_date)
+        VALUES ('rms_product_state.second_hand_only_in_pack', 'True', now(), now())
+        ON CONFLICT (key) DO NOTHING""")

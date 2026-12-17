@@ -8,6 +8,8 @@ class TestQuantReserved(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         cls.partner = cls.env['res.partner'].create({'name': 'Cliente apartado'})
         cls.product = cls.env['product.product'].create({
             'name': 'Equipo apartado', 'list_price': 100.0,

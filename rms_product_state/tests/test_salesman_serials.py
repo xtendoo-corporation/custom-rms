@@ -10,6 +10,8 @@ class TestSalesmanSerials(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         cls.salesman = new_test_user(
             cls.env, login='ps_salesman', groups='base.group_user,sales_team.group_sale_salesman')
         cls.partner = cls.env['res.partner'].create({'name': 'Cliente comercial'})

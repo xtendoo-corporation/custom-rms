@@ -11,6 +11,8 @@ class TestW2FSecurity(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         cls.internal = new_test_user(cls.env, login='w2f_internal', groups='base.group_user')
         cls.salesman = new_test_user(cls.env, login='w2f_salesman', groups='sales_team.group_sale_salesman')
         cls.manager = new_test_user(cls.env, login='w2f_manager', groups='sales_team.group_sale_manager')

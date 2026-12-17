@@ -3,6 +3,10 @@ from odoo.exceptions import ValidationError
 
 ALLOWED_SERIAL_STATE_CODES = ('new', 'second_hand', 'ex_demo')
 PRICED_CODES = ('second_hand', 'ex_demo')
+SECOND_HAND_ONLY_IN_PACK_PARAM = 'rms_product_state.second_hand_only_in_pack'
+SECOND_HAND_PACK_MESSAGE = 'Las unidades de 2ª Mano no se presupuestan sueltas: selecciona un paquete de 2ª Mano.'
+# Contexto con el que el módulo de paquetes (Álvaro) crea las series de un paquete saltándose el bloqueo.
+PACK_CONTEXT_KEY = 'rms_second_hand_from_pack'
 
 
 class SaleOrderLineSerial(models.Model):
@@ -31,6 +35,24 @@ class SaleOrderLineSerial(models.Model):
         'Este número de serie ya está añadido en esta línea.',
     )
 
+    @api.model
+    def _rms_second_hand_only_in_pack(self):
+        """Interruptor: 2ª Mano solo se presupuesta dentro de un paquete (ausente = desactivado)."""
+        value = self.env['ir.config_parameter'].sudo().get_param(SECOND_HAND_ONLY_IN_PACK_PARAM, 'False')
+        return str(value).lower() in ('1', 'true')
+
+    @api.model
+    def _rms_check_not_loose_second_hand(self, lots):
+        """Una serie 2ª Mano no se presupuesta suelta (selector, asistente, create/write).
+
+        PUNTO DE ENTRADA DE LOS PAQUETES: quien cree las series de un paquete de 2ª Mano debe hacerlo con
+        ``record.with_context(rms_second_hand_from_pack=True)`` (o ``sale.order.line._rms_add_pack_serials``)
+        para saltarse este bloqueo. Ex-Demo y Nuevo no se ven afectados."""
+        if self.env.context.get(PACK_CONTEXT_KEY) or not self._rms_second_hand_only_in_pack():
+            return
+        if lots.filtered(lambda lot: lot.product_state_code == 'second_hand'):
+            raise ValidationError(SECOND_HAND_PACK_MESSAGE)
+
     def _lock_prices(self):
         # Este módulo también funciona sin instalar las restricciones comerciales.
         commercial = self.env.ref('custom.comerciales', raise_if_not_found=False)
@@ -53,7 +75,9 @@ class SaleOrderLineSerial(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         vals_list = [dict(vals) for vals in vals_list]
-        self.env['stock.lot'].browse([v['lot_id'] for v in vals_list if v.get('lot_id')])._rms_check_sale_price()
+        new_lots = self.env['stock.lot'].browse([v['lot_id'] for v in vals_list if v.get('lot_id')])
+        self._rms_check_not_loose_second_hand(new_lots)
+        new_lots._rms_check_sale_price()
         for vals in vals_list:
             if self._lock_prices():
                 vals.pop('price_unit', None)
@@ -71,6 +95,7 @@ class SaleOrderLineSerial(models.Model):
     def write(self, vals):
         vals = dict(vals)
         if vals.get('lot_id'):
+            self._rms_check_not_loose_second_hand(self.env['stock.lot'].browse(vals['lot_id']))
             self.env['stock.lot'].browse(vals['lot_id'])._rms_check_sale_price()
         if self._lock_prices():
             # Cada registro puede tener un lote y un precio custom diferentes.

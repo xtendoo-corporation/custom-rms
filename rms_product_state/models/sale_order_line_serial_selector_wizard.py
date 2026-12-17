@@ -1,6 +1,8 @@
 from odoo import models, fields, api
 from odoo.exceptions import UserError
 
+from .sale_order_line_serial import SECOND_HAND_PACK_MESSAGE
+
 STATE_CODE_SELECTION = [
     ('new', 'Nuevo'),
     ('second_hand', '2ª Mano'),
@@ -20,6 +22,13 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         string='Números de serie disponibles',
     )
     lot_candidates = fields.Json(compute='_compute_lot_candidates')
+    pack_notice = fields.Char(compute='_compute_pack_notice')
+
+    @api.depends('state_code')
+    def _compute_pack_notice(self):
+        blocked = self.env['sale.order.line.serial']._rms_second_hand_only_in_pack()
+        for wiz in self:
+            wiz.pack_notice = SECOND_HAND_PACK_MESSAGE if blocked and wiz.state_code == 'second_hand' else False
 
     @api.model
     def default_get(self, fields_list):
@@ -44,6 +53,8 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
                 ('product_id', '=', wiz.product_id.id),
                 ('product_state_code', '=', wiz.state_code),
             ])
+            if wiz.state_code == 'second_hand' and wiz.pack_notice:
+                lots = Lot  # sueltas no: solo dentro de un paquete
             if wiz.state_code == 'new':
                 # Nuevo condicionado a stock: solo series con existencias (el histórico de vendidas no).
                 company = wiz.sale_order_line_id.order_id.company_id
@@ -69,6 +80,7 @@ class SaleOrderLineSerialSelectorWizard(models.TransientModel):
         self.ensure_one()
         if not self.lot_ids:
             raise UserError('Selecciona al menos un número de serie.')
+        self.env['sale.order.line.serial']._rms_check_not_loose_second_hand(self.lot_ids)
         self.lot_ids._rms_check_sale_price()
         line = self.sale_order_line_id
         # Se fija la cantidad ANTES de crear las series para que la validación

@@ -11,6 +11,10 @@
                              help="Un producto Descontinuado solo se puede presupuestar hasta las existencias menos lo ya presupuestado o confirmado en otros pedidos. Se comprueba al guardar la línea y al confirmar.">
                         <field name="rms_limit_discontinued_stock"/>
                     </setting>
+                    <setting string="2ª Mano solo en paquete"
+                             help="Las unidades de 2ª Mano no se pueden presupuestar sueltas: hay que seleccionar un paquete de 2ª Mano. Ex-Demo y Nuevo no se ven afectados.">
+                        <field name="rms_second_hand_only_in_pack"/>
+                    </setting>
                 </block>
             </xpath>
         </field>

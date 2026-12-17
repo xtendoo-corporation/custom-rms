@@ -161,6 +161,15 @@ class SaleOrderLine(models.Model):
         self.ensure_one()
         return ('new',)
 
+    def _rms_add_pack_serials(self, lots):
+        """Añade a la línea las series de un paquete de 2ª Mano (salta el bloqueo de 2ª Mano suelta).
+
+        Punto de entrada para el módulo de paquetes: ``line._rms_add_pack_serials(pack.lot_ids)``."""
+        self.ensure_one()
+        self.product_uom_qty = len(self.serial_ids.lot_id | lots)
+        return self.env['sale.order.line.serial'].with_context(rms_second_hand_from_pack=True).create([
+            {'sale_order_line_id': self.id, 'lot_id': lot.id} for lot in lots - self.serial_ids.lot_id])
+
     def action_open_serial_selector(self):
         self.ensure_one()
         return {
