@@ -7,6 +7,8 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='lot_id']" position="after">
                 <field name="product_state_id" optional="show" options="{'no_create': True}"/>
+                <field name="rms_reserved_order_id" optional="show" options="{'no_create': True}"/>
+                <field name="rms_reserved_user_id" optional="show"/>
             </xpath>
         </field>
     </record>
@@ -18,6 +20,20 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='lot_id']" position="after">
                 <field name="product_state_id" optional="show" options="{'no_create': True}"/>
+                <field name="rms_reserved_order_id" optional="show" options="{'no_create': True}"/>
+                <field name="rms_reserved_user_id" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="quant_search_view_inherit_rms_product_state" model="ir.ui.view">
+        <field name="name">stock.quant.search.inherit.rms.product.state</field>
+        <field name="model">stock.quant</field>
+        <field name="inherit_id" ref="stock.quant_search_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='internal_loc']" position="after">
+                <filter string="Apartadas" name="rms_reserved"
+                        domain="[('rms_reserved_order_id', '!=', False)]"/>
             </xpath>
         </field>
     </record>
