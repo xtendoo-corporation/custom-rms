@@ -4,6 +4,7 @@ import pytz
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools.misc import format_datetime
 
 from .res_config_settings import PARAM_DEFAULT_DAYS, PARAM_GRACE_HOURS, PARAM_MAX_DAYS
 
@@ -140,6 +141,38 @@ class SaleOrder(models.Model):
 
     def _rms_on_reservation_released(self, lots):
         """Las series ``lots`` dejan de estar reservadas por este presupuesto (caducidad o cancelación)."""
+
+    def action_rms_extend_reservation(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Ampliar reserva'),
+            'res_model': 'rms.sale.reservation.extend.wizard',
+            'view_mode': 'form',
+            'views': [[False, 'form']],
+            'target': 'new',
+            'context': {'default_order_id': self.id},
+        }
+
+    def _rms_extend_reservation(self, new_deadline):
+        """Fija una nueva fecha límite (el permiso se comprueba en el asistente). Desde la gracia vuelve a
+        «Reservada» y cierra el aviso."""
+        for order in self:
+            old = order.rms_reservation_deadline
+            order.write({
+                'rms_reservation_state': 'active',
+                'rms_reservation_deadline': new_deadline,
+                'rms_reservation_grace_deadline': order._rms_plan_grace(new_deadline),
+            })
+            order._rms_close_reservation_activities(_('Reserva ampliada'))
+            order.message_post(body=_(
+                'Reserva ampliada por %(user)s: de %(old)s a %(new)s.',
+                user=self.env.user.name, old=format_datetime(self.env, old),
+                new=format_datetime(self.env, new_deadline)))
+
+    def _rms_close_reservation_activities(self, feedback):
+        activity_type = self.env.ref('rms_sale_reservation.mail_activity_type_rms_reservation')
+        self.activity_ids.filtered(lambda a: a.activity_type_id == activity_type).action_feedback(feedback=feedback)
 
     def action_confirm(self):
         # Una reserva liberada puede haber perdido sus series a favor de otro: se revalida antes de confirmar.

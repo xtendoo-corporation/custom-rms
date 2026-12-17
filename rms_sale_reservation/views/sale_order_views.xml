@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_rms_reservation_extend_wizard_form" model="ir.ui.view">
+        <field name="name">rms.sale.reservation.extend.wizard.form</field>
+        <field name="model">rms.sale.reservation.extend.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Ampliar reserva">
+                <field name="is_supervisor" invisible="1"/>
+                <group>
+                    <field name="order_id"/>
+                    <field name="current_deadline"/>
+                    <field name="days"/>
+                    <field name="new_deadline"/>
+                    <field name="max_deadline" invisible="is_supervisor"/>
+                </group>
+                <p class="text-muted" invisible="is_supervisor">
+                    Como comercial puedes ampliar hasta el tope (días laborables desde el inicio de la reserva).
+                </p>
+                <p class="text-muted" invisible="not is_supervisor">
+                    Como administrador de ventas puedes ampliar sin tope.
+                </p>
+                <footer>
+                    <button name="action_extend" type="object" string="Ampliar" class="btn-primary"/>
+                    <button string="Cancelar" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_order_form_inherit_rms_sale_reservation" model="ir.ui.view">
+        <field name="name">sale.order.form.inherit.rms.sale.reservation</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_rms_extend_reservation" type="object" string="Ampliar reserva"
+                        invisible="rms_reservation_state not in ('active', 'grace') or state not in ('draft', 'sent')"/>
+                <button name="action_rms_reserve_again" type="object" string="Reservar de nuevo"
+                        class="btn-primary"
+                        invisible="rms_reservation_state != 'expired' or state not in ('draft', 'sent')"/>
+            </xpath>
+            <xpath expr="//group[@name='order_details']/field[@name='validity_date']" position="after">
+                <field name="rms_reservation_needed" invisible="1"/>
+                <field name="rms_reservation_state" invisible="not rms_reservation_needed and rms_reservation_state == 'none'"
+                       widget="badge" decoration-success="rms_reservation_state in ('active', 'done')"
+                       decoration-warning="rms_reservation_state == 'grace'"
+                       decoration-danger="rms_reservation_state == 'expired'"/>
+                <field name="rms_reservation_deadline"
+                       invisible="rms_reservation_state not in ('active', 'grace')"/>
+                <field name="rms_reservation_grace_deadline"
+                       invisible="rms_reservation_state != 'grace'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

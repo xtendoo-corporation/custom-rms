@@ -14,6 +14,9 @@ Incluye la API de consulta (``rms_held``, ``_rms_holding_info``) que consumen lo
     'website': 'https://www.rmsproaudio.com',
     'depends': ['rms_product_state', 'resource', 'mail', 'sale_stock'],
     'data': [
+        'security/ir.model.access.csv',
+        'data/mail_activity_type.xml',
+        'views/sale_order_views.xml',
         'views/res_config_settings_views.xml',
     ],
     'installable': True,
