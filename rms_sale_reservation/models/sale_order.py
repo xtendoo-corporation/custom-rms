@@ -1,0 +1,162 @@
+from datetime import datetime, timedelta
+
+import pytz
+
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
+
+from .res_config_settings import PARAM_DEFAULT_DAYS, PARAM_GRACE_HOURS, PARAM_MAX_DAYS
+
+LIVE_STATES = ('active', 'grace')
+
+
+class SaleOrder(models.Model):
+    _inherit = 'sale.order'
+
+    rms_reservation_state = fields.Selection([
+        ('none', 'Sin reserva'),
+        ('active', 'Reservada'),
+        ('grace', 'Caducada (en gracia)'),
+        ('expired', 'Liberada'),
+        ('done', 'Confirmada'),
+    ], string='Reserva de series', default='none', copy=False, readonly=True, index=True, tracking=True)
+    rms_reservation_start = fields.Datetime(string='Reserva desde', copy=False, readonly=True)
+    rms_reservation_deadline = fields.Datetime(
+        string='Reservada hasta', copy=False, readonly=True, tracking=True,
+        help='Fecha límite de la reserva (días laborables del calendario de la compañía).')
+    rms_reservation_grace_deadline = fields.Datetime(
+        string='Gracia hasta', copy=False, readonly=True,
+        help='Pasado el plazo, hasta esta hora puedes ampliar la reserva; después se liberan las unidades.')
+    rms_reservation_needed = fields.Boolean(
+        string='Tiene series que reservar', compute='_compute_rms_reservation_needed')
+
+    @api.depends('order_line.serial_ids')
+    def _compute_rms_reservation_needed(self):
+        for order in self:
+            order.rms_reservation_needed = bool(order.order_line.serial_ids)
+
+    # ------------------------------------------------------------------
+    # Calendario laboral
+    # ------------------------------------------------------------------
+    def _rms_param_int(self, key, default):
+        value = self.env['ir.config_parameter'].sudo().get_param(key)
+        try:
+            return int(value) if value not in (None, False, '') else default
+        except ValueError:
+            return default
+
+    def _rms_calendar(self):
+        self.ensure_one()
+        return self.company_id.sudo().resource_calendar_id
+
+    def _rms_plan_workdays(self, start, days):
+        """``start`` + ``days`` días laborables, a la MISMA hora local (24 h laborables = 1 día
+        laborable): viernes 17:00 + 1 → lunes 17:00. Calendario de la compañía con sus festivos."""
+        self.ensure_one()
+        calendar = self._rms_calendar()
+        tz = pytz.timezone(calendar.tz or self.env.user.tz or 'UTC')
+        local = pytz.utc.localize(start).astimezone(tz)
+        if days <= 0:
+            return start
+        found = 0
+        window_from = local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        for _n in range(60):  # hasta ~2 años de calendario
+            window_to = window_from + timedelta(days=14)
+            intervals = calendar.sudo()._work_intervals_batch(window_from, window_to)[False]
+            workdates = sorted({i[0].astimezone(tz).date() for i in intervals})
+            for date in workdates:
+                found += 1
+                if found == days:
+                    target = tz.localize(datetime.combine(date, local.time()))
+                    return target.astimezone(pytz.utc).replace(tzinfo=None)
+            window_from = window_to
+        raise ValidationError(_('El calendario laboral de la compañía no tiene días laborables.'))
+
+    def _rms_plan_grace(self, deadline):
+        """``deadline`` + horas de gracia laborables."""
+        self.ensure_one()
+        hours = self._rms_param_int(PARAM_GRACE_HOURS, 2)
+        calendar = self._rms_calendar()
+        tz = pytz.timezone(calendar.tz or self.env.user.tz or 'UTC')
+        local = pytz.utc.localize(deadline).astimezone(tz)
+        planned = calendar.sudo().plan_hours(hours, local, compute_leaves=True)
+        if not planned:
+            return deadline + timedelta(hours=hours)
+        return planned.astimezone(pytz.utc).replace(tzinfo=None)
+
+    def _rms_default_deadline(self, start):
+        return self._rms_plan_workdays(start, self._rms_param_int(PARAM_DEFAULT_DAYS, 1))
+
+    def _rms_max_deadline(self):
+        """Tope del comercial: desde el INICIO de la reserva (las ampliaciones encadenadas no lo saltan)."""
+        self.ensure_one()
+        return self._rms_plan_workdays(
+            self.rms_reservation_start or fields.Datetime.now(), self._rms_param_int(PARAM_MAX_DAYS, 5))
+
+    # ------------------------------------------------------------------
+    # Ciclo de la reserva
+    # ------------------------------------------------------------------
+    def _rms_reservation_lots(self):
+        self.ensure_one()
+        return self.order_line.serial_ids.lot_id
+
+    def _rms_start_reservation(self):
+        """Arranca la reserva de los presupuestos sin ella (o liberada). Añadir series a una reserva viva NO
+        reinicia el plazo. Reactivar una liberada revalida que las series sigan libres."""
+        started = self.browse()
+        now = fields.Datetime.now()
+        for order in self.filtered(lambda o: o.state in ('draft', 'sent')
+                                   and o.rms_reservation_state in ('none', 'expired')
+                                   and o.order_line.serial_ids):
+            deadline = order._rms_default_deadline(now)
+            order.write({
+                'rms_reservation_state': 'active',
+                'rms_reservation_start': now,
+                'rms_reservation_deadline': deadline,
+                'rms_reservation_grace_deadline': order._rms_plan_grace(deadline),
+            })
+            # Ahora sus series cuentan como apartadas: que ninguna esté ya en manos de otro.
+            order.order_line.serial_ids._check_lot_not_sold_elsewhere()
+            started |= order
+        for order in started:
+            order._rms_on_reservation_started(order._rms_reservation_lots())
+        return started
+
+    def action_rms_reserve_again(self):
+        """«Reservar de nuevo» una reserva liberada: nuevo plazo si las unidades siguen libres."""
+        self._rms_start_reservation()
+
+    def _rms_release_reservation(self, new_state='expired'):
+        for order in self:
+            lots = order._rms_reservation_lots()
+            was_live = order.rms_reservation_state in LIVE_STATES + ('done',)
+            order.rms_reservation_state = new_state
+            if was_live and lots:
+                order._rms_on_reservation_released(lots)
+
+    # Eventos para quien quiera colgarse (paquetes): métodos vacíos, heredar con super().
+    def _rms_on_reservation_started(self, lots):
+        """Las series ``lots`` de este presupuesto acaban de quedar reservadas."""
+
+    def _rms_on_reservation_released(self, lots):
+        """Las series ``lots`` dejan de estar reservadas por este presupuesto (caducidad o cancelación)."""
+
+    def action_confirm(self):
+        # Una reserva liberada puede haber perdido sus series a favor de otro: se revalida antes de confirmar.
+        for order in self.filtered(lambda o: o.rms_reservation_state in ('none', 'expired')):
+            order.order_line.serial_ids._check_lot_not_sold_elsewhere()
+        res = super().action_confirm()
+        confirmed = self.filtered(lambda o: o.state == 'sale' and o.order_line.serial_ids)
+        for order in confirmed:
+            order.rms_reservation_state = 'done'
+        return res
+
+    def _action_cancel(self):
+        live = self.filtered(lambda o: o.rms_reservation_state != 'none')
+        lots = {order.id: order._rms_reservation_lots() for order in live}
+        res = super()._action_cancel()
+        for order in live:
+            order.rms_reservation_state = 'none'
+            if lots[order.id]:
+                order._rms_on_reservation_released(lots[order.id])
+        return res
