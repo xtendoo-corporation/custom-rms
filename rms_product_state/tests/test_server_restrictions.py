@@ -46,7 +46,7 @@ class TestServerRestrictions(TransactionCase):
         })
         self.assertEqual(serial.price_unit, 60)
         self.assertEqual(self.line.price_unit, 60)
-        self.assertEqual(self.line.discount, 10)
+        self.assertAlmostEqual(self.line.discount, 10)
         serial.write({'price_unit': 2})
         self.assertEqual(serial.price_unit, 60)
         other = self.env['product.product'].create({

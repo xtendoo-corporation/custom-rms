@@ -22,7 +22,7 @@ class SaleOrderLineSerial(models.Model):
     )
     price_unit = fields.Float(
         string='Precio unitario', digits='Product Price',
-        help='Precio de venta de esta unidad concreta (por defecto, el Precio Custom del lote al añadirlo).'
+        help='Precio de esta unidad concreta (el del nº de serie al añadirla). A 0 se usa el precio de tarifa.'
     )
 
     _lot_unique_per_line = models.Constraint(
@@ -82,9 +82,8 @@ class SaleOrderLineSerial(models.Model):
     def unlink(self):
         lines = self.sale_order_line_id
         res = super().unlink()
-        # Si ya no quedan series, la línea vuelve a "Nuevo": hay que
-        # recalcular el descuento (y no dejar el 10%/0% pegado).
-        lines.filtered(lambda l: not l.serial_ids)._sync_serial_state_discount()
+        # Sin series la línea vuelve a la tarifa; con las que queden, se recalcula.
+        lines._sync_serial_state_discount()
         return res
 
     def _check_state_allowed(self):

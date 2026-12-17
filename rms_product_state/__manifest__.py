@@ -1,6 +1,6 @@
 {
     'name': 'RMS Product States',
-    'version': '19.0.1.1.1',
+    'version': '19.0.1.2.0',
     'summary': 'Manage custom product states (New, Demo, Ex-Demo, Second Hand, Discontinued) and lot pricing rules.',
     'description': """
 This module adds a product state classification to Odoo.
@@ -14,6 +14,7 @@ and automates the archiving of discontinued products with depleted stock.
         'product',
         'stock',
         'sale_stock',
+        'product_pricelist_triple_discount',
     ],
     'data': [
         'security/ir.model.access.csv',

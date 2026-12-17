@@ -107,7 +107,7 @@ class TestProductState(TransactionCase):
             'lot_id': lot_ex_demo.id,
         })
         self.assertEqual(line_ex_demo.price_unit, 80.0)
-        self.assertEqual(line_ex_demo.discount, 0.0)
+        self.assertAlmostEqual(line_ex_demo.discount, 10.0)
 
         # Line with Second-Hand serial
         line_second_hand = self.env['sale.order.line'].create({
@@ -120,7 +120,7 @@ class TestProductState(TransactionCase):
             'lot_id': lot_second_hand.id,
         })
         self.assertEqual(line_second_hand.price_unit, 60.0)
-        self.assertEqual(line_second_hand.discount, 10.0)
+        self.assertAlmostEqual(line_second_hand.discount, 10.0)
 
     def test_05_multiple_serials_same_line(self):
         # Two second-hand lots with different custom prices grouped in one line
@@ -153,7 +153,7 @@ class TestProductState(TransactionCase):
         ])
         # Average unit price = (50 + 70) / 2 = 60
         self.assertEqual(line.price_unit, 60.0)
-        self.assertEqual(line.discount, 10.0)
+        self.assertAlmostEqual(line.discount, 10.0)
 
         # Selling the same lot again in another active order line must be blocked
         other_order = self.env['sale.order'].create({'partner_id': self.partner.id})

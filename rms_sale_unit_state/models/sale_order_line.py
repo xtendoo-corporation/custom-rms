@@ -40,15 +40,9 @@ def _rms_effective_serial_state(serial):
 
 
 def _rms_unit_state_settings(env):
-    params = env['ir.config_parameter'].sudo()
-    raw = params.get_param(PARAM_PREFIX + 'custom_discounts', 'False')
-    try:
-        active = str2bool(raw, default=False)
-    except (ValueError, TypeError, AttributeError):
-        active = False
-    if not active:
-        return False, {}
-    return True, _rms_unit_state_percentages(params)
+    # Los descuentos por estado ya no se configuran aquí: los define
+    # ``product.state.default_discount`` (rms_product_state).
+    return False, {}
 
 
 class SaleOrderLine(models.Model):

@@ -7,25 +7,8 @@
         <field name="arch" type="xml">
             <xpath expr="//app[@name='sale_management']//block[@name='quotation_order_setting_container']" position="after">
                 <block title="Venta por caja" name="rms_sale_unit_state_settings">
-                    <setting string="Usar descuentos propios para 2ª Mano y Ex-Demo">
-                        <field name="rms_custom_discounts"/>
-                        <div class="content-group" invisible="not rms_custom_discounts">
-                            <div class="row mt16">
-                                <label for="rms_second_hand_discount" class="col-lg-4 o_light_label"/>
-                                <field name="rms_second_hand_discount"/>
-                            </div>
-                            <div class="row mt16">
-                                <label for="rms_ex_demo_discount" class="col-lg-4 o_light_label"/>
-                                <field name="rms_ex_demo_discount"/>
-                            </div>
-                        </div>
-                    </setting>
                     <setting string="Vender cajas nuevas de descontinuados" help="Permite elegir cajas nuevas de productos descontinuados y usar su precio propio.">
                         <field name="rms_sell_discontinued"/>
-                        <div class="content-group" invisible="not rms_sell_discontinued">
-                            <label for="rms_discontinued_discount"/>
-                            <field name="rms_discontinued_discount"/>
-                        </div>
                     </setting>
                     <setting string="Ofrecer solo cajas en inventario" help="Exige existencias en ubicaciones internas de la empresa para seleccionar una serie.">
                         <field name="rms_only_in_stock"/>

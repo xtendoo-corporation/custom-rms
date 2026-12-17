@@ -170,7 +170,7 @@ class TestDiscontinuedSales(TransactionCase):
 
     def test_existing_used_states_unchanged(self):
         self._set('sell_discontinued', True)
-        for code, price, discount in [('second_hand', 60, 10), ('ex_demo', 80, 0)]:
+        for code, price, discount in [('second_hand', 60, 10), ('ex_demo', 80, 10)]:
             with self.subTest(code=code):
                 lot = self._make_lot(code, self.product, price, self.env.ref('rms_product_state.state_' + code))
                 line = self._line()

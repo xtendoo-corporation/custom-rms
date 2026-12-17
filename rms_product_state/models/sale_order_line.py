@@ -56,85 +56,54 @@ class SaleOrderLine(models.Model):
                     f"El producto '{line.product_id.name}' está en estado Demo y no puede ser presupuestado ni vendido."
                 )
 
-    @api.depends('product_id', 'product_uom_id', 'product_uom_qty', 'serial_ids', 'serial_ids.price_unit')
+    # ------------------------------------------------------------------
+    # Precio y descuento de las líneas con series (2ª Mano / Ex-Demo)
+    #
+    # Se apoyan en los ganchos estándar de Odoo para que el precio SIGA
+    # siendo editable en la línea: el precio de la serie solo se aplica
+    # mientras ``price_unit`` coincida con ``technical_price_unit`` (Odoo
+    # marca así «precio puesto a mano» y deja de recalcularlo).
+    # ------------------------------------------------------------------
+    def _rms_serial_state(self):
+        """Estado (2ª Mano / Ex-Demo) de las series de la línea, o ``False``."""
+        self.ensure_one()
+        if not self.serial_ids:
+            return self.env['product.state']
+        state = self.serial_ids[0].product_state_id
+        return state if state.code in ALLOWED_SERIAL_STATE_CODES else self.env['product.state']
+
+    @api.depends('serial_ids', 'serial_ids.price_unit')
     def _compute_price_unit(self):
-        super()._compute_price_unit()
+        return super()._compute_price_unit()
+
+    def _get_display_price_ignore_combo(self):
+        """Precio de tarifa; con series, el de cada caja (lote a 0 = tarifa)."""
+        price = super()._get_display_price_ignore_combo()
+        if self.serial_ids and self._rms_serial_state():
+            prices = [serial.price_unit or price for serial in self.serial_ids]
+            return sum(prices) / len(prices)
+        return price
+
+    @api.depends('serial_ids', 'serial_ids.product_state_id',
+                 'serial_ids.product_state_id.default_discount')
+    def _compute_discount1(self):
+        """El descuento del estado sustituye al de la tarifa (no se acumulan)."""
+        super()._compute_discount1()
         for line in self:
-            if line.serial_ids:
-                state_code = line.serial_ids[0].product_state_id.code
-                if state_code in ALLOWED_SERIAL_STATE_CODES:
-                    qty = len(line.serial_ids) or 1
-                    unit_price = sum(line.serial_ids.mapped('price_unit')) / qty
-                    line.price_unit = unit_price
-                    line.technical_price_unit = unit_price
-            # Si no hay series, comprobamos el estado general del producto
-            elif line.product_id:
-                product_state_code = line.product_id.product_tmpl_id.product_state_id.code
-                if product_state_code in ('demo', 'discontinued'):
-                    line.price_unit = 0.0
-                    line.technical_price_unit = 0.0
+            state = line._rms_serial_state()
+            if state:
+                line.discount1 = state.default_discount
+                line.discount2 = line.discount3 = 0.0
 
     def _sync_serial_state_discount(self):
-        """Sincroniza precio y descuento con el estado de las series.
+        """Gancho tras cambiar las series de la línea.
 
-        - 2ª Mano: precio = suma de precios custom de las series,
-          descuento automático 10% / 0% / 0%.
-        - Ex-Demo: precio = suma de precios custom de las series, sin
-          descuento automático (todo a 0).
-        - Sin series (Nuevo): se revierte al precio y descuento que
-          correspondan según la lista de precios del presupuesto, en vez
-          de dejar "pegados" los valores forzados por el estado anterior.
-
-        Ni 'price_unit' ni 'discount'/'discount1' tienen un compute que se
-        dispare solo en este entorno (super()._compute_price_unit() no
-        recalcula de forma fiable al quitar las series, y el descuento
-        triple de OCA deja esos campos editables a mano), así que no basta
-        con @api.depends: hay que escribirlos de forma explícita cada vez
-        que cambian las series de la línea.
+        Recalcula precio (salvo que se haya editado a mano) y descuento.
+        Otros módulos (SAT) extienden este método.
         """
-        # Escritura interna de valores calculados; no acepta valores del RPC.
-        for line in self.sudo():
-            state_code = line.serial_ids[0].product_state_id.code if line.serial_ids else False
-            has_triple = 'discount1' in line._fields
-
-            if state_code in ALLOWED_SERIAL_STATE_CODES:
-                qty = len(line.serial_ids) or 1
-                unit_price = sum(line.serial_ids.mapped('price_unit')) / qty
-                line.price_unit = unit_price
-                line.technical_price_unit = unit_price
-                values = (10.0, 0.0, 0.0) if state_code == 'second_hand' else (0.0, 0.0, 0.0)
-            else:
-                # Nuevo: recalculamos precio y descuento desde la lista de
-                # precios del pedido en vez de dejar pegado lo del estado
-                # anterior.
-                if line.product_id:
-                    pricelist = line.order_id.pricelist_id
-                    if pricelist:
-                        price = pricelist._get_product_price(
-                            line.product_id, line.product_uom_qty or 1.0,
-                            uom=line.product_uom_id or line.product_id.uom_id,
-                            date=line.order_id.date_order,
-                        )
-                    else:
-                        price = line.product_id.list_price
-                    line.price_unit = price
-                    line.technical_price_unit = price
-                if hasattr(line, '_compute_discounts'):
-                    line.with_context(force_pricelist_discounts=True)._compute_discounts()
-                elif has_triple:
-                    line.discount1 = line.discount2 = line.discount3 = 0.0
-                    line.discount = 0.0
-                else:
-                    line.discount = 0.0
-                continue
-
-            if has_triple:
-                line.discount1, line.discount2, line.discount3 = values
-                line.discount = (
-                    line._get_final_discount() if hasattr(line, '_get_final_discount') else values[0]
-                )
-            else:
-                line.discount = values[0]
+        lines = self.sudo()
+        lines._compute_price_unit()
+        lines._compute_discount1()
 
     def action_open_serial_selector(self):
         self.ensure_one()
