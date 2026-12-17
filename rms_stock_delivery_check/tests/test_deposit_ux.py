@@ -187,3 +187,12 @@ class TestDepositUx(DepositSaleCommon):
         self.assertEqual(wizard.line_ids.lot_id, order.rms_cession_ids._rms_open_rows() and
                          self.env['stock.lot'].concat(*[r['lot'] for r in cession._rms_open_rows()]))
         self.assertEqual(len(wizard.line_ids), 2)
+
+    def test_05_vender_deposito_con_demo_se_bloquea(self):
+        """Un Demo puede ir al depósito, pero vender el depósito exige pasarlo antes a Ex-Demo."""
+        order, cession = self._sent_order(1)
+        lot = cession.rms_quant_ids.lot_id
+        lot.product_state_id = self.env.ref('rms_product_state.state_demo')
+        with self.assertRaisesRegex(Exception, 'con nº de serie %s debe pasarse a Ex-Demo y tener precio' % lot.name):
+            self._resolve(order, 'buy')
+            self.env['rms.order.deposit.resolve'].search([], order='id desc', limit=1).action_confirm()

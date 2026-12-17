@@ -9,6 +9,19 @@
                 <field name="product_state_code" invisible="1"/>
                 <field name="product_state_id" options="{'no_create': True, 'no_edit': True}"/>
                 <field name="custom_price" invisible="product_state_code not in ('ex_demo', 'second_hand')"/>
+                <field name="rms_days_in_demo" invisible="product_state_code != 'demo'"/>
+            </xpath>
+            <xpath expr="//group[@name='description']" position="after">
+                <group name="rms_state_history" string="Historial de estado">
+                    <field name="state_history_ids" nolabel="1" colspan="2">
+                        <list>
+                            <field name="date"/>
+                            <field name="user_id"/>
+                            <field name="from_state_id"/>
+                            <field name="to_state_id"/>
+                        </list>
+                    </field>
+                </group>
             </xpath>
         </field>
     </record>

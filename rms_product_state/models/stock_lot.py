@@ -24,6 +24,37 @@ class StockLot(models.Model):
     )
 
 
+    state_history_ids = fields.One2many(
+        'stock.lot.state.history', 'lot_id', string='Historial de estado', readonly=True)
+    rms_days_in_demo = fields.Integer(
+        string='Días en Demo', compute='_compute_rms_days_in_demo',
+        help="Días que lleva la unidad en estado Demo (desde el último cambio a Demo; "
+             "0 si no está en Demo). Para las reglas internas que dependen de ese plazo.")
+
+    @api.depends('product_state_id', 'state_history_ids.date', 'state_history_ids.to_state_id')
+    def _compute_rms_days_in_demo(self):
+        now = fields.Datetime.now()
+        for lot in self:
+            if lot.product_state_code != 'demo':
+                lot.rms_days_in_demo = 0
+                continue
+            changes = lot.state_history_ids.filtered(lambda h: h.to_state_id.code == 'demo')
+            since = max(changes.mapped('date')) if changes else lot.create_date
+            lot.rms_days_in_demo = max((now - since).days, 0) if since else 0
+
+    def write(self, vals):
+        if 'product_state_id' not in vals:
+            return super().write(vals)
+        before = {lot.id: lot.product_state_id for lot in self}
+        res = super().write(vals)
+        history = [{'lot_id': lot.id, 'from_state_id': before[lot.id].id,
+                    'to_state_id': lot.product_state_id.id}
+                   for lot in self if before[lot.id] != lot.product_state_id]
+        if history:
+            self.env['stock.lot.state.history'].sudo().create(
+                [dict(vals_, user_id=self.env.uid) for vals_ in history])
+        return res
+
     @api.model
     def _default_product_state_id(self):
         return self.env['product.state'].search([('code', '=', 'new')], limit=1)

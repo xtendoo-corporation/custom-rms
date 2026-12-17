@@ -163,6 +163,11 @@ class SaleOrderLine(models.Model):
     def _check_discontinued_stock(self):
         self._rms_check_discontinued_stock()
 
+    def _rms_reservable_state_codes(self):
+        """Estados que puede reservar una línea sin serie elegida: solo Nuevo."""
+        self.ensure_one()
+        return ('new',)
+
     def action_open_serial_selector(self):
         self.ensure_one()
         return {

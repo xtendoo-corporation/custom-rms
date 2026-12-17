@@ -7,3 +7,5 @@ access_product_state_stock_manager,product.state stock manager,model_product_sta
 access_sale_order_line_serial_manager,sale.order.line.serial manager,model_sale_order_line_serial,sales_team.group_sale_manager,1,1,1,1
 access_sale_order_line_serial_stock,sale.order.line.serial stock,model_sale_order_line_serial,stock.group_stock_user,1,0,0,0
 access_stock_lot_salesman,stock.lot salesman read,stock.model_stock_lot,sales_team.group_sale_salesman,1,0,0,0
+access_stock_lot_state_history_user,stock.lot.state.history read,model_stock_lot_state_history,base.group_user,1,0,0,0
+access_stock_lot_state_history_stock,stock.lot.state.history stock,model_stock_lot_state_history,stock.group_stock_user,1,0,0,0

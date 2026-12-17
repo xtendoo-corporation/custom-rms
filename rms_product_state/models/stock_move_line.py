@@ -1,4 +1,5 @@
 from odoo import models, fields, api
+from odoo.exceptions import ValidationError
 
 
 class StockMoveLine(models.Model):
@@ -54,3 +55,30 @@ class StockMoveLine(models.Model):
                     and line.lot_id.product_state_id != line.product_state_id):
                 line.lot_id.product_state_id = line.product_state_id
         return res
+
+    # ------------------------------------------------------------------
+    # Demo: no se entrega en una venta (a mano, por reserva ni al validar)
+    # ------------------------------------------------------------------
+    def _rms_demo_block_kind(self):
+        """``'delivery'`` (entrega de venta), ``'deposit_sale'`` (venta de un
+        depósito) o ``False`` (la unidad Demo puede moverse: depósito, interno...)."""
+        self.ensure_one()
+        if self.picking_id and self.picking_id.picking_type_id.code == 'outgoing' and self.move_id.sale_line_id:
+            return 'delivery'
+        return False
+
+    @api.constrains('lot_id', 'quantity', 'picked', 'move_id')
+    def _check_no_demo_in_sale(self):
+        for line in self:
+            if line.lot_id.product_state_code != 'demo' or line.state == 'cancel':
+                continue
+            kind = line._rms_demo_block_kind()
+            if kind == 'deposit_sale':
+                raise ValidationError(
+                    f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
+                    "debe pasarse a Ex-Demo y tener precio.")
+            if kind:
+                raise ValidationError(
+                    f"{line.product_id.display_name} con nº de serie {line.lot_id.name} "
+                    "está en estado Demo y no se puede entregar en una venta. "
+                    "Pásalo a Ex-Demo (con precio) o elige otra unidad.")

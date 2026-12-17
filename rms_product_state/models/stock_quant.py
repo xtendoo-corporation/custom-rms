@@ -49,3 +49,13 @@ class StockQuant(models.Model):
             domain.append(('sale_order_line_id.order_id', operator, value))
         lots = self.env['sale.order.line.serial'].sudo().search(domain).lot_id
         return [('lot_id', 'in' if positive else 'not in', lots.ids)]
+
+    @api.model
+    def _gather(self, product_id, location_id, lot_id=None, package_id=None, owner_id=None,
+                strict=False, qty=0):
+        quants = super()._gather(product_id, location_id, lot_id=lot_id, package_id=package_id,
+                                 owner_id=owner_id, strict=strict, qty=qty)
+        codes = self.env.context.get('rms_reserve_state_codes')
+        if codes and not lot_id:
+            quants = quants.filtered(lambda q: not q.lot_id or q.lot_id.product_state_id.code in codes)
+        return quants
