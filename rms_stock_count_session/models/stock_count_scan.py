@@ -897,7 +897,10 @@ class RmsStockCountScan(models.Model):
             raise UserError("Solo se puede imprimir la etiqueta de un equipo con producto y nº de serie.")
         if self.product_id.tracking == "none":
             raise UserError("%s no se sigue por nº de serie: actívalo en el producto." % self.product_id.display_name)
-        wizard = self.env["rms.lot.label.wizard"].create({
+        if self.lot_id.product_id == self.product_id:
+            # Ya enlazada: no volver a buscar (el mismo nº puede estar en otra empresa).
+            return self.lot_id
+        wizard =self.env["rms.lot.label.wizard"].create({
             "product_id": self.product_id.id,
             "serial_text": serial,
             "serial_confirm": serial,
