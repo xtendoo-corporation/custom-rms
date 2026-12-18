@@ -79,9 +79,9 @@ class StockLot(models.Model):
     def _composition_lock_reason(self):
         """Texto con el presupuesto/paquete donde está ofrecida la unidad, o False."""
         self.ensure_one()
-        serials = self.env['sale.order.line.serial'].sudo().search([
-            ('lot_id', '=', self.id), ('sale_order_line_id.order_id.state', '!=', 'cancel'),
-        ])
+        # Gancho común de reservas (rms_sale_reservation): una reserva caducada o liberada ya no cuenta.
+        Serial = self.env['sale.order.line.serial'].sudo()
+        serials = Serial.search([('lot_id', '=', self.id)] + Serial._rms_holding_domain())
         if serials:
             orders = serials.sale_order_line_id.order_id
             return _('en el presupuesto %s', ', '.join(orders.mapped('name')))

@@ -9,7 +9,7 @@ class TestComposition(CompositionCommon):
 
     def setUp(self):
         super().setUp()
-        self.desk = self._lot(self.p_desk, 'DESK-1')
+        self.desk = self._lot(self.p_desk, 'DESK-1', price=100.0)
         self.desk2 = self._lot(self.p_desk, 'DESK-2')
 
     def test_01_add_declared_and_verified(self):
@@ -134,6 +134,13 @@ class TestComposition(CompositionCommon):
         self.assertEqual(comp.state, 'removed')
         # Cancelado el presupuesto, el comercial vuelve a poder.
         order.action_cancel()
+        self.assertTrue(self._add(self.desk, self.p_waves, user=self.salesman))
+
+    def test_07b_expired_or_released_reservation_does_not_lock(self):
+        order = self._reserve(self.desk)
+        self.assertIn(order.name, self.desk._composition_lock_reason())  # reserva activa: bloquea
+        order.rms_reservation_state = 'expired'  # caducada y liberada por el cron
+        self.assertFalse(self.desk._composition_lock_reason())
         self.assertTrue(self._add(self.desk, self.p_waves, user=self.salesman))
 
     def test_08_company_must_match(self):
