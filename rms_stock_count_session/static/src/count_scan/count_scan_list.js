@@ -60,6 +60,8 @@ function emptyList() {
         serials: {}, // "marca|producto" -> {rows, total}
         extraOpen: false,
         extra: null, // altas: {rows, total}
+        selected: {}, // id -> posición de la fila en la lista
+        selBusy: false,
         detail: null, // equipo desplegado
         flashId: null,
         printOpen: false,
@@ -152,6 +154,9 @@ patch(StockCountScan.prototype, {
             return;
         }
         this._listKeepScroll();
+        if (view !== "list") {
+            this.state.list.selected = {};
+        }
         this.state.view = view;
         if (view === "list") {
             if (!this._listTimer) {
@@ -232,6 +237,7 @@ patch(StockCountScan.prototype, {
                 return;
             }
             this._listApply(data, { auto, reorder });
+            await this._listCheckSelected(op.id, seq);
             ls.error = null;
         } catch {
             this._listStale = true;
@@ -244,6 +250,37 @@ patch(StockCountScan.prototype, {
                 ls.loading = false;
             }
         }
+    },
+
+    async _listCheckSelected(operatorId, seq) {
+        const ls = this.state.list;
+        const groups = {};
+        for (const [id, position] of Object.entries(ls.selected)) {
+            const key = `${position.brand}|${position.product}`;
+            (groups[key] ||= { ...position, ids: [] }).ids.push(id);
+        }
+        await Promise.all(Object.values(groups).map(async (group) => {
+            const found = new Set();
+            let offset = 0;
+            let total;
+            do {
+                const page = await this._send(MODEL, "scanner_list_serials",
+                    [[operatorId], Number(group.brand), group.product, "all", "", offset, 1000]);
+                for (const row of page.rows) {
+                    if (["todo", "prob"].includes(this.listRowKind(row, this.listWaiting))) {
+                        found.add(String(row.id));
+                    }
+                }
+                offset += page.rows.length;
+                total = page.total;
+                if (!page.rows.length) { break; }
+            } while (offset < total && group.ids.some((id) => !found.has(id)));
+            if (seq === this._listSeq && this.state.list === ls) {
+                for (const id of group.ids) {
+                    if (!found.has(id)) { delete ls.selected[id]; }
+                }
+            }
+        }));
     },
 
     _listApply(data, { auto = false, reorder = false } = {}) {
@@ -268,6 +305,13 @@ patch(StockCountScan.prototype, {
         }
         for (const [pkey, value] of Object.entries(serials || {})) {
             ls.serials[pkey] = value;
+        }
+        for (const group of Object.values(serials || {})) {
+            for (const row of group.rows) {
+                if (!["todo", "prob"].includes(this.listRowKind(row, this.listWaiting))) {
+                    delete ls.selected[row.id];
+                }
+            }
         }
         if (reorder || auto || !Object.keys(ls.rank).length) {
             this._listReorder();
@@ -594,6 +638,7 @@ patch(StockCountScan.prototype, {
             return;
         }
         const [pkey, row] = hits[0];
+        delete ls.selected[row.id];
         const code = ((os?.product_states || []).find((st) => st.id === scan.product_state_id) || {}).code;
         const kind = code && code in STATE_LABEL && code !== SAGE_STATE_CODE[row.st] ? "est" : "ok";
         const was = row.k;
@@ -641,7 +686,8 @@ patch(StockCountScan.prototype, {
         const base = { todo: "o_rms_cs_l_todo", wait: "o_rms_cs_row_pending o_rms_cs_l_wait",
             ok: "o_rms_cs_k_ok", est: "o_rms_cs_k_est" }[kind] || "o_rms_cs_l_todo";
         return base + (this.state.list.detail === row.id ? " o_rms_cs_l_open" : "") +
-            (this.state.list.flashId === row.id ? " o_rms_cs_l_flash" : "");
+            (this.state.list.flashId === row.id ? " o_rms_cs_l_flash" : "") +
+            (this.state.list.selected[row.id] ? " o_rms_cs_l_selected" : "");
     },
 
     listRowText(row, kind) {
@@ -670,6 +716,73 @@ patch(StockCountScan.prototype, {
         const id = prefix ? prefix + row.id : row.id;
         ls.detail = ls.detail === id ? null : id;
         this._listBackToGun();
+    },
+
+    get listSelectedCount() {
+        return Object.keys(this.state.list.selected).length;
+    },
+
+    toggleListSelected(ev, row, brand, product) {
+        ev.stopPropagation();
+        const ls = this.state.list;
+        if (ls.selected[row.id]) {
+            delete ls.selected[row.id];
+        } else {
+            const products = ls.products[brand.id]?.products || [];
+            const rows = ls.serials[`${brand.id}|${product.key}`]?.rows || [];
+            ls.selected[row.id] = {
+                brand: brand.id, product: product.key,
+                productIndex: products.findIndex((item) => item.key === product.key),
+                rowIndex: rows.findIndex((item) => item.id === row.id),
+            };
+        }
+        this._listBackToGun();
+    },
+
+    clearListSelected() {
+        this.state.list.selected = {};
+        this._listBackToGun();
+    },
+
+    listPrintAndCountMany() {
+        const ls = this.state.list;
+        const ids = Object.keys(ls.selected).sort((a, b) => {
+            const x = ls.selected[a], y = ls.selected[b];
+            return (ls.rank[x.brand] ?? 1e9) - (ls.rank[y.brand] ?? 1e9) ||
+                x.productIndex - y.productIndex || x.rowIndex - y.rowIndex;
+        }).map(Number);
+        if (!ids.length || ls.selBusy) { return; }
+        const op = this.state.operatorState.operator;
+        this.dialog.add(ConfirmationDialog, {
+            title: "Imprimir y contar",
+            body: `¿Contar ${ids.length} equipos e imprimir sus etiquetas? Hazlo solo si los tienes delante y no tienen pegatina.`,
+            confirmLabel: "Imprimir y contar",
+            cancelLabel: "Cancelar",
+            confirm: async () => {
+                if (ls.selBusy) { return; }
+                ls.selBusy = true;
+                try {
+                    const result = await this.orm.call(MODEL, "scanner_sage_print_and_count_many", [[op.id], ids]);
+                    this._mergeHistory(result.scans);
+                    this._applyState(result.state);
+                    this._scheduleProgress(0);
+                    ls.selected = {};
+                    this._feedback("ok", `${result.counted} equipos contados`);
+                    if (result.errors.length) {
+                        this.notification.add("No se pudieron contar: " + result.errors.map((error) =>
+                            `${error.serial}: ${error.message}`).join("; "), { type: "warning" });
+                    }
+                    if (result.action) { await this.action.doAction(result.action); }
+                } catch (error) {
+                    this.notification.add((error.data && error.data.message) || "No se pudo contar ni imprimir.",
+                        { type: "warning" });
+                } finally {
+                    ls.selBusy = false;
+                    this._listBackToGun();
+                }
+            },
+            cancel: () => {},
+        }, { onClose: () => this._listBackToGun() });
     },
 
     // Equipo sin pegatina (flycase): se cuenta y se imprime su etiqueta, igual

@@ -360,6 +360,14 @@ class RmsStockCountOperator(models.Model):
         elija otro) y se imprime su etiqueta en el mismo paso."""
         self.ensure_one()
         self._check_counting()
+        result, scan = self._scanner_sage_count(line_id, state_id)
+        action = scan.scanner_print_label()
+        return {"status": result["status"], "scan": scan._scanner_payload(), "action": action,
+                "state": self._scanner_state()}
+
+    def _scanner_sage_count(self, line_id, state_id=False):
+        """Cuenta una línea de Sage y devuelve el resultado y la lectura, sin imprimir."""
+        self.ensure_one()
         line = self.env["rms.sage.stock.line"].sudo().browse(line_id).exists()
         if not line or not line.is_current or line.stock_kind != "stock" or not line.serial:
             raise UserError("Ese equipo ya no está en la exportación de Sage vigente.")
@@ -387,9 +395,34 @@ class RmsStockCountOperator(models.Model):
         result = Scan.with_context(scanner_product_state_id=state.id)._scanner_register(
             self.id, line.serial, classification=classification)
         scan = Scan.browse(result["scan"]["id"])
-        action = scan.scanner_print_label()
-        return {"status": result["status"], "scan": scan._scanner_payload(), "action": action,
-                "state": self._scanner_state()}
+        return result, scan
+
+    def scanner_sage_print_and_count_many(self, line_ids):
+        """Cuenta las líneas posibles e imprime sus etiquetas en un solo PDF."""
+        self.ensure_one()
+        self._check_counting()
+        Scan = self.env["rms.stock.count.scan"]
+        lots = self.env["stock.lot"]
+        scans = []
+        errors = []
+        for line_id in line_ids:
+            line = self.env["rms.sage.stock.line"].sudo().browse(line_id).exists()
+            serial = line.serial or "" if line else ""
+            try:
+                with self.env.cr.savepoint():
+                    result, scan = self._scanner_sage_count(line_id)
+                    lot = scan._ensure_label_lot()
+                    payload = scan._scanner_payload()
+                lots |= lot
+                scans.append(payload)
+            except UserError as error:
+                errors.append({"line_id": line_id, "serial": serial, "message": str(error)})
+        if not scans:
+            raise UserError("No se pudo contar ningún equipo: %s" % "; ".join(
+                "%s: %s" % (error["serial"] or error["line_id"], error["message"])
+                for error in errors))
+        return {"scans": scans, "action": Scan._label_url_action(lots) if lots else False,
+                "errors": errors, "counted": len(scans), "state": self._scanner_state()}
 
     # ------------------------------------------------------------------
     # Artículos por cantidad (sin nº de serie): cables, fundas, hierros...

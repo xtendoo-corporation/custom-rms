@@ -176,7 +176,15 @@
                                                 <t t-set="kind" t-value="listRowKind(row, waiting)"/>
                                                 <li class="o_rms_cs_lserial" t-att-class="listRowClass(row, kind)" t-att-data-serial="row.serial" t-att-data-kind="kind">
                                                     <div class="o_rms_cs_lserial_main" t-on-click="() => this.toggleListDetail(row)">
-                                                        <span class="o_rms_cs_row_icon" aria-hidden="true">
+                                                        <button t-if="kind === 'todo' or kind === 'prob'" type="button"
+                                                                class="o_rms_cs_row_icon o_rms_cs_lselect o_rms_cs_keep_focus"
+                                                                t-att-aria-label="ls.selected[row.id] ? 'Quitar marca' : 'Marcar equipo'"
+                                                                t-att-aria-pressed="ls.selected[row.id] ? 'true' : 'false'"
+                                                                t-att-disabled="ls.selBusy"
+                                                                t-on-click="(ev) => this.toggleListSelected(ev, row, brand, product)">
+                                                            <i class="fa" t-att-class="ls.selected[row.id] ? 'fa-check-circle' : 'fa-circle-thin'"/>
+                                                        </button>
+                                                        <span t-else="" class="o_rms_cs_row_icon" aria-hidden="true">
                                                             <i t-if="kind === 'wait'" class="fa fa-clock-o"/>
                                                             <t t-elif="kind === 'ok'">✓</t>
                                                             <t t-elif="kind === 'est'">⚠</t>
@@ -285,6 +293,12 @@
                         si se leen aquí siguen saliendo en ámbar en «Lecturas». Cuenta como leído lo que haya leído cualquiera, también en otro recuento.
                     </div>
                 </t>
+            </div>
+            <div t-if="listSelectedCount" class="o_rms_cs_lselection o_rms_cs_keep_focus" role="group" aria-label="Equipos marcados">
+                <strong><t t-esc="listSelectedCount"/> marcados</strong>
+                <button class="btn btn-outline-secondary" t-att-disabled="ls.selBusy" t-on-click="clearListSelected">Quitar marcas</button>
+                <button class="btn btn-success o_rms_cs_lselection_print" t-att-disabled="ls.selBusy" t-on-click="listPrintAndCountMany">
+                    <i class="fa fa-print"/> Imprimir y contar (<t t-esc="listSelectedCount"/>)</button>
             </div>
         </section>
     </t>
