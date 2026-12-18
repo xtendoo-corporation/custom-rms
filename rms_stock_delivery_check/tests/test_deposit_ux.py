@@ -187,3 +187,29 @@ class TestDepositUx(DepositSaleCommon):
         self.assertEqual(wizard.line_ids.lot_id, order.rms_cession_ids._rms_open_rows() and
                          self.env['stock.lot'].concat(*[r['lot'] for r in cession._rms_open_rows()]))
         self.assertEqual(len(wizard.line_ids), 2)
+
+    def test_05_vender_deposito_con_demo_se_bloquea(self):
+        """Un Demo puede ir al depósito, pero vender el depósito exige pasarlo antes a Ex-Demo."""
+        order, cession = self._sent_order(1)
+        lot = cession.rms_quant_ids.lot_id
+        lot.product_state_id = self.env.ref('rms_product_state.state_demo')
+        with self.assertRaisesRegex(Exception, 'con nº de serie %s debe pasarse a Ex-Demo y tener precio' % lot.name):
+            self._resolve(order, 'buy')
+            self.env['rms.order.deposit.resolve'].search([], order='id desc', limit=1).action_confirm()
+
+    def test_05b_vender_deposito_con_ex_demo_sin_precio_se_bloquea(self):
+        """Pasar el Demo a Ex-Demo no basta: sin precio de lote tampoco se vende el depósito."""
+        order, cession = self._sent_order(1)
+        lot = cession.rms_quant_ids.lot_id
+        lot.product_state_id = self.env.ref('rms_product_state.state_ex_demo')
+        self.assertFalse(lot.custom_price)
+        with self.assertRaisesRegex(Exception, 'con nº de serie %s es Ex-Demo y debe tener precio' % lot.name):
+            self._resolve(order, 'buy')
+            self.env['rms.order.deposit.resolve'].search([], order='id desc', limit=1).action_confirm()
+
+    def test_05c_vender_deposito_con_ex_demo_con_precio_pasa(self):
+        order, cession = self._sent_order(1)
+        lot = cession.rms_quant_ids.lot_id
+        lot.write({'product_state_id': self.env.ref('rms_product_state.state_ex_demo').id, 'custom_price': 50.0})
+        self._resolve(order, 'buy')
+        self.assertEqual(order.order_line.qty_delivered, 1)

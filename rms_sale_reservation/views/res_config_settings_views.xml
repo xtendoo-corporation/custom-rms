@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_rms_sale_reservation" model="ir.ui.view">
+        <field name="name">res.config.settings.form.rms.sale.reservation</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='sale_management']//block[@name='quotation_order_setting_container']" position="after">
+                <block title="RMS reservas" name="rms_sale_reservation_settings">
+                    <setting string="Duración por defecto (días laborables)"
+                             help="24 h laborables = 1 día laborable. Se cuenta con el calendario de la compañía y sus festivos.">
+                        <field name="rms_reservation_default_days"/>
+                    </setting>
+                    <setting string="Máximo del comercial (días laborables)"
+                             help="Desde el inicio de la reserva. Por encima solo un administrador de ventas.">
+                        <field name="rms_reservation_max_days"/>
+                    </setting>
+                    <setting string="Gracia tras caducar (horas laborables)"
+                             help="Después se liberan las unidades; el presupuesto sigue vivo.">
+                        <field name="rms_reservation_grace_hours"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

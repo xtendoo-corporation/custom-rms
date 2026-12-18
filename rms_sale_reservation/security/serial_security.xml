@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Reglas de grupo se suman (OR): el comercial sigue editando solo lo suyo (regla de rms_product_state) y
+         además LEE las series con reserva viva de los demás. Dominio sobre campos de la propia serie. -->
+    <record id="serial_reservation_read_rule" model="ir.rule">
+        <field name="name">Series: lectura de reservas vivas de otros comerciales</field>
+        <field name="model_id" ref="rms_product_state.model_sale_order_line_serial"/>
+        <field name="groups" eval="[(4, ref('sales_team.group_sale_salesman'))]"/>
+        <field name="domain_force">[('rms_status', 'in', ['active', 'grace', 'confirmed'])]</field>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <!-- La regla de compañía de rms_product_state recorre sale.order.line (con las reglas del comercial, que
+         oculta líneas ajenas): se apoya en el campo almacenado de la propia serie. -->
+    <record id="rms_product_state.serial_company_rule" model="ir.rule">
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

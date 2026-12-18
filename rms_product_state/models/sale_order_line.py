@@ -1,7 +1,11 @@
+from collections import defaultdict
+
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 
-ALLOWED_SERIAL_STATE_CODES = ('second_hand', 'ex_demo')
+# Estados con precio propio de la serie (obligatorio). Nuevo se vende por serie a precio de tarifa.
+PRICED_SERIAL_STATE_CODES = ('second_hand', 'ex_demo')
+LIMIT_STOCK_PARAM = 'rms_product_state.limit_discontinued_stock'
 
 
 class SaleOrderLine(models.Model):
@@ -10,7 +14,7 @@ class SaleOrderLine(models.Model):
     serial_ids = fields.One2many(
         'sale.order.line.serial', 'sale_order_line_id',
         string='Números de Serie',
-        help="Números de serie concretos (2ª Mano / Ex-Demo) vendidos en esta línea."
+        help="Números de serie concretos (Nuevo / 2ª Mano / Ex-Demo) vendidos en esta línea."
     )
     serial_count = fields.Integer(compute='_compute_serial_count', string='Nº de series')
     serial_state_name = fields.Char(compute='_compute_serial_count', string='Estado de las series')
@@ -56,94 +60,157 @@ class SaleOrderLine(models.Model):
                     f"El producto '{line.product_id.name}' está en estado Demo y no puede ser presupuestado ni vendido."
                 )
 
-    @api.depends('product_id', 'product_uom_id', 'product_uom_qty', 'serial_ids', 'serial_ids.price_unit')
+    # ------------------------------------------------------------------
+    # Precio y descuento de las líneas con series (2ª Mano / Ex-Demo)
+    #
+    # Se apoyan en los ganchos estándar de Odoo para que el precio SIGA
+    # siendo editable en la línea: el precio de la serie solo se aplica
+    # mientras ``price_unit`` coincida con ``technical_price_unit`` (Odoo
+    # marca así «precio puesto a mano» y deja de recalcularlo).
+    # ------------------------------------------------------------------
+    def _rms_serial_state(self):
+        """Estado con precio propio (2ª Mano / Ex-Demo) de las series de la línea; vacío si no (Nuevo: tarifa)."""
+        self.ensure_one()
+        if not self.serial_ids:
+            return self.env['product.state']
+        state = self.serial_ids[0].product_state_id
+        return state if state.code in PRICED_SERIAL_STATE_CODES else self.env['product.state']
+
+    @api.depends('serial_ids', 'serial_ids.price_unit')
     def _compute_price_unit(self):
-        super()._compute_price_unit()
-        for line in self:
-            if line.serial_ids:
-                state_code = line.serial_ids[0].product_state_id.code
-                if state_code in ALLOWED_SERIAL_STATE_CODES:
-                    qty = len(line.serial_ids) or 1
-                    unit_price = sum(line.serial_ids.mapped('price_unit')) / qty
-                    line.price_unit = unit_price
-                    line.technical_price_unit = unit_price
-            # Si no hay series, comprobamos el estado general del producto
-            elif line.product_id:
-                product_state_code = line.product_id.product_tmpl_id.product_state_id.code
-                if product_state_code in ('demo', 'discontinued'):
-                    line.price_unit = 0.0
-                    line.technical_price_unit = 0.0
+        return super()._compute_price_unit()
+
+    def _get_display_price_ignore_combo(self):
+        """Precio de tarifa; con series, el de cada caja (el del lote, obligatorio)."""
+        price = super()._get_display_price_ignore_combo()
+        if self.serial_ids and self._rms_serial_state():
+            prices = [serial.price_unit for serial in self.serial_ids]
+            return sum(prices) / len(prices)
+        return price
+
+    # Descuento: el estándar de la tarifa del cliente (product_pricelist_triple_discount) sobre el
+    # precio neto de la serie. No hay descuento propio del estado.
 
     def _sync_serial_state_discount(self):
-        """Sincroniza precio y descuento con el estado de las series.
+        """Gancho tras cambiar las series de la línea.
 
-        - 2ª Mano: precio = suma de precios custom de las series,
-          descuento automático 10% / 0% / 0%.
-        - Ex-Demo: precio = suma de precios custom de las series, sin
-          descuento automático (todo a 0).
-        - Sin series (Nuevo): se revierte al precio y descuento que
-          correspondan según la lista de precios del presupuesto, en vez
-          de dejar "pegados" los valores forzados por el estado anterior.
-
-        Ni 'price_unit' ni 'discount'/'discount1' tienen un compute que se
-        dispare solo en este entorno (super()._compute_price_unit() no
-        recalcula de forma fiable al quitar las series, y el descuento
-        triple de OCA deja esos campos editables a mano), así que no basta
-        con @api.depends: hay que escribirlos de forma explícita cada vez
-        que cambian las series de la línea.
+        Recalcula precio (salvo que se haya editado a mano) y descuento (el de la tarifa del cliente).
+        Otros módulos (SAT) extienden este método.
         """
-        # Escritura interna de valores calculados; no acepta valores del RPC.
-        for line in self.sudo():
-            state_code = line.serial_ids[0].product_state_id.code if line.serial_ids else False
-            has_triple = 'discount1' in line._fields
+        lines = self.sudo()
+        lines._compute_price_unit()
+        lines._compute_discount1()
 
-            if state_code in ALLOWED_SERIAL_STATE_CODES:
-                qty = len(line.serial_ids) or 1
-                unit_price = sum(line.serial_ids.mapped('price_unit')) / qty
-                line.price_unit = unit_price
-                line.technical_price_unit = unit_price
-                values = (10.0, 0.0, 0.0) if state_code == 'second_hand' else (0.0, 0.0, 0.0)
-            else:
-                # Nuevo: recalculamos precio y descuento desde la lista de
-                # precios del pedido en vez de dejar pegado lo del estado
-                # anterior.
-                if line.product_id:
-                    pricelist = line.order_id.pricelist_id
-                    if pricelist:
-                        price = pricelist._get_product_price(
-                            line.product_id, line.product_uom_qty or 1.0,
-                            uom=line.product_uom_id or line.product_id.uom_id,
-                            date=line.order_id.date_order,
-                        )
-                    else:
-                        price = line.product_id.list_price
-                    line.price_unit = price
-                    line.technical_price_unit = price
-                if hasattr(line, '_compute_discounts'):
-                    line.with_context(force_pricelist_discounts=True)._compute_discounts()
-                elif has_triple:
-                    line.discount1 = line.discount2 = line.discount3 = 0.0
-                    line.discount = 0.0
-                else:
-                    line.discount = 0.0
-                continue
+    # ------------------------------------------------------------------
+    # Descontinuado: solo presupuestable hasta el stock disponible
+    # ------------------------------------------------------------------
+    @api.model
+    def _rms_limit_discontinued_enabled(self):
+        value = self.env['ir.config_parameter'].sudo().get_param(LIMIT_STOCK_PARAM, 'False')
+        return str(value).lower() in ('1', 'true')
 
-            if has_triple:
-                line.discount1, line.discount2, line.discount3 = values
-                line.discount = (
-                    line._get_final_discount() if hasattr(line, '_get_final_discount') else values[0]
-                )
-            else:
-                line.discount = values[0]
+    def _rms_discontinued_available(self, products, order, exclude_lines):
+        """Disponible por producto en el almacén de ``order``:
+        existencias internas − pendiente de entregar en pedidos borrador/enviado/confirmado.
+        """
+        warehouse = order.warehouse_id
+        stock = {p.id: p.with_context(warehouse_id=warehouse.id, company_id=order.company_id.id,
+                                      allowed_company_ids=[order.company_id.id]).qty_available
+                 for p in products.sudo()}
+        # sudo: las reglas de vendedor ocultarían los presupuestos de otros.
+        lines = self.sudo().search([
+            ('product_id', 'in', products.ids),
+            ('order_id.state', 'in', ('draft', 'sent', 'sale')),
+            ('order_id.company_id', '=', order.company_id.id),
+            ('order_id.warehouse_id', '=', warehouse.id),
+            ('id', 'not in', exclude_lines.ids),
+            ('display_type', '=', False),
+        ])
+        committed = defaultdict(float)
+        for line in self._rms_committed_lines(lines):
+            committed[line.product_id.id] += max(line.product_uom_qty - line.qty_delivered, 0.0)
+        return {pid: stock[pid] - committed.get(pid, 0.0) for pid in stock}
+
+    @api.model
+    def _rms_committed_lines(self, lines):
+        """Líneas que comprometen stock en el límite de Descatalogado. Gancho: ``rms_sale_reservation``
+        deja fuera las de presupuestos cuya reserva ya se liberó."""
+        return lines
+
+    def _rms_check_discontinued_stock(self):
+        if not self._rms_limit_discontinued_enabled():
+            return
+        lines = self.filtered(lambda l: l.product_id and not l.display_type
+                              and l.order_id.state in ('draft', 'sent', 'sale')
+                              and l.product_id.product_tmpl_id.product_state_id.code == 'discontinued')
+        by_order = defaultdict(lambda: self.browse())
+        for line in lines:
+            by_order[line.order_id] |= line
+        for order, order_lines in by_order.items():
+            available = self._rms_discontinued_available(
+                order_lines.product_id, order, order_lines)
+            # Varias líneas del mismo producto en el pedido cuentan juntas.
+            wanted = defaultdict(float)
+            for line in order_lines:
+                wanted[line.product_id] += line.product_uom_qty - line.qty_delivered
+            for product, qty in wanted.items():
+                left = max(available[product.id], 0.0)
+                if qty > left:
+                    raise ValidationError(
+                        f"«{product.display_name}» está descontinuado: quedan {left:g} "
+                        f"disponibles (pides {qty:g}).")
+
+    @api.constrains('product_uom_qty', 'product_id')
+    def _check_discontinued_stock(self):
+        self._rms_check_discontinued_stock()
+
+    def _rms_reservable_state_codes(self):
+        """Estados que puede reservar una línea sin serie elegida: solo Nuevo."""
+        self.ensure_one()
+        return ('new',)
+
+    def _rms_add_pack_serials(self, lots):
+        """Añade a la línea las series de un paquete de 2ª Mano (salta el bloqueo de 2ª Mano suelta).
+
+        Punto de entrada para el módulo de paquetes: ``line._rms_add_pack_serials(pack.lot_ids)``."""
+        self.ensure_one()
+        self.product_uom_qty = len(self.serial_ids.lot_id | lots)
+        return self.env['sale.order.line.serial'].with_context(rms_second_hand_from_pack=True).create([
+            {'sale_order_line_id': self.id, 'lot_id': lot.id} for lot in lots - self.serial_ids.lot_id])
 
     def action_open_serial_selector(self):
         self.ensure_one()
         return {
             'type': 'ir.actions.act_window',
-            'name': 'Vender como 2ª Mano / Ex-Demo',
+            'name': 'Elegir números de serie',
             'res_model': 'sale.order.line.serial.selector.wizard',
             'view_mode': 'form',
             'views': [[False, 'form']],
             'target': 'new',
             'context': {'default_sale_order_line_id': self.id},
         }
+
+
+class SaleOrder(models.Model):
+    _inherit = 'sale.order'
+
+    def action_confirm(self):
+        # Red de seguridad: el stock pudo cambiar desde que se guardó la línea.
+        self.order_line._rms_check_discontinued_stock()
+        return super().action_confirm()
+
+    def rms_line_for_selector(self, index, product_id):
+        """Resuelve la línea pulsada en el cliente (clic único del selector).
+
+        Solo tras comprobar que el pedido es legible; devuelve ``False`` si la
+        posición no identifica una línea sin ambigüedad.
+        """
+        self.ensure_one()
+        self.check_access('read')
+        if type(index) is not int or index < 0 or type(product_id) is not int:
+            return False
+        lines = self.order_line.filtered(lambda line: not line.display_type and line.product_id)
+        if (index >= len(lines) or lines[index].product_id.id != product_id
+                or len(lines.filtered(lambda line: line.product_id.id == product_id)) != 1):
+            return False
+        return lines[index].id

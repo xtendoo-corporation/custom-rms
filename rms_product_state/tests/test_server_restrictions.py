@@ -8,6 +8,8 @@ class TestServerRestrictions(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         if not cls.env.ref('custom.comerciales', raise_if_not_found=False):
             group = cls.env['res.groups'].create({'name': 'Comerciales prueba F1'})
             cls.env['ir.model.data'].create({
@@ -46,7 +48,7 @@ class TestServerRestrictions(TransactionCase):
         })
         self.assertEqual(serial.price_unit, 60)
         self.assertEqual(self.line.price_unit, 60)
-        self.assertEqual(self.line.discount, 10)
+        self.assertAlmostEqual(self.line.discount, 0)
         serial.write({'price_unit': 2})
         self.assertEqual(serial.price_unit, 60)
         other = self.env['product.product'].create({

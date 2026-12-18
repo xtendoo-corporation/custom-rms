@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="mail_activity_type_rms_reservation" model="mail.activity.type">
+        <field name="name">Reserva caducada</field>
+        <field name="icon">fa-clock-o</field>
+        <field name="res_model">sale.order</field>
+        <field name="delay_count">0</field>
+    </record>
+</odoo>

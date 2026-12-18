@@ -36,3 +36,13 @@ class StockMoveLine(models.Model):
                 line.rms_direction = 'out'
             else:
                 line.rms_direction = 'other'
+
+    def _rms_demo_block_kind(self):
+        """Un Demo puede ir al depósito del cliente y volver; vender el depósito, no."""
+        self.ensure_one()
+        deposit_kind = self.picking_id.picking_type_id.rms_deposit_kind
+        if deposit_kind in ('out', 'return'):
+            return False
+        if deposit_kind == 'sale' and self.move_id.sale_line_id:
+            return 'deposit_sale'
+        return super()._rms_demo_block_kind()

@@ -13,6 +13,13 @@ class SaleOrderLine(models.Model):
              "mandan los nº de serie.",
     )
 
+    def _rms_reservable_state_codes(self):
+        """«El que sea» de un estado pedido (Ex-Demo / 2ª mano) sin fijar la serie."""
+        self.ensure_one()
+        if self.rms_requested_state_id:
+            return (self.rms_requested_state_id.code,)
+        return super()._rms_reservable_state_codes()
+
     @api.depends('route_ids')
     def _compute_qty_to_invoice(self):
         """Líneas vendidas desde un depósito de cliente: se facturan según lo entregado (albarán DEP/VTA

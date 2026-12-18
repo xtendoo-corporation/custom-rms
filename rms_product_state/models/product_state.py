@@ -1,5 +1,6 @@
 from odoo import models, fields
 
+
 class ProductState(models.Model):
     _name = 'product.state'
     _description = 'Estado de Producto'
@@ -9,7 +10,6 @@ class ProductState(models.Model):
     code = fields.Char(string='Código', required=True)
     sequence = fields.Integer(string='Secuencia', default=10)
     active = fields.Boolean(string='Activo', default=True)
-
     _code_unique = models.Constraint(
         'UNIQUE(code)', 'El código del estado debe ser único.',
     )

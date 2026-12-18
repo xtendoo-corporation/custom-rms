@@ -6,6 +6,8 @@ class TestProductState(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         # Get states
         cls.state_new = cls.env.ref('rms_product_state.state_new')
         cls.state_demo = cls.env.ref('rms_product_state.state_demo')
@@ -107,7 +109,7 @@ class TestProductState(TransactionCase):
             'lot_id': lot_ex_demo.id,
         })
         self.assertEqual(line_ex_demo.price_unit, 80.0)
-        self.assertEqual(line_ex_demo.discount, 0.0)
+        self.assertAlmostEqual(line_ex_demo.discount, 0.0)
 
         # Line with Second-Hand serial
         line_second_hand = self.env['sale.order.line'].create({
@@ -120,7 +122,7 @@ class TestProductState(TransactionCase):
             'lot_id': lot_second_hand.id,
         })
         self.assertEqual(line_second_hand.price_unit, 60.0)
-        self.assertEqual(line_second_hand.discount, 10.0)
+        self.assertAlmostEqual(line_second_hand.discount, 0.0)
 
     def test_05_multiple_serials_same_line(self):
         # Two second-hand lots with different custom prices grouped in one line
@@ -153,7 +155,7 @@ class TestProductState(TransactionCase):
         ])
         # Average unit price = (50 + 70) / 2 = 60
         self.assertEqual(line.price_unit, 60.0)
-        self.assertEqual(line.discount, 10.0)
+        self.assertAlmostEqual(line.discount, 0.0)
 
         # Selling the same lot again in another active order line must be blocked
         other_order = self.env['sale.order'].create({'partner_id': self.partner.id})
@@ -168,13 +170,37 @@ class TestProductState(TransactionCase):
                 'lot_id': lot_a.id,
             })
 
-    def test_04_cron_archive_discontinued(self):
-        # Set product template to discontinued state
+    def test_04_recommend_archive_discontinued(self):
         self.product_tmpl.product_state_id = self.state_discontinued
-        self.product_tmpl.active = True
+        # Sin ninguna serie en inventario ni depósito: se recomienda archivar,
+        # pero no se archiva solo.
+        self.assertTrue(self.product_tmpl.rms_recommend_archive)
+        self.assertTrue(self.product_tmpl.active)
+        self.assertIn(self.product_tmpl, self.env['product.template'].search(
+            [('rms_recommend_archive', '=', True)]))
+        lot = self.env['stock.lot'].create({
+            'name': 'SN-DISC', 'product_id': self.product.id,
+            'company_id': self.env.company.id})
+        self.product_tmpl.is_storable = True
+        self.env['stock.quant']._update_available_quantity(
+            self.product, self.env['stock.warehouse'].search([], limit=1).lot_stock_id, 1.0, lot_id=lot)
+        self.product_tmpl.invalidate_recordset()
+        self.assertFalse(self.product_tmpl.rms_recommend_archive)
 
-        # Run cron function
-        self.env['product.template']._cron_archive_discontinued_products()
+    def test_04b_recommend_archive_untracked_with_stock(self):
+        """Un producto sin serie con existencias no se recomienda archivar; sin ellas, sí."""
+        tmpl = self.env['product.template'].create({
+            'name': 'Libro sin serie', 'is_storable': True, 'tracking': 'none',
+            'product_state_id': self.state_discontinued.id})
+        self.assertTrue(tmpl.rms_recommend_archive)
+        self.env['stock.quant']._update_available_quantity(
+            tmpl.product_variant_id, self.env['stock.warehouse'].search([], limit=1).lot_stock_id, 3.0)
+        tmpl.invalidate_recordset(['rms_recommend_archive'])
+        self.assertFalse(tmpl.rms_recommend_archive)
 
-        # Since qty_available is 0 (no stock), the product should be archived
-        self.assertFalse(self.product_tmpl.active)
+    def test_06_lot_cannot_be_discontinued(self):
+        with self.assertRaises(ValidationError):
+            self.env['stock.lot'].create({
+                'name': 'SN-X', 'product_id': self.product.id,
+                'company_id': self.env.company.id,
+                'product_state_id': self.state_discontinued.id})

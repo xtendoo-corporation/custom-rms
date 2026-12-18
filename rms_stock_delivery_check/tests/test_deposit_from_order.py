@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from .test_deposit_sale import DepositSaleCommon
@@ -232,3 +232,48 @@ class TestDepositFromOrder(DepositSaleCommon):
         self.assertEqual(normal.location_id, self.stock)
         self.assertEqual(order.invoice_status, 'to invoice')
         self.assertEqual(cession.rms_deposit_state, 'returned')
+
+    def test_10_comercial_sin_inventario_abre_el_pedido_con_deposito(self):
+        """Los contadores de depósito no exigen acceso a stock.cession (comerciales sin Inventario)."""
+        order = self._order(1)
+        env_picking, cession = self._send(order, ('T-1',))
+        self.assertTrue(cession)
+        salesman = self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'Comercial sin inventario', 'login': 'comercial_sin_inv_dep',
+            'company_id': self.company.id, 'company_ids': [Command.set(self.company.ids)],
+            'group_ids': [Command.set([self.env.ref('base.group_user').id,
+                                       self.env.ref('sales_team.group_sale_salesman').id])]})
+        self.assertFalse(salesman.has_group('stock.group_stock_user'))
+        order.user_id = salesman  # regla «solo documentos propios»
+        as_salesman = order.with_user(salesman)
+        with self.assertRaises(AccessError):
+            cession.with_user(salesman).read(['name'])
+        self.assertEqual(as_salesman.rms_cession_count, 1)
+        self.assertTrue(as_salesman.rms_deposit_open)
+        as_salesman.invalidate_recordset()
+        self.assertEqual(as_salesman.read(['rms_cession_count', 'rms_deposit_open'])[0]['rms_cession_count'], 1)
+
+    def test_11_demo_se_envia_a_deposito_desde_el_pedido(self):
+        """Un Demo se puede enviar a depósito desde el pedido; lo que se bloquea es vender el depósito."""
+        demo = self.env.ref('rms_product_state.state_demo')
+        self.lots[0].product_state_id = demo
+        order = self._order(1)
+        env_picking, cession = self._send(order, ('T-1',))
+        self._finish(env_picking)  # DEP/ENV validado: la entrega pasa a DEP/VTA y reserva el Demo sin error
+        dep = self._dep(order)
+        self.assertTrue(dep)
+        self.assertEqual(cession.rms_deposit_state, 'out')
+        # vender el depósito con el Demo: aviso al marcar/validar la línea
+        with self.assertRaisesRegex(ValidationError, 'Ex-Demo'), self.cr.savepoint():
+            dep.move_ids.move_line_ids.unlink()
+            self.env['stock.move.line'].create({
+                'move_id': dep.move_ids.id, 'picking_id': dep.id, 'product_id': self.serial.id,
+                'lot_id': self.lots[0].id, 'quantity': 1, 'picked': True,
+                'location_id': dep.move_ids.location_id.id, 'location_dest_id': dep.move_ids.location_dest_id.id})
+        with self.assertRaisesRegex(ValidationError, 'Ex-Demo'), self.cr.savepoint():
+            dep.move_ids.move_line_ids.unlink()
+            dep.move_ids.move_line_ids = [Command.create({
+                'product_id': self.serial.id, 'lot_id': self.lots[0].id, 'quantity': 1,
+                'location_id': dep.move_ids.location_id.id, 'location_dest_id': dep.move_ids.location_dest_id.id,
+                'picking_id': dep.id})]
+            dep.move_ids.move_line_ids._action_done()

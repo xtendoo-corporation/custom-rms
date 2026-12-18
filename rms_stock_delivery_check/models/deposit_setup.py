@@ -131,3 +131,14 @@ class StockQuant(models.Model):
                 order='date desc, id desc', limit=1)
             quant.rms_date_in = line.date or quant.in_date
             quant.rms_days_out = max((now - quant.rms_date_in).days, 0) if quant.rms_date_in else 0
+
+
+class StockMoveReservationStates(models.Model):
+    _inherit = 'stock.move'
+
+    def _rms_reservation_state_codes(self):
+        # Los movimientos de depósito eligen las series a mano: sin restricción de estado.
+        self.ensure_one()
+        if self.picking_type_id.rms_deposit_kind:
+            return False
+        return super()._rms_reservation_state_codes()

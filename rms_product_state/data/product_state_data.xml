@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <data>
+    <data noupdate="1">
         <record id="state_new" model="product.state">
             <field name="name">Nuevo</field>
             <field name="code">new</field>
@@ -26,5 +26,10 @@
             <field name="code">discontinued</field>
             <field name="sequence">50</field>
         </record>
+    </data>
+    <data noupdate="1">
+        <!-- 2ª Mano solo dentro de un paquete (el selector y el asistente no la ofrecen suelta). -->
+        <function model="ir.config_parameter" name="set_param"
+                  eval="('rms_product_state.second_hand_only_in_pack', 'True')"/>
     </data>
 </odoo>

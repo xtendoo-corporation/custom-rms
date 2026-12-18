@@ -100,6 +100,7 @@
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_view_rms_cessions" type="object" class="oe_stat_button" icon="fa-truck"
+                        groups="stock.group_stock_user"
                         invisible="rms_cession_count == 0">
                     <field name="rms_cession_count" widget="statinfo" string="Depósitos"/>
                 </button>

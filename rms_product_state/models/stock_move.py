@@ -15,6 +15,26 @@ class StockMove(models.Model):
         remaining = chosen_lots - already_reserved
         return remaining[:1]
 
+    def _rms_reservation_state_codes(self):
+        """Estados de unidad que la reserva automática puede coger en esta línea.
+
+        Una línea de venta que no indica serie reserva solo unidades Nuevo.
+        ``False`` = sin restricción (movimientos que no son una entrega de venta).
+        """
+        self.ensure_one()
+        if (self.sale_line_id and self.picking_type_id.code == 'outgoing'
+                and not self.sale_line_id.serial_ids):
+            return self.sale_line_id._rms_reservable_state_codes()
+        return False
+
+    def _update_reserved_quantity_vals(self, need, location_id, lot_id=None, package_id=None,
+                                        owner_id=None, strict=True):
+        codes = False if lot_id else self._rms_reservation_state_codes()
+        if codes:
+            self = self.with_context(rms_reserve_state_codes=tuple(codes))
+        return super()._update_reserved_quantity_vals(
+            need, location_id, lot_id=lot_id, package_id=package_id, owner_id=owner_id, strict=strict)
+
     def _update_reserved_quantity(self, need, location_id, lot_id=None, package_id=None, owner_id=None, strict=True):
         if not lot_id and self.sale_line_id:
             pending_lot = self._get_pending_sale_serial_lot()

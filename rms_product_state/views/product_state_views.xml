@@ -23,7 +23,7 @@
                         <group>
                             <field name="name"/>
                             <field name="code"/>
-                        </group>
+                                    </group>
                         <group>
                             <field name="sequence"/>
                             <field name="active"/>

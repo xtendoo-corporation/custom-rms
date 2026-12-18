@@ -1,4 +1,3 @@
-from unittest.mock import patch
 
 from psycopg2 import IntegrityError
 
@@ -12,6 +11,8 @@ class TestW2FSecurity(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # estos tests presupuestan 2ª Mano suelta: el bloqueo tiene su propio test (test_second_hand_pack)
+        cls.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         cls.internal = new_test_user(cls.env, login='w2f_internal', groups='base.group_user')
         cls.salesman = new_test_user(cls.env, login='w2f_salesman', groups='sales_team.group_sale_salesman')
         cls.manager = new_test_user(cls.env, login='w2f_manager', groups='sales_team.group_sale_manager')
@@ -27,6 +28,7 @@ class TestW2FSecurity(TransactionCase):
             'name': 'W2F-SERIAL', 'product_id': cls.product.id,
             'company_id': cls.env.company.id,
             'product_state_id': cls.env.ref('rms_product_state.state_second_hand').id,
+            'custom_price': 100.0,
         })
         cls.serial = cls.env['sale.order.line.serial'].create({
             'sale_order_line_id': cls.line.id, 'lot_id': cls.lot.id,
@@ -39,6 +41,9 @@ class TestW2FSecurity(TransactionCase):
         self.assertTrue(self.serial.with_user(self.stock).read(['lot_id']))
         with self.assertRaises(AccessError):
             self.serial.with_user(self.stock).write({'price_unit': 1})
+        # Un pedido cancelado ya no aparta la serie (con rms_sale_reservation instalado, las reservas
+        # vivas de otros sí son legibles: ver sus tests de visibilidad).
+        self.order.action_cancel()
         self.order.user_id = self.manager
         with self.assertRaises(AccessError):
             self.serial.with_user(self.salesman).read(['lot_id'])
@@ -75,21 +80,3 @@ class TestW2FSecurity(TransactionCase):
         with self.assertRaises(IntegrityError), self.cr.savepoint():
             self.serial.copy()
             self.env.flush_all()
-
-    def test_cron_continues_after_message_failure(self):
-        state = self.env.ref('rms_product_state.state_discontinued')
-        products = self.env['product.template'].create([
-            {'name': 'W2F fallo', 'product_state_id': state.id},
-            {'name': 'W2F siguiente', 'product_state_id': state.id},
-        ])
-        original = type(products).message_post
-
-        def message_post(product, **kwargs):
-            if product.id == products[0].id:
-                raise ValueError('Fallo de mensaje de prueba')
-            return original(product, **kwargs)
-
-        with patch.object(type(products), 'message_post', message_post):
-            products._cron_archive_discontinued_products()
-        self.assertTrue(products[0].active)
-        self.assertFalse(products[1].active)
