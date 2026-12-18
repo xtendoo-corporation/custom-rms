@@ -890,12 +890,8 @@ class RmsStockCountScan(models.Model):
         return label_print_action("/report/pdf/%s/%s?options=%s" % (
             self.LABEL_REPORT, ",".join(str(lot_id) for lot_id in lots.ids), quote(options)))
 
-    def scanner_print_label(self, copies=1):
-        """Etiqueta sustituta de una lectura ya hecha (nº de serie y producto
-        conocidos): da de alta el nº de serie en Odoo si hace falta, lo enlaza
-        a la lectura y devuelve la etiqueta. No crea otra lectura."""
+    def _ensure_label_lot(self, copies=1):
         self.ensure_one()
-        self.operator_id._check_counting()
         serial = self.lot_id.name or self.lot_name
         if self.scan_type != "serial" or not self.product_id or not serial:
             raise UserError("Solo se puede imprimir la etiqueta de un equipo con producto y nº de serie.")
@@ -912,7 +908,40 @@ class RmsStockCountScan(models.Model):
         lot = wizard._get_or_create_lots([serial])
         if self.lot_id != lot:
             self.write({"lot_id": lot.id, "is_new_lot": False})
+        return lot
+
+    def scanner_print_label(self, copies=1):
+        """Imprime la etiqueta de una lectura sin crear otra lectura."""
+        self.ensure_one()
+        self.operator_id._check_counting()
+        lot = self._ensure_label_lot(copies)
         return self._label_url_action(lot, copies)
+
+    def action_print_labels(self):
+        """Imprime una etiqueta por lote de las lecturas seleccionadas."""
+        lots = self.env["stock.lot"]
+        skipped = 0
+        for scan in self:
+            if (scan.scan_type != "serial" or not scan.product_id
+                    or not (scan.lot_id.name or scan.lot_name)
+                    or scan.product_id.tracking == "none"):
+                skipped += 1
+                continue
+            lots |= scan._ensure_label_lot()
+        if not lots:
+            raise UserError("Solo se imprimen etiquetas de equipos con producto y nº de serie.")
+        action = self.env.ref("rms_stock_lot_label_print.action_report_lot_label_10x5").report_action(lots, config=False)
+        if skipped:
+            return {
+                "type": "ir.actions.client",
+                "tag": "display_notification",
+                "params": {
+                    "message": "%s lecturas saltadas: sin nº de serie o sin producto" % skipped,
+                    "type": "warning",
+                    "next": action,
+                },
+            }
+        return action
 
     def scanner_change_state(self, state_id):
         """Cambia el estado de una lectura ya hecha: se escanea seguido con un

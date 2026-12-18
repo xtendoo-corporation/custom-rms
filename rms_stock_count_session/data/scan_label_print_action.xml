@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_scan_print_labels" model="ir.actions.server">
+        <field name="name">Etiquetas 50x29</field>
+        <field name="model_id" ref="model_rms_stock_count_scan"/>
+        <field name="binding_model_id" ref="model_rms_stock_count_scan"/>
+        <field name="binding_type">report</field>
+        <field name="binding_view_types">list</field>
+        <field name="group_ids" eval="[(4, ref('stock.group_stock_user'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_print_labels()</field>
+    </record>
+</odoo>

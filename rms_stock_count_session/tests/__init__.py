@@ -35,3 +35,4 @@ from . import test_p1_wizard_corrections
 from . import test_request_corrections
 from . import test_escaner_mejoras_dic
 from . import test_twins
+from . import test_scan_label_print_multi
