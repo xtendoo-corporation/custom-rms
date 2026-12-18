@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_receivable_forecast_invoice,receivable.forecast invoice,model_receivable_forecast,account.group_account_invoice,1,0,0,0
+access_receivable_forecast_readonly,receivable.forecast readonly,model_receivable_forecast,account.group_account_readonly,1,0,0,0

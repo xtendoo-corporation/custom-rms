@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="receivable_forecast_view_list" model="ir.ui.view">
+        <field name="name">receivable.forecast.list</field>
+        <field name="model">receivable.forecast</field>
+        <field name="arch" type="xml">
+            <list
+        string="Previsión de cobros"
+        create="0"
+        edit="0"
+        delete="0"
+        decoration-danger="is_overdue"
+        decoration-info="forecast_type == 'advance'"
+        decoration-warning="forecast_type == 'compensation'"
+      >
+                <field
+          name="company_id"
+          groups="base.group_multi_company"
+          optional="hide"
+        />
+                <field name="partner_id" />
+                <field name="forecast_type" />
+                <field name="move_name" />
+                <field name="name" optional="show" />
+                <field name="ref" optional="hide" />
+                <field name="date" />
+                <field name="date_maturity" />
+                <field name="days_overdue" optional="show" />
+                <field name="journal_id" optional="hide" />
+                <field name="account_id" optional="hide" />
+                <field name="currency_id" column_invisible="1" />
+                <field name="is_overdue" column_invisible="1" />
+                <field name="amount_original" optional="hide" sum="Total" />
+                <field name="amount_residual" sum="Total" />
+                <button
+          name="action_open_move"
+          type="object"
+          icon="fa-external-link"
+          title="Abrir asiento"
+        />
+            </list>
+        </field>
+    </record>
+
+    <record id="receivable_forecast_view_pivot" model="ir.ui.view">
+        <field name="name">receivable.forecast.pivot</field>
+        <field name="model">receivable.forecast</field>
+        <field name="arch" type="xml">
+            <pivot string="Previsión de cobros">
+                <field name="partner_id" type="row" />
+                <field name="forecast_type" type="col" />
+                <field name="amount_residual" type="measure" />
+            </pivot>
+        </field>
+    </record>
+
+    <record id="receivable_forecast_view_search" model="ir.ui.view">
+        <field name="name">receivable.forecast.search</field>
+        <field name="model">receivable.forecast</field>
+        <field name="arch" type="xml">
+            <search string="Previsión de cobros">
+                <field name="partner_id" />
+                <field name="move_name" />
+                <field name="name" />
+                <field name="ref" />
+                <filter
+          name="type_invoice"
+          string="Facturas pendientes"
+          domain="[('forecast_type', '=', 'invoice')]"
+        />
+                <filter
+          name="type_advance"
+          string="Anticipos sin factura"
+          domain="[('forecast_type', '=', 'advance')]"
+        />
+                <filter
+          name="type_refund"
+          string="Abonos pendientes"
+          domain="[('forecast_type', '=', 'refund')]"
+        />
+                <filter
+          name="type_compensation"
+          string="Compensaciones"
+          domain="[('forecast_type', '=', 'compensation')]"
+        />
+                <filter
+          name="type_other"
+          string="Apertura / manual"
+          domain="[('forecast_type', '=', 'other')]"
+        />
+                <separator />
+                <filter
+          name="overdue"
+          string="Vencido"
+          domain="[('is_overdue', '=', True)]"
+        />
+                <filter
+          name="to_collect"
+          string="Nos deben"
+          domain="[('amount_residual', '&gt;', 0)]"
+        />
+                <filter
+          name="in_favor"
+          string="Saldo a favor del cliente"
+          domain="[('amount_residual', '&lt;', 0)]"
+        />
+                <separator />
+                <filter
+          name="date_maturity"
+          string="Vencimiento"
+          date="date_maturity"
+        />
+                <group>
+                    <filter
+            name="group_partner"
+            string="Cliente"
+            context="{'group_by': 'partner_id'}"
+          />
+                    <filter
+            name="group_type"
+            string="Tipo"
+            context="{'group_by': 'forecast_type'}"
+          />
+                    <filter
+            name="group_company"
+            string="Empresa"
+            context="{'group_by': 'company_id'}"
+          />
+                    <filter
+            name="group_maturity"
+            string="Mes de vencimiento"
+            context="{'group_by': 'date_maturity:month'}"
+          />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_receivable_forecast" model="ir.actions.act_window">
+        <field name="name">Previsión de cobros</field>
+        <field name="res_model">receivable.forecast</field>
+        <field name="view_mode">list,pivot</field>
+        <field name="search_view_id" ref="receivable_forecast_view_search" />
+        <field name="context">{'search_default_group_partner': 1}</field>
+        <field name="help" type="html">
+            <p
+        class="o_view_nocontent_smiling_face"
+      >No hay partidas de clientes pendientes</p>
+            <p>Aquí aparecen las facturas pendientes de cobro, los anticipos cobrados
+               sin factura y las compensaciones abiertas en cuentas puente.</p>
+        </field>
+    </record>
+
+    <menuitem
+    id="menu_receivable_forecast"
+    name="Previsión de cobros"
+    parent="account.menu_finance_receivables"
+    action="action_receivable_forecast"
+    sequence="90"
+  />
+</odoo>
