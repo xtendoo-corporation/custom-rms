@@ -7,6 +7,8 @@ class CompositionCommon(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         env = cls.env
+        # Estas pruebas presupuestan unidades de 2ª mano sueltas: desactiva la restricción de rms_product_state.
+        env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', False)
         cls.company = env.company
         cls.state_new = env.ref('rms_product_state.state_new')
         cls.state_demo = env.ref('rms_product_state.state_demo')

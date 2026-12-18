@@ -1,6 +1,6 @@
 {
     'name': 'RMS Composición de equipos y paquetes de 2ª mano',
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.0.2',
     'summary': 'Qué lleva dentro cada unidad, qué le acompaña y paquetes de 2ª mano (fase 1: solo registro)',
     'description': """
 Fase 1: registro, historial y reservas lógicas. No genera movimientos de stock.
@@ -14,7 +14,7 @@ Fase 1: registro, historial y reservas lógicas. No genera movimientos de stock.
     'author': 'RMS Pro Audio',
     'website': 'https://www.rmsproaudio.com',
     'license': 'LGPL-3',
-    'depends': ['stock', 'sale_management', 'mail', 'rms_product_state'],
+    'depends': ['stock', 'sale_management', 'mail', 'rms_product_state', 'rms_sale_reservation'],
     'data': [
         'security/security.xml',
         'security/ir.model.access.csv',
