@@ -215,11 +215,28 @@ class SageSnapshot(models.Model):
 
     @api.depends('line_ids.quantity', 'line_ids.cost', 'line_ids.match_state')
     def _compute_totals(self):
-        for snapshot in self:
+        persisted = self.filtered(lambda snapshot: isinstance(snapshot.id, int))
+        for snapshot in self - persisted:
             snapshot.line_count = len(snapshot.line_ids)
             snapshot.unit_count = sum(snapshot.line_ids.mapped('quantity'))
             snapshot.unmatched_count = len(snapshot.line_ids.filtered(lambda l: l.match_state != 'ok'))
             snapshot.total_cost = sum(l.quantity * l.cost for l in snapshot.line_ids)
+
+        if persisted:
+            Line = self.env['rms.sage.stock.line']
+            Line.flush_model(['snapshot_id', 'quantity', 'cost', 'match_state'])
+            self.env.cr.execute(f"""
+                SELECT snapshot_id, count(*), COALESCE(sum(quantity), 0),
+                       count(*) FILTER (WHERE match_state IS DISTINCT FROM 'ok'),
+                       COALESCE(sum(quantity * COALESCE(cost, 0)), 0)
+                  FROM {Line._table}
+                 WHERE snapshot_id = ANY(%s)
+                 GROUP BY snapshot_id
+            """, [persisted.ids])
+            totals = {row[0]: row[1:] for row in self.env.cr.fetchall()}
+            for snapshot in persisted:
+                (snapshot.line_count, snapshot.unit_count,
+                 snapshot.unmatched_count, snapshot.total_cost) = totals.get(snapshot.id, (0, 0, 0, 0))
 
     def action_activate(self, mode='add', products_resolved=False, whole_company=False):
         """whole_company: el archivo es la empresa completa (todas las marcas).
