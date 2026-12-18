@@ -900,7 +900,7 @@ class RmsStockCountScan(models.Model):
         if self.lot_id.product_id == self.product_id:
             # Ya enlazada: no volver a buscar (el mismo nº puede estar en otra empresa).
             return self.lot_id
-        wizard =self.env["rms.lot.label.wizard"].create({
+        wizard = self.env["rms.lot.label.wizard"].create({
             "product_id": self.product_id.id,
             "serial_text": serial,
             "serial_confirm": serial,
