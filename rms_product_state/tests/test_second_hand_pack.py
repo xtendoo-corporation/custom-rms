@@ -78,3 +78,13 @@ class TestSecondHandOnlyInPack(TransactionCase):
         lot = self._lot('SH-5', self.second_hand)
         self.env['sale.order.line.serial'].create({'sale_order_line_id': line.id, 'lot_id': lot.id})
         self.assertEqual(line.serial_ids.lot_id, lot)
+
+    def test_pack_does_not_require_box_price(self):
+        """Dentro de un paquete la caja no necesita precio propio; suelta (Ex-Demo) sí."""
+        lot = self._lot('SH-PACK-0', self.second_hand, price=0.0)
+        line = self._line()
+        line._rms_add_pack_serials(lot)
+        self.assertEqual(line.serial_ids.lot_id, lot)
+        ex = self._lot('EX-0', self.ex_demo, price=0.0)
+        with self.assertRaisesRegex(ValidationError, 'no tiene precio'), self.cr.savepoint():
+            self.env['sale.order.line.serial'].create({'sale_order_line_id': self._line().id, 'lot_id': ex.id})

@@ -77,7 +77,9 @@ class SaleOrderLineSerial(models.Model):
         vals_list = [dict(vals) for vals in vals_list]
         new_lots = self.env['stock.lot'].browse([v['lot_id'] for v in vals_list if v.get('lot_id')])
         self._rms_check_not_loose_second_hand(new_lots)
-        new_lots._rms_check_sale_price()
+        if not self.env.context.get(PACK_CONTEXT_KEY):
+            # En un paquete el precio lo pone el reparto del paquete, no la caja.
+            new_lots._rms_check_sale_price()
         for vals in vals_list:
             if self._lock_prices():
                 vals.pop('price_unit', None)
@@ -96,7 +98,8 @@ class SaleOrderLineSerial(models.Model):
         vals = dict(vals)
         if vals.get('lot_id'):
             self._rms_check_not_loose_second_hand(self.env['stock.lot'].browse(vals['lot_id']))
-            self.env['stock.lot'].browse(vals['lot_id'])._rms_check_sale_price()
+            if not self.env.context.get(PACK_CONTEXT_KEY):
+                self.env['stock.lot'].browse(vals['lot_id'])._rms_check_sale_price()
         if self._lock_prices():
             # Cada registro puede tener un lote y un precio custom diferentes.
             for rec in self:
