@@ -17,32 +17,11 @@ Estados de producto (catálogo: En catálogo / Descontinuado) y de unidad/nº de
 - Migración 19.0.1.3.0: elimina el campo/columna `product_state.default_discount` y parámetros
   huérfanos. Las líneas ya existentes conservan el descuento que tenían.
 
-## Descontinuado → categoría «Descatalogado / {MARCA}» (19.0.1.3.0)
+## Descontinuado se queda en su categoría (19.0.1.4.0)
 
-- En RMS la **marca** es la categoría raíz del árbol de categorías (`Marca / Familia`, p. ej.
-  `DiGiCo / Quantum 1`). Al pasar un producto a **Descontinuado** se mueve solo a
-  `Descatalogado / {MARCA}` (se crea la categoría hija, y el padre `Descatalogado`, si no existen;
-  si ya existen —p. ej. las cargadas desde Sage— se reutilizan por nombre).
-- La categoría anterior se guarda en `product.template.rms_prev_categ_id` y se **restaura** al volver a
-  «En catálogo». Un producto que ya estaba en una categoría `Descatalogado / …` no se toca (y sin
-  categoría guardada no se inventa ninguna al volver a catálogo).
-- **Cuentas/valoración**: las categorías RMS no llevan cuentas propias (usan los valores por defecto de la
-  compañía) y todas valoran por coste medio. Aun así, la categoría nueva **hereda por compañía** las
-  propiedades contables y de valoración de la categoría de la que sale el producto
-  (`CATEG_COMPANY_PROPERTIES`). Si dos familias de una misma marca tuvieran cuentas distintas habría que
-  revisarlo a mano: comparten la categoría `Descatalogado / {MARCA}`.
-- Las categorías no son por compañía en Odoo (solo sus propiedades), y el nombre no se traduce.
-
-### Descuentos de Descatalogado: se configuran con listas de precios (no están en el código)
-
-1. Ventas → Productos → Listas de precios → la tarifa del cliente (o una de descatalogados).
-2. Añadir regla: **Aplicar en = Categoría de producto**, categoría `Descatalogado / {MARCA}`
-   (o `Descatalogado` para todas las marcas), y los descuentos 1-3 (`product_pricelist_triple_discount`).
-3. Odoo aplica **una sola regla** por línea (la de la categoría más específica): como el producto ya no está
-   en `Marca / Familia`, la regla de Descatalogado **sustituye** a la de la familia, nunca se acumulan
-   (test `test_pricelist_discontinued_rule_replaces_family_rule`). Una regla sobre `Descatalogado / {MARCA}`
-   gana a una sobre el padre `Descatalogado`.
-4. Se mantiene la restricción de presupuestar un Descontinuado solo hasta el stock disponible.
+- Pasar un producto a **Descontinuado** no cambia su categoría: sigue en `Marca / Familia`. La
+  sincronización de Sage y la Lista del recuento toman la marca de la categoría raíz, y el descuento del
+  descatalogado va por familia.
 
 ## Series Nuevo en el presupuesto (19.0.1.3.0)
 
@@ -67,6 +46,7 @@ Estados de producto (catálogo: En catálogo / Descontinuado) y de unidad/nº de
 - **Para el módulo de paquetes (Álvaro)**: crear las series de un paquete con
   `line._rms_add_pack_serials(pack.lot_ids)` o, a mano,
   `env['sale.order.line.serial'].with_context(rms_second_hand_from_pack=True).create(...)`.
-  Con ese contexto se salta el bloqueo (y se siguen validando precio, unicidad y estado).
+  Con ese contexto se salta el bloqueo y **no se exige precio en la caja**: el precio lo pone el reparto
+  del paquete. Se siguen validando unicidad y estado.
 - El modelo `rms.used.pack` de `rms_stock_delivery_check` (paquetes autorizados, solo para el checklist
   de salida) no se ha tocado.
