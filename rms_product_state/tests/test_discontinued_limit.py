@@ -101,3 +101,22 @@ class TestDiscontinuedLimit(TransactionCase):
         line2 = self._line(self._order(), 1)
         self.env['sale.order.line.serial'].create({
             'sale_order_line_id': line2.id, 'lot_id': lot2.id})
+
+    def test_counts_stock_of_every_warehouse_of_the_company(self):
+        """Un descontinuado no se repone: cuenta el stock de todas las naves de la empresa, no solo la del
+        presupuesto."""
+        other_wh = self.env['stock.warehouse'].create({
+            'name': 'Nave Mallorca prueba', 'code': 'TMAL', 'company_id': self.env.company.id})
+        self.env['stock.quant']._update_available_quantity(self.product, other_wh.lot_stock_id, 3.0)
+        order = self._order()
+        self.assertNotEqual(order.warehouse_id, other_wh)
+        self._line(order, 8)  # 5 en la nave del pedido + 3 en la otra
+        with self.assertRaisesRegex(ValidationError, 'quedan 0 disponibles'), self.cr.savepoint():
+            self._line(self._order(), 1)
+
+    def test_limit_param_seeded_on(self):
+        """El límite viene activo: lo siembran los datos del módulo."""
+        self.assertIn(
+            str(self.env['ir.config_parameter'].sudo().get_param('rms_product_state.limit_discontinued_stock')).lower(),
+            ('1', 'true'))
+

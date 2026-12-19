@@ -31,5 +31,8 @@
         <!-- 2ª Mano solo dentro de un paquete (el selector y el asistente no la ofrecen suelta). -->
         <function model="ir.config_parameter" name="set_param"
                   eval="('rms_product_state.second_hand_only_in_pack', 'True')"/>
+        <!-- Descontinuado: solo se presupuesta hasta el stock disponible de la empresa. -->
+        <function model="ir.config_parameter" name="set_param"
+                  eval="('rms_product_state.limit_discontinued_stock', 'True')"/>
     </data>
 </odoo>
