@@ -19,6 +19,12 @@ class ProductTemplate(models.Model):
              "en depósito. Lo archiva una persona.",
     )
 
+    # Sin uso desde 19.0.1.4.0 (Descontinuado ya no cambia la categoría). Se mantiene para que las bases que
+    # aún tienen la vista de 19.0.1.3.0 (que lo nombra) sigan abriendo la ficha hasta actualizarse.
+    rms_prev_categ_id = fields.Many2one(
+        'product.category', string='Categoría antes de descatalogar', copy=False, readonly=True,
+        ondelete='set null')
+
     @api.model
     def _default_product_state_id(self):
         return self.env['product.state'].search([('code', '=', 'new')], limit=1)
