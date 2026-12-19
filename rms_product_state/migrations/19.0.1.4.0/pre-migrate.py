@@ -1,7 +1,7 @@
 """Descontinuado ya no cambia la categoría del producto.
 
 Devuelve a su categoría anterior los productos que la versión 19.0.1.3.0 movió a «Descatalogado / {MARCA}»
-(los que tienen ``rms_prev_categ_id``). Va en pre-migrate porque la columna deja de existir en el modelo.
+(los que tienen ``rms_prev_categ_id``) y vacía ese campo, que queda sin uso.
 """
 import logging
 
