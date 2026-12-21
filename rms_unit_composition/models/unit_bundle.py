@@ -1,7 +1,14 @@
+from collections import defaultdict
+
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 
 from .stock_lot import ACTIVE_BUNDLE_STATES
+
+# Situaciones de la serie (rms_sale_reservation) en las que la caja está cogida por un presupuesto o pedido:
+# reservada, en gracia, pedido confirmado o ya entregada (vendida). Una entrega devuelta o liberada
+# a mano (rms_released) no cuenta.
+TAKEN_SERIAL_STATUSES = ('active', 'grace', 'confirmed', 'delivered')
 
 
 class RmsUnitBundle(models.Model):
@@ -36,6 +43,13 @@ class RmsUnitBundle(models.Model):
     show_piece_prices = fields.Boolean(
         string='Mostrar precio por pieza al cliente', default=True,
         help='Si se desmarca, en el presupuesto impreso las piezas salen sin precio y solo se ve el total del paquete.')
+    availability = fields.Selection([
+        ('available', 'Disponible'),
+        ('blocked', 'No disponible'),
+    ], string='Disponibilidad', compute='_compute_availability', search='_search_availability',
+        help='Una caja puede estar en varios paquetes: si se reserva o se vende en otro presupuesto, '
+             'este paquete deja de estar disponible hasta que se libere.')
+    blocked_reason = fields.Char(string='Motivo', compute='_compute_availability')
     completeness = fields.Selection([
         ('complete', 'Completo'),
         ('incomplete', 'Incompleto'),
@@ -53,6 +67,64 @@ class RmsUnitBundle(models.Model):
             bundle.allocated_total = total
             bundle.allocation_mismatch = bool(bundle.line_ids) and bool(
                 bundle.currency_id.compare_amounts(total, bundle.price_total))
+
+    def _taken_serials(self):
+        """Series de presupuestos/pedidos que tienen cogidas las cajas de estos paquetes."""
+        lots = self.line_ids.lot_id
+        if not lots:
+            return self.env['sale.order.line.serial'].sudo()
+        return self.env['sale.order.line.serial'].sudo().search([
+            ('lot_id', 'in', lots.ids),
+            ('rms_status', 'in', TAKEN_SERIAL_STATUSES),
+            ('rms_released', '=', False),
+        ])
+
+    @api.depends('state', 'line_ids.lot_id')
+    def _compute_availability(self):
+        """La unidad manda: si una caja está reservada o vendida fuera de este paquete, el paquete no
+        está disponible. Se calcula al momento, así que al caducar o cancelarse la otra reserva vuelve
+        a estar disponible sin hacer nada."""
+        by_lot = defaultdict(list)
+        for serial in self._taken_serials():
+            by_lot[serial.lot_id.id].append(serial)
+        for bundle in self:
+            if bundle.state not in ACTIVE_BUNDLE_STATES:
+                bundle.availability = False
+                bundle.blocked_reason = False
+                continue
+            reasons = []
+            for lot in bundle.line_ids.lot_id:
+                others = [s for s in by_lot.get(lot.id, [])
+                          if s.sale_order_line_id.rms_bundle_id != bundle]
+                if others:
+                    reasons.append(bundle._taken_reason(lot, others[0]))
+            bundle.availability = 'blocked' if reasons else 'available'
+            bundle.blocked_reason = '; '.join(reasons) or False
+
+    def _taken_reason(self, lot, serial):
+        # Sin cliente (privacidad, igual que rms_sale_reservation): presupuesto, paquete y comercial.
+        other_bundle = serial.sale_order_line_id.rms_bundle_id
+        sold = serial.rms_status in ('confirmed', 'delivered')
+        values = {
+            'lot': lot.name,
+            'order': serial.rms_order_name or '',
+            'bundle': other_bundle.name or '',
+            'user': serial.rms_user_id.name or _('sin comercial'),
+        }
+        if other_bundle:
+            if sold:
+                return _('la caja %(lot)s está vendida en %(order)s (paquete «%(bundle)s»)', **values)
+            return _('la caja %(lot)s está reservada en %(order)s (paquete «%(bundle)s», %(user)s)', **values)
+        if sold:
+            return _('la caja %(lot)s está vendida en %(order)s', **values)
+        return _('la caja %(lot)s está reservada en %(order)s (%(user)s)', **values)
+
+    def _search_availability(self, operator, value):
+        if operator not in ('=', '!='):
+            raise UserError(_('Operación no admitida para la disponibilidad.'))
+        bundles = self.search([('state', 'in', ACTIVE_BUNDLE_STATES)])
+        matching = bundles.filtered(lambda b: b.availability == value)
+        return [('id', 'in' if operator == '=' else 'not in', matching.ids)]
 
     @api.depends('line_ids.lot_id', 'line_ids.product_id', 'line_ids.quantity')
     def _compute_completeness(self):
@@ -239,6 +311,19 @@ class RmsUnitBundle(models.Model):
             bundle.write({'state': 'sold'})
             bundle.message_post(body=_(
                 'Paquete vendido en el pedido %s.', bundle.sale_order_id.name or ''))
+            # Avisa en los otros paquetes que compartían alguna caja: ya no se podrán vender.
+            others = self.env['rms.unit.bundle.line'].sudo().search([
+                ('lot_id', 'in', bundle.line_ids.lot_id.ids),
+                ('bundle_id', '!=', bundle.id),
+                ('bundle_id.state', 'in', ACTIVE_BUNDLE_STATES),
+            ]).bundle_id
+            for other in others:
+                shared = other.line_ids.lot_id & bundle.line_ids.lot_id
+                other.message_post(body=_(
+                    'Las cajas %(lots)s se han vendido en el paquete «%(bundle)s» (pedido %(order)s): '
+                    'este paquete ya no está disponible.',
+                    lots=', '.join(shared.mapped('name')), bundle=bundle.name,
+                    order=bundle.sale_order_id.name or ''))
 
 
 class RmsUnitBundleLine(models.Model):
@@ -287,7 +372,8 @@ class RmsUnitBundleLine(models.Model):
                 raise ValidationError(_('El nº de serie no corresponde al producto de la línea.'))
 
     def _check_lot_allowed(self):
-        """Estado del lote y exclusividad entre paquetes."""
+        """Estado del lote y que no se repita dentro del mismo paquete. Una caja SÍ puede estar en
+        varios paquetes: al reservarse o venderse en uno, los demás quedan «No disponible»."""
         for line in self.filtered('lot_id'):
             code = line.lot_id.product_state_id.code
             if code == 'demo':
@@ -298,14 +384,11 @@ class RmsUnitBundleLine(models.Model):
                 raise ValidationError(_(
                     "El nº de serie '%s' está en estado Nuevo: los paquetes son solo para 2ª mano "
                     "(Ex-Demo, 2ª Mano o Descontinuado). Cámbiale el estado antes.", line.lot_id.name))
-            other = self.sudo().search([
-                ('lot_id', '=', line.lot_id.id), ('id', '!=', line.id),
-                ('bundle_id.state', 'in', ACTIVE_BUNDLE_STATES),
-            ], limit=1)
-            if other and line.bundle_id.state in ACTIVE_BUNDLE_STATES:
+            repeated = line.bundle_id.line_ids.filtered(
+                lambda l, line=line: l.lot_id == line.lot_id and l != line)
+            if repeated:
                 raise ValidationError(_(
-                    "El nº de serie '%(lot)s' ya está en el paquete '%(bundle)s'.",
-                    lot=line.lot_id.name, bundle=other.bundle_id.name))
+                    "El nº de serie '%s' está repetido en el paquete.", line.lot_id.name))
 
     @api.constrains('lot_id', 'bundle_id')
     def _constrain_lot_allowed(self):

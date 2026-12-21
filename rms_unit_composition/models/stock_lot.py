@@ -29,7 +29,10 @@ class StockLot(models.Model):
         'stock.lot', string='Montada en', compute='_compute_mounted_in_lot_id')
     bundle_line_ids = fields.One2many('rms.unit.bundle.line', 'lot_id', string='Líneas de paquete')
     active_bundle_id = fields.Many2one(
-        'rms.unit.bundle', string='Paquete activo', compute='_compute_active_bundle_id')
+        'rms.unit.bundle', string='Paquete activo', compute='_compute_active_bundle_id',
+        help='El paquete en presupuesto si lo hay; si no, el primero de los activos.')
+    active_bundle_ids = fields.Many2many(
+        'rms.unit.bundle', string='Paquetes activos', compute='_compute_active_bundle_id')
 
     @api.depends('component_ids')
     def _compute_component_count(self):
@@ -69,9 +72,15 @@ class StockLot(models.Model):
     def _compute_active_bundle_id(self):
         lines = self.env['rms.unit.bundle.line'].sudo().search([
             ('lot_id', 'in', self.ids), ('bundle_id.state', 'in', ACTIVE_BUNDLE_STATES)])
-        mapping = {line.lot_id.id: line.bundle_id for line in lines}
+        mapping = {}
+        for line in lines:
+            mapping.setdefault(line.lot_id.id, self.env['rms.unit.bundle'].sudo())
+            mapping[line.lot_id.id] |= line.bundle_id
         for lot in self:
-            lot.active_bundle_id = mapping.get(lot.id, False)
+            bundles = mapping.get(lot.id, self.env['rms.unit.bundle'])
+            lot.active_bundle_ids = bundles
+            reserved = bundles.filtered(lambda b: b.state == 'reserved')
+            lot.active_bundle_id = (reserved or bundles)[:1]
 
     # ------------------------------------------------------------------
     # Bloqueo por unidad ofrecida
@@ -85,9 +94,9 @@ class StockLot(models.Model):
         if serials:
             orders = serials.sale_order_line_id.order_id
             return _('en el presupuesto %s', ', '.join(orders.mapped('name')))
-        bundle = self.sudo().active_bundle_id
-        if bundle:
-            return _('en el paquete %s', bundle.name)
+        bundles = self.sudo().active_bundle_ids
+        if bundles:
+            return _('en el paquete %s', ', '.join(bundles.mapped('name')))
         return False
 
     def _check_composition_change_allowed(self):
@@ -129,4 +138,12 @@ class StockLot(models.Model):
 
     def action_open_bundle(self):
         self.ensure_one()
-        return self.active_bundle_id.get_formview_action()
+        if len(self.active_bundle_ids) == 1:
+            return self.active_bundle_ids.get_formview_action()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Paquetes de %s', self.display_name),
+            'res_model': 'rms.unit.bundle',
+            'view_mode': 'list,form',
+            'domain': [('id', 'in', self.active_bundle_ids.ids)],
+        }

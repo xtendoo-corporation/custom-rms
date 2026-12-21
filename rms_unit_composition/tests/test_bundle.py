@@ -128,16 +128,13 @@ class TestBundle(CompositionCommon):
                 self.env['rms.unit.bundle'].create({
                     'name': 'X', 'line_ids': [(0, 0, {'lot_id': lot.id})]})
 
-    def test_11_lot_in_two_bundles_rejected(self):
-        # assertRaises (con savepoint) para no dejar el paquete a medias en la transacción.
-        with self.assertRaises(ValidationError) as ctx:
+    def test_11_lot_in_two_bundles_allowed_but_not_twice_in_one(self):
+        other = self.env['rms.unit.bundle'].create({
+            'name': 'Solo LEO-1', 'line_ids': [(0, 0, {'lot_id': self.lot_a.id})]})
+        self.assertEqual(self.lot_a.active_bundle_ids, self.bundle | other)
+        with self.assertRaisesRegex(ValidationError, 'repetido'):
             self.env['rms.unit.bundle'].create({
-                'name': 'Otro', 'line_ids': [(0, 0, {'lot_id': self.lot_a.id})]})
-        self.assertIn('Paquete LEOPARD', str(ctx.exception))
-        # Si el primero se anula, queda libre.
-        self.bundle.with_user(self.manager).action_cancel()
-        self.assertTrue(self.env['rms.unit.bundle'].create({
-            'name': 'Otro', 'line_ids': [(0, 0, {'lot_id': self.lot_a.id})]}))
+                'name': 'Doble', 'line_ids': [(0, 0, {'lot_id': self.lot_b.id}), (0, 0, {'lot_id': self.lot_b.id})]})
 
     def test_12_bundle_locks_composition_changes(self):
         desk = self.lot_a
@@ -178,3 +175,74 @@ class TestBundle(CompositionCommon):
             'order_id': order.id, 'product_id': self.p_desk.id, 'product_uom_qty': 1})
         with self.assertRaisesRegex(ValidationError, 'no se presupuestan sueltas'), self.cr.savepoint():
             self.env['sale.order.line.serial'].create({'sale_order_line_id': line.id, 'lot_id': loose.id})
+
+    # ------------------------------------------------------------------
+    # La unidad manda: paquetes que comparten cajas
+    # ------------------------------------------------------------------
+    def _single(self, lot=None, price=400.0):
+        """Paquete aprobado con una sola caja (por defecto LEO-1, que también está en el LEOPARD)."""
+        single = self.env['rms.unit.bundle'].with_user(self.salesman).create({
+            'name': 'Solo %s' % (lot or self.lot_a).name, 'price_total': price,
+            'line_ids': [(0, 0, {'lot_id': (lot or self.lot_a).id})]})
+        single.action_distribute()
+        single.with_user(self.manager).action_approve()
+        return single
+
+    def test_16_reserving_a_pack_blocks_packs_sharing_a_box(self):
+        big = self._approved()
+        single = self._single()
+        self.assertEqual(single.availability, 'available')
+        order = self.env['sale.order'].browse(self._add_to_order()['res_id'])
+        single.invalidate_recordset(['availability', 'blocked_reason'])
+        self.assertEqual(single.availability, 'blocked')
+        self.assertIn('LEO-1', single.blocked_reason)
+        self.assertIn(order.name, single.blocked_reason)
+        self.assertIn(big.name, single.blocked_reason)
+        self.assertNotIn(self.partner.name, single.blocked_reason)  # sin cliente
+        self.assertEqual(big.availability, 'available')  # el reservado no se bloquea a sí mismo
+        self.assertIn(single, self.env['rms.unit.bundle'].search([('availability', '=', 'blocked')]))
+        with self.assertRaisesRegex(UserError, 'no está disponible'):
+            self._add_to_order(bundle=single, user=self.manager)
+        self.assertEqual(single.state, 'approved')
+        # Al cancelar el presupuesto vuelve a estar disponible y se puede presupuestar.
+        order.action_cancel()
+        single.invalidate_recordset(['availability', 'blocked_reason'])
+        self.assertEqual(single.availability, 'available')
+        self._add_to_order(bundle=single)
+        self.assertEqual(single.state, 'reserved')
+        big.invalidate_recordset(['availability', 'blocked_reason'])
+        self.assertEqual(big.availability, 'blocked')
+
+    def test_17_expired_reservation_frees_the_other_packs(self):
+        self._approved()
+        single = self._single()
+        order = self.env['sale.order'].browse(self._add_to_order()['res_id'])
+        self.assertEqual(order.rms_reservation_state, 'active')
+        order._rms_release_reservation('expired')
+        single.invalidate_recordset(['availability', 'blocked_reason'])
+        self.assertEqual(single.availability, 'available')
+        self._add_to_order(bundle=single)
+        self.assertEqual(single.state, 'reserved')
+
+    def test_18_selling_a_pack_blocks_the_others_for_good(self):
+        big = self._approved()
+        single = self._single()
+        order = self.env['sale.order'].browse(self._add_to_order(bundle=single)['res_id'])
+        order.action_confirm()
+        self.assertEqual(single.state, 'sold')
+        big.invalidate_recordset(['availability', 'blocked_reason'])
+        self.assertEqual(big.availability, 'blocked')
+        self.assertIn('vendida', big.blocked_reason)
+        self.assertIn('ya no está disponible', big.message_ids[0].body)
+        with self.assertRaisesRegex(UserError, 'no está disponible'):
+            self._add_to_order(bundle=big)
+
+    def test_19_pack_without_shared_boxes_is_not_affected(self):
+        self._approved()
+        other_lot = self._lot(self.p_desk, 'LEO-9', price=100.0)
+        alone = self._single(lot=other_lot)
+        self._add_to_order()
+        alone.invalidate_recordset(['availability', 'blocked_reason'])
+        self.assertEqual(alone.availability, 'available')
+        self.assertFalse(alone.blocked_reason)
+
