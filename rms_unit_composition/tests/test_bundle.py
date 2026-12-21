@@ -161,3 +161,20 @@ class TestBundle(CompositionCommon):
             self.bundle.line_ids[0].with_user(self.salesman).internal_price = 1.0
         with self.assertRaisesRegex(UserError, 'precio total'):
             self.bundle.with_user(self.salesman).price_total = 5.0
+
+    def test_15_pack_with_second_hand_only_in_pack_and_boxes_without_price(self):
+        """Con «2ª Mano solo en paquete» activo y las cajas a 0 €, el paquete se presupuesta: el precio lo
+        pone el reparto del paquete. Una caja suelta sigue bloqueada."""
+        self.env['ir.config_parameter'].set_param('rms_product_state.second_hand_only_in_pack', True)
+        self.lot_a.custom_price = 0.0
+        self.lot_b.custom_price = 0.0
+        bundle = self._approved()
+        order = self.env['sale.order'].browse(self._add_to_order()['res_id'])
+        self.assertEqual(bundle.state, 'reserved')
+        self.assertEqual(order.order_line.serial_ids.lot_id, self.lot_a | self.lot_b)
+        self.assertEqual(order.amount_untaxed, 1040.0)
+        loose = self._lot(self.p_desk, 'LEO-3', price=200.0)
+        line = self.env['sale.order.line'].create({
+            'order_id': order.id, 'product_id': self.p_desk.id, 'product_uom_qty': 1})
+        with self.assertRaisesRegex(ValidationError, 'no se presupuestan sueltas'), self.cr.savepoint():
+            self.env['sale.order.line.serial'].create({'sale_order_line_id': line.id, 'lot_id': loose.id})

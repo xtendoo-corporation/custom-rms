@@ -1,15 +1,5 @@
 from odoo import models, fields, api
 
-DISCONTINUED_PARENT_CATEG = 'Descatalogado'
-# Propiedades contables/de valoración de la categoría (dependen de la compañía): la categoría
-# «Descatalogado / {MARCA}» recién creada las hereda de la categoría de la que sale el producto.
-CATEG_COMPANY_PROPERTIES = (
-    'property_account_income_categ_id', 'property_account_expense_categ_id',
-    'property_stock_valuation_account_id', 'property_stock_journal',
-    'property_price_difference_account_id', 'property_stock_account_production_cost_id',
-    'property_valuation', 'property_cost_method',
-)
-
 
 class ProductTemplate(models.Model):
     _inherit = 'product.template'
@@ -29,86 +19,11 @@ class ProductTemplate(models.Model):
              "en depósito. Lo archiva una persona.",
     )
 
+    # Sin uso desde 19.0.1.4.0 (Descontinuado ya no cambia la categoría). Se mantiene para que las bases que
+    # aún tienen la vista de 19.0.1.3.0 (que lo nombra) sigan abriendo la ficha hasta actualizarse.
     rms_prev_categ_id = fields.Many2one(
         'product.category', string='Categoría antes de descatalogar', copy=False, readonly=True,
-        ondelete='set null',
-        help="Categoría que tenía el producto antes de pasar a Descontinuado. Se restaura al volver "
-             "a «En catálogo».",
-    )
-
-    # ------------------------------------------------------------------
-    # Descontinuado => categoría «Descatalogado / {MARCA}»
-    #
-    # La marca es la categoría raíz del árbol de categorías de RMS (Marca / Familia). Los descuentos
-    # de los descatalogados se configuran en LISTAS DE PRECIOS con reglas por esa categoría
-    # (ver README): Odoo aplica una sola regla, así que sustituyen al de la familia sin acumularse.
-    # ------------------------------------------------------------------
-    @api.model_create_multi
-    def create(self, vals_list):
-        templates = super().create(vals_list)
-        templates._rms_sync_discontinued_categ()
-        return templates
-
-    def write(self, vals):
-        if 'product_state_id' not in vals:
-            return super().write(vals)
-        before = {t.id: t.product_state_id.code for t in self}
-        res = super().write(vals)
-        for template in self:
-            old, new = before[template.id], template.product_state_id.code
-            if old != new:
-                template._rms_sync_discontinued_categ()
-        return res
-
-    @api.model
-    def _rms_discontinued_parent_categ(self):
-        Categ = self.env['product.category'].sudo()
-        parent = Categ.search([('name', '=', DISCONTINUED_PARENT_CATEG), ('parent_id', '=', False)], limit=1)
-        return parent or Categ.create({'name': DISCONTINUED_PARENT_CATEG})
-
-    @api.model
-    def _rms_is_discontinued_categ(self, categ):
-        parent = self.env['product.category'].sudo().search(
-            [('name', '=', DISCONTINUED_PARENT_CATEG), ('parent_id', '=', False)], limit=1)
-        return bool(parent) and categ.sudo().parent_path.startswith('%s/' % parent.id)
-
-    @api.model
-    def _rms_discontinued_categ_for(self, categ):
-        """Categoría «Descatalogado / {MARCA}» de una categoría (se crea si no existe)."""
-        Categ = self.env['product.category'].sudo()
-        root = categ.sudo()
-        while root.parent_id:
-            root = root.parent_id
-        parent = self._rms_discontinued_parent_categ()
-        target = Categ.search([('parent_id', '=', parent.id), ('name', '=', root.name)], limit=1)
-        if not target:
-            target = Categ.create({'name': root.name, 'parent_id': parent.id})
-            self._rms_copy_categ_properties(categ.sudo(), target)
-        return target
-
-    @api.model
-    def _rms_copy_categ_properties(self, source, target):
-        """Cuentas y valoración de la categoría nueva = las de la que deja el producto (por compañía)."""
-        for company in self.env['res.company'].sudo().search([]):
-            src = source.with_company(company)
-            values = {name: src[name].id if src._fields[name].type == 'many2one' else src[name]
-                      for name in CATEG_COMPANY_PROPERTIES if name in src._fields and src[name]}
-            if values:
-                target.with_company(company).write(values)
-
-    def _rms_sync_discontinued_categ(self):
-        """Descontinuado: pasa a «Descatalogado / {MARCA}» guardando la categoría anterior.
-        Al volver a «En catálogo» la restaura."""
-        for template in self.filtered(lambda t: t.categ_id):
-            if template.product_state_id.code == 'discontinued':
-                if self._rms_is_discontinued_categ(template.categ_id):
-                    continue
-                target = self._rms_discontinued_categ_for(template.categ_id)
-                template.write({'rms_prev_categ_id': template.categ_id.id, 'categ_id': target.id})
-            elif template.rms_prev_categ_id:
-                if self._rms_is_discontinued_categ(template.categ_id):
-                    template.categ_id = template.rms_prev_categ_id
-                template.rms_prev_categ_id = False
+        ondelete='set null')
 
     @api.model
     def _default_product_state_id(self):

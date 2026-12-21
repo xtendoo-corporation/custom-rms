@@ -110,19 +110,18 @@ class SaleOrderLine(models.Model):
         return str(value).lower() in ('1', 'true')
 
     def _rms_discontinued_available(self, products, order, exclude_lines):
-        """Disponible por producto en el almacén de ``order``:
+        """Disponible por producto en TODA la empresa de ``order`` (todos sus almacenes):
         existencias internas − pendiente de entregar en pedidos borrador/enviado/confirmado.
+        Un descontinuado no se repone, así que cuenta lo que haya en cualquier nave de la empresa.
         """
-        warehouse = order.warehouse_id
-        stock = {p.id: p.with_context(warehouse_id=warehouse.id, company_id=order.company_id.id,
-                                      allowed_company_ids=[order.company_id.id]).qty_available
+        company = order.company_id
+        stock = {p.id: p.with_context(company_id=company.id, allowed_company_ids=[company.id]).qty_available
                  for p in products.sudo()}
         # sudo: las reglas de vendedor ocultarían los presupuestos de otros.
         lines = self.sudo().search([
             ('product_id', 'in', products.ids),
             ('order_id.state', 'in', ('draft', 'sent', 'sale')),
-            ('order_id.company_id', '=', order.company_id.id),
-            ('order_id.warehouse_id', '=', warehouse.id),
+            ('order_id.company_id', '=', company.id),
             ('id', 'not in', exclude_lines.ids),
             ('display_type', '=', False),
         ])

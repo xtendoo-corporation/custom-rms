@@ -63,7 +63,9 @@ class RmsUnitBundleAddOrderWizard(models.TransientModel):
 
     def _create_order_lines(self, order, bundle):
         Line = self.env['sale.order.line']
-        Serial = self.env['sale.order.line.serial'].sudo()
+        # Contexto de paquete (rms_product_state): la 2ª Mano entra aunque no se venda suelta y no se
+        # exige precio en la caja, porque el precio lo pone el reparto del paquete.
+        Serial = self.env['sale.order.line.serial'].sudo().with_context(rms_second_hand_from_pack=True)
         sequence = max(order.order_line.mapped('sequence') or [0]) + 1
         created = Line.create({
             'order_id': order.id,
