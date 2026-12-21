@@ -11,6 +11,10 @@
                        decoration-success="state == 'approved'"
                        decoration-info="state == 'reserved'"
                        decoration-warning="state == 'draft'"/>
+                <field name="availability" widget="badge"
+                       decoration-success="availability == 'available'"
+                       decoration-danger="availability == 'blocked'"/>
+                <field name="blocked_reason" optional="show"/>
                 <field name="completeness" widget="badge"
                        decoration-success="completeness == 'complete'"
                        decoration-warning="completeness in ('incomplete', 'dispersed')"
@@ -35,7 +39,8 @@
                             invisible="state != 'draft'"
                             groups="rms_unit_composition.group_unit_composition_manager"/>
                     <button name="action_add_to_order" type="object" string="Añadir a presupuesto"
-                            class="btn-primary" invisible="state != 'approved' or sale_order_id"/>
+                            class="btn-primary"
+                            invisible="state != 'approved' or sale_order_id or availability == 'blocked'"/>
                     <button name="action_back_to_draft" type="object" string="Volver a propuesta"
                             invisible="state != 'approved'"
                             groups="rms_unit_composition.group_unit_composition_manager"/>
@@ -61,6 +66,10 @@
                         <label for="name"/>
                         <h1><field name="name" placeholder="p. ej. 4 LEOPARD + FC + cables"
                                    readonly="state not in ('draft', 'approved')"/></h1>
+                    </div>
+                    <field name="availability" invisible="1"/>
+                    <div class="alert alert-danger" role="alert" invisible="not blocked_reason">
+                        No disponible: <field name="blocked_reason" readonly="1" class="d-inline"/>.
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="not allocation_mismatch">
                         El reparto interno no cuadra con el precio total del paquete.
@@ -117,6 +126,10 @@
                 <filter name="approved" string="Aprobados" domain="[('state', '=', 'approved')]"/>
                 <filter name="reserved" string="En presupuesto" domain="[('state', '=', 'reserved')]"/>
                 <filter name="sold" string="Vendidos" domain="[('state', '=', 'sold')]"/>
+                <separator/>
+                <filter name="available" string="Disponibles"
+                        domain="[('state', '=', 'approved'), ('availability', '=', 'available')]"/>
+                <filter name="blocked" string="No disponibles" domain="[('availability', '=', 'blocked')]"/>
                 <group>
                     <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
                 </group>
