@@ -26,6 +26,18 @@ class RmsUnitBundleAddOrderWizard(models.TransientModel):
                 order=bundle.sale_order_id.name, user=bundle.sale_user_id.name or _('sin asignar')))
         if bundle.state != 'approved':
             raise UserError(_('Solo se puede añadir a un presupuesto un paquete «Aprobado por Dirección».'))
+        # La unidad manda: si otra reserva o venta tiene alguna caja, no se añade. El UPDATE sin cambios
+        # crea versión nueva de las filas: si otro presupuesto coge a la vez una de estas cajas (otro paquete
+        # que la comparte), una de las dos transacciones falla por concurrencia y Odoo la reintenta, ya
+        # viendo la caja cogida.
+        lots = bundle.line_ids.lot_id
+        if lots:
+            self.env.cr.execute('UPDATE stock_lot SET write_date = write_date WHERE id IN %s', (tuple(lots.ids),))
+        bundle.invalidate_recordset(['availability', 'blocked_reason'])
+        if bundle.blocked_reason:
+            raise UserError(_(
+                'El paquete «%(bundle)s» no está disponible: %(reason)s.',
+                bundle=bundle.name, reason=bundle.blocked_reason))
         if bundle.allocation_mismatch:
             raise UserError(_(
                 'El reparto interno (%(alloc)s) no coincide con el precio total (%(total)s). '
