@@ -109,6 +109,76 @@ class TestSageLive(TransactionCase):
         self.assertTrue(extra.moved_after_count)
         self.assertEqual(extra.moved_type, 'deposit')
 
+    def _returned_checklist(self, serial, move_type='sale', partner='CLIENTE',
+                            warehouse_from=False, warehouse_to=False, rescan=False):
+        """Una lectura antes del documento y, opcionalmente, otra después."""
+        self.Run.push_stock('01', 'stock', self._rows(serial))
+        self.operator.current_product_id = False
+        scan = self.Scan.browse(self.Scan.scanner_register(self.operator.id, serial)['scan']['id'])
+        move_date = date.today() - timedelta(days=1)
+        scan.scanned_at = '%s 12:00:00' % (move_date - timedelta(days=1))
+        self.env['rms.sage.serial.move'].create({
+            'sage_key': 'RETURN-' + serial, 'sage_company_code': '01',
+            'move_type': move_type, 'move_date': move_date, 'quantity': 1,
+            'article_code': 'LIVE-GLX', 'serial': serial, 'partner_name': partner,
+            'warehouse_from': warehouse_from, 'warehouse_to': warehouse_to,
+        })
+        if rescan:
+            result = self.Scan.scanner_register(self.operator.id, serial)
+            self.assertEqual(result['status'], 'ok')
+        self.env.flush_all()
+        self.env.invalidate_all()
+        return self.env['rms.sage.checklist'].search([('serial', '=', serial)])
+
+    def _transfer_warehouses(self):
+        Warehouse = self.env['rms.sage.warehouse']
+        first_location = self.session.location_id
+        first_code = first_location.warehouse_id.code or ''
+        second_code = 'TS8' if first_code.endswith('9') else 'TS9'
+        second_stock_warehouse = self.env['stock.warehouse'].create({
+            'name': 'Nave test distinta', 'code': second_code, 'company_id': self.env.company.id,
+        })
+        for code, location in [('AL1', first_location), ('AL8', first_location),
+                               ('TEST-DISTINTO', second_stock_warehouse.lot_stock_id)]:
+            warehouse = Warehouse.search([('sage_company_code', '=', '01'), ('code', '=', code)], limit=1)
+            values = {'name': code, 'location_id': location.id, 'alias_of_id': False}
+            if warehouse:
+                warehouse.write(values)
+            else:
+                Warehouse.create(dict(values, sage_company_code='01', code=code))
+
+    def test_returned_after_external_sale_requires_recount(self):
+        row = self._returned_checklist('RET-SALE')
+        self.assertFalse(row.counted)
+        self.assertEqual(row.pending_qty, 1)
+        self.assertTrue(row.returned_after_count)
+
+    def test_read_again_after_sale_is_counted(self):
+        row = self._returned_checklist('RET-RESCAN', rescan=True)
+        self.assertTrue(row.counted)
+        self.assertEqual(row.pending_qty, 0)
+        self.assertFalse(row.returned_after_count)
+
+    def test_group_sale_does_not_require_recount(self):
+        row = self._returned_checklist('RET-GROUP', partner='RMS PROAUDIO, S.L.')
+        self.assertTrue(row.counted)
+        self.assertFalse(row.returned_after_count)
+
+    def test_transfer_within_site_does_not_require_recount(self):
+        self._transfer_warehouses()
+        row = self._returned_checklist('RET-SAME', move_type='transfer',
+                                       warehouse_from='AL1', warehouse_to='AL8')
+        self.assertTrue(row.counted)
+        self.assertFalse(row.returned_after_count)
+
+    def test_transfer_to_other_site_requires_recount(self):
+        self._transfer_warehouses()
+        row = self._returned_checklist('RET-OTHER', move_type='transfer',
+                                       warehouse_from='AL1', warehouse_to='TEST-DISTINTO')
+        self.assertFalse(row.counted)
+        self.assertEqual(row.pending_qty, 1)
+        self.assertTrue(row.returned_after_count)
+
     def test_api_requires_inventory_manager(self):
         user = new_test_user(self.env, login='live_user', groups='stock.group_stock_user')
         with self.assertRaises(AccessError):

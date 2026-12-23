@@ -13,7 +13,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import SQL
 
-from .sage_expected import sql_same_serial, sql_scan_reads_line
+from .sage_expected import sql_same_serial, sql_scan_reads_line, sql_scan_after_physical_exit
 from .scan_rule import normalize_code
 from .stock_count_scan import SAGE_STATE_LABEL, label_print_action
 
@@ -24,7 +24,7 @@ _LIST_SAGE_WHERE = (
 )
 # La misma lectura válida que el marcador y el checklist global.
 _LIST_SCAN_MATCH = (
-    sql_scan_reads_line('sc', 'l')
+    sql_scan_reads_line('sc', 'l') + ' AND ' + sql_scan_after_physical_exit('sc', 'l')
     + " AND sc.scan_type = 'serial' AND ss.state <> 'cancel' AND NOT COALESCE(sc.ignored, FALSE)"
       " AND (l.product_id IS NULL OR sc.product_id = l.product_id)"
 )

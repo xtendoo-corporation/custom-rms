@@ -16,7 +16,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import SQL
 
-from .sage_expected import normalize_serial, sql_scan_reads_line
+from .sage_expected import normalize_serial, sql_scan_reads_line, sql_scan_after_physical_exit
 from .sage_library import article_parts
 from .scan_rule import normalize_code
 
@@ -188,7 +188,7 @@ class RmsStockCountScan(models.Model):
              WHERE l.id = ANY(%s) AND EXISTS (
                    SELECT 1 FROM rms_stock_count_scan sc
                      JOIN rms_stock_count_session ss ON ss.id = sc.session_id
-                    WHERE """ + sql_scan_reads_line('sc', 'l') + """
+                    WHERE """ + sql_scan_reads_line('sc', 'l') + ' AND ' + sql_scan_after_physical_exit('sc', 'l') + """
                       AND sc.scan_type = 'serial' AND ss.state <> 'cancel'
                       AND NOT COALESCE(sc.ignored, FALSE)
                       AND (l.product_id IS NULL OR sc.product_id = l.product_id))""", ([row[0] for row in rows],))
@@ -321,7 +321,7 @@ class RmsStockCountScan(models.Model):
         self.env.cr.execute("""
             SELECT sc.id FROM rms_sage_stock_line l, rms_stock_count_scan sc
               JOIN rms_stock_count_session ss ON ss.id = sc.session_id
-             WHERE l.id = %s AND """ + sql_scan_reads_line('sc', 'l') + """
+             WHERE l.id = %s AND """ + sql_scan_reads_line('sc', 'l') + ' AND ' + sql_scan_after_physical_exit('sc', 'l') + """
                AND sc.scan_type = 'serial' AND ss.state <> 'cancel' AND NOT COALESCE(sc.ignored, FALSE)
                AND sc.product_id = l.product_id AND sc.serial_normalized <> %s
              LIMIT 1""", (line.id, self.serial_normalized or ""))

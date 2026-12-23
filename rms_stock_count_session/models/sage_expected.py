@@ -44,6 +44,31 @@ def sql_scan_reads_line(scan='sc', line='l'):
     return ("(%s OR (%s.sage_match_state = 'confirmed' AND %s.sage_match_key = %s.serial_normalized))" % (
         sql_same_serial(scan + '.serial_normalized', line + '.serial_normalized'), scan, scan, line))
 
+def sql_scan_after_physical_exit(scan='sc', line='l'):
+    """La lectura solo cuenta si es posterior al día de toda salida física."""
+    return """NOT EXISTS (
+        SELECT 1 FROM rms_sage_serial_move physical_move
+        LEFT JOIN rms_sage_warehouse physical_from
+          ON physical_from.code = physical_move.warehouse_from
+         AND physical_from.sage_company_code = physical_move.sage_company_code
+        LEFT JOIN rms_sage_warehouse physical_to
+          ON physical_to.code = physical_move.warehouse_to
+         AND physical_to.sage_company_code = physical_move.sage_company_code
+        WHERE physical_move.serial_normalized = {line}.serial_normalized
+          AND physical_move.quantity > 0
+          AND physical_move.move_date >= {scan}.scanned_at::date
+          AND ((physical_move.move_type IN ('sale', 'deposit')
+                AND left(upper(trim(COALESCE(physical_move.partner_name, ''))), 12) <> 'RMS PROAUDIO'
+                AND left(upper(trim(COALESCE(physical_move.partner_name, ''))), 12) <> 'RJB PROAUDIO'
+                AND left(upper(trim(COALESCE(physical_move.partner_name, ''))), 6) <> 'R.J.B.'
+                AND left(upper(trim(COALESCE(physical_move.partner_name, ''))), 7) <> 'ESPACIO'
+                AND left(upper(trim(COALESCE(physical_move.partner_name, ''))), 14) <> 'REGULARIZACION')
+               OR (physical_move.move_type = 'transfer'
+                   AND physical_from.id IS NOT NULL AND physical_to.id IS NOT NULL
+                   AND physical_from.site_number <> physical_to.site_number))
+    )""".format(scan=scan, line=line)
+
+
 
 def sage_article_parts(article):
     article = article.strip()

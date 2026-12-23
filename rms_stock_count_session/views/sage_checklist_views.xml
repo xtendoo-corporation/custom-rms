@@ -31,6 +31,7 @@
                 <field name="multi_session" column_invisible="1"/>
                 <field name="in_deposit" optional="show"/>
                 <field name="deposit_partner" optional="show"/>
+                <field name="returned_after_count" optional="show"/>
                 <field name="moved_after_count" optional="show"/>
                 <field name="moved_type" optional="show"/>
                 <field name="moved_date" optional="show"/>
@@ -59,6 +60,7 @@
                 <filter name="in_warehouse" string="En la nave" domain="[('in_deposit', '=', False)]"/>
                 <filter name="in_deposit" string="En depósito en cliente" domain="[('in_deposit', '=', True)]"/>
                 <separator/>
+                <filter name="returned_after_count" string="Volvió tras contarlo" domain="[('returned_after_count', '=', True)]"/>
                 <filter name="moved_after" string="Movidos tras el recuento" domain="[('moved_after_count', '=', True)]"/>
                 <separator/>
                 <filter name="rms" string="RMS (01)" domain="[('sage_company_code', '=', '01')]"/>
