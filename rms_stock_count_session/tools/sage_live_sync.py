@@ -139,7 +139,7 @@ def stock_rows(sage, lotes_db, year_db, company, names, dropped=None):
 
     year = int(year_db[:4])
     start, end = dt.datetime(year, 1, 1), dt.datetime(year + 1, 1, 1)
-    backed = set()
+    backed, used = set(), set()
     sources = (('ltstini', 'ALMACEN', '> 0'), ('ltalbco', 'ALMACEN', '> 0'),
                ('ltdepco', 'ALMACEN', '> 0'), ('ltalbtr', 'ALMDEST', None),
                ('ltdepve', 'ALMACEN', '< 0'), ('ltalbve', 'ALMACEN', '< 0'),
@@ -154,7 +154,7 @@ def stock_rows(sage, lotes_db, year_db, company, names, dropped=None):
         if table == 'ltstini':
             if 'FECHA' not in source_cols:
                 continue
-            date_filter, date_params = 'FECHA >= ?', (start,)
+            date_filter, date_params = 'FECHA >= ? AND FECHA < ?', (start, end)
         elif 'PERIODO' in source_cols:
             date_filter, date_params = 'PERIODO = ?', (year,)
         elif 'FECHA' in source_cols:
@@ -168,6 +168,11 @@ def stock_rows(sage, lotes_db, year_db, company, names, dropped=None):
             "WHERE LTRIM(RTRIM(EMPRESA)) = ? AND %s%s"
             % (warehouse, lotes_db, table, date_filter, unit_filter), (company,) + date_params)
         backed.update((txt(r['ALMACEN']), txt(r['ARTICULO']), txt(r['LOTE']).upper()) for r in evidence)
+        used.add(table)
+    # Sin el stock inicial del año el respaldo queda incompleto: no se descarta nada por ese motivo.
+    check_backed = 'ltstini' in used
+    if not check_backed:
+        log('AVISO: ltstini no legible en %s: no se filtran nº por respaldo en el año' % lotes_db)
 
     rows, serial_units = [], {}
     counts = {'artículo a 0': 0, 'sin respaldo en el año': 0}
@@ -177,7 +182,7 @@ def stock_rows(sage, lotes_db, year_db, company, names, dropped=None):
         key = (txt(r['ALMACEN']), txt(r['ARTICULO']))
         lot = txt(r['LOTE'])
         reason = ('artículo a 0' if check_positive and key not in positive else
-                  'sin respaldo en el año' if key + (lot.upper(),) not in backed else None)
+                  'sin respaldo en el año' if check_backed and key + (lot.upper(),) not in backed else None)
         if reason:
             counts[reason] += 1
             if dropped is not None:
