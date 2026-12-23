@@ -115,41 +115,88 @@ def is_no_serial(lot):
     return txt(lot).upper().replace('/', '').replace(' ', '') in ('', 'SN', 'SINSERIE', 'NODESERIE')
 
 
-def stock_rows(sage, lotes_db, year_db, company, names):
-    """Existencias de una empresa como las da 'Valoración de stocks':
-    nº de serie (stocklotes) + resto sin serie (stocks2 menos lo que tiene serie)."""
+def stock_rows(sage, lotes_db, year_db, company, names, dropped=None):
+    """Existencias con serie respaldada en el año y resto sin serie."""
     serial = sage.rows(
         "SELECT RTRIM(ALMACEN) AS ALMACEN, RTRIM(ARTICULO) AS ARTICULO, RTRIM(LOTE) AS LOTE, SUM(UNIDADES) AS U "
         "FROM [%s].dbo.stocklotes WHERE RTRIM(EMPRESA) = ? GROUP BY RTRIM(ALMACEN), RTRIM(ARTICULO), RTRIM(LOTE) "
         "HAVING SUM(UNIDADES) <> 0" % lotes_db, (company,))
-    rows, serial_units = [], {}
-    for r in serial:
-        if is_no_serial(r['LOTE']):
-            continue  # "SN": unidades sin nº de serie, van con el stock del artículo
-        key = (txt(r['ALMACEN']), txt(r['ARTICULO']))
-        serial_units[key] = serial_units.get(key, 0) + num(r['U'])
-        rows.append({'warehouse_code': key[0], 'article_code': key[1], 'article_name': names.get(key[1], ''),
-                     'serial': txt(r['LOTE']), 'quantity': num(r['U'])})
     cols = sage.columns(year_db, 'stocks2')
     qty_col = first(cols, 'FINAL', 'STOCK', 'EXISTENCIA', 'EXISTENCIAS', 'UNIDADES')
+    totals = []
     if qty_col and {'ARTICULO', 'ALMACEN'} <= cols:
         where = "WHERE RTRIM(EMPRESA) = ?" if 'EMPRESA' in cols else ''
         params = (company,) if 'EMPRESA' in cols else ()
         totals = sage.rows(
             "SELECT RTRIM(ALMACEN) AS ALMACEN, RTRIM(ARTICULO) AS ARTICULO, SUM(%s) AS U FROM [%s].dbo.stocks2 %s "
             "GROUP BY RTRIM(ALMACEN), RTRIM(ARTICULO) HAVING SUM(%s) <> 0" % (qty_col, year_db, where, qty_col), params)
-        for r in totals:
-            key = (txt(r['ALMACEN']), txt(r['ARTICULO']))
-            total = num(r['U'])
-            rest = total - serial_units.get(key, 0)
-            # Igual que el lector del archivo: lo que no tiene nº de serie.
-            if key in serial_units:
-                rest = max(0.0, rest) if total >= 0 else rest
-            if rest:
-                rows.append({'warehouse_code': key[0], 'article_code': key[1], 'article_name': names.get(key[1], ''),
-                             'serial': '', 'quantity': rest})
     else:
-        log('AVISO: stocks2 sin columnas reconocibles (%s): solo se envía stock con nº de serie' % sorted(cols)[:12])
+        log('AVISO: stocks2 sin columnas reconocibles (%s)' % sorted(cols)[:12])
+    # Solo se aplica «artículo a 0» si stocks2 se ha leído bien (FINAL por empresa);
+    # si no, no se descarta nada por este motivo (mejor de más que vaciar la lista).
+    check_positive = qty_col == 'FINAL' and 'EMPRESA' in cols
+    positive = {(txt(r['ALMACEN']), txt(r['ARTICULO'])) for r in totals if num(r['U']) > 0}
+
+    year = int(year_db[:4])
+    start, end = dt.datetime(year, 1, 1), dt.datetime(year + 1, 1, 1)
+    backed = set()
+    sources = (('ltstini', 'ALMACEN', '> 0'), ('ltalbco', 'ALMACEN', '> 0'),
+               ('ltdepco', 'ALMACEN', '> 0'), ('ltalbtr', 'ALMDEST', None),
+               ('ltdepve', 'ALMACEN', '< 0'), ('ltalbve', 'ALMACEN', '< 0'),
+               ('ltalbre', 'ALMACEN', None), ('ltregul', 'ALMACEN', None))
+    for table, warehouse, units in sources:
+        source_cols = sage.columns(lotes_db, table)
+        required = {'EMPRESA', 'ARTICULO', 'LOTE', warehouse}
+        if units:
+            required.add('UNIDADES')
+        if not required <= source_cols:
+            continue
+        if table == 'ltstini':
+            if 'FECHA' not in source_cols:
+                continue
+            date_filter, date_params = 'FECHA >= ?', (start,)
+        elif 'PERIODO' in source_cols:
+            date_filter, date_params = 'PERIODO = ?', (year,)
+        elif 'FECHA' in source_cols:
+            date_filter, date_params = 'FECHA >= ? AND FECHA < ?', (start, end)
+        else:
+            continue
+        unit_filter = ' AND UNIDADES ' + units if units else ''
+        evidence = sage.rows(
+            "SELECT DISTINCT LTRIM(RTRIM(%s)) AS ALMACEN, LTRIM(RTRIM(ARTICULO)) AS ARTICULO, "
+            "LTRIM(RTRIM(LOTE)) AS LOTE FROM [%s].dbo.[%s] "
+            "WHERE LTRIM(RTRIM(EMPRESA)) = ? AND %s%s"
+            % (warehouse, lotes_db, table, date_filter, unit_filter), (company,) + date_params)
+        backed.update((txt(r['ALMACEN']), txt(r['ARTICULO']), txt(r['LOTE']).upper()) for r in evidence)
+
+    rows, serial_units = [], {}
+    counts = {'artículo a 0': 0, 'sin respaldo en el año': 0}
+    for r in serial:
+        if is_no_serial(r['LOTE']):
+            continue
+        key = (txt(r['ALMACEN']), txt(r['ARTICULO']))
+        lot = txt(r['LOTE'])
+        reason = ('artículo a 0' if check_positive and key not in positive else
+                  'sin respaldo en el año' if key + (lot.upper(),) not in backed else None)
+        if reason:
+            counts[reason] += 1
+            if dropped is not None:
+                dropped.append({'warehouse_code': key[0], 'article_code': key[1], 'serial': lot, 'reason': reason})
+            continue
+        serial_units[key] = serial_units.get(key, 0) + num(r['U'])
+        rows.append({'warehouse_code': key[0], 'article_code': key[1], 'article_name': names.get(key[1], ''),
+                     'serial': lot, 'quantity': num(r['U'])})
+    log('Existencias %s descartadas: artículo a 0=%d; sin respaldo en el año=%d' %
+        (company, counts['artículo a 0'], counts['sin respaldo en el año']))
+    for r in totals:
+        key = (txt(r['ALMACEN']), txt(r['ARTICULO']))
+        total = num(r['U'])
+        rest = total - serial_units.get(key, 0)
+        if key in serial_units:
+            rest = max(0.0, rest) if total >= 0 else rest
+        if rest:
+            rows.append({'warehouse_code': key[0], 'article_code': key[1], 'article_name': names.get(key[1], ''),
+                         'serial': '', 'quantity': rest})
     return rows
 
 
@@ -328,13 +375,18 @@ def main():
     sage = Sage()
     odoo = None if args.dry_run else Odoo()
     dump = {'stock': {}, 'deposit': {}, 'moves': []}
+    if args.dry_run:
+        dump['dropped'] = []
     names = article_names(sage, year_db)
     log('Artículos leídos: %d (%s)' % (len(names), year_db))
 
     for company in companies:
         if args.only in (None, 'stock'):
             deadline.check('existencias %s' % company)
-            rows = stock_rows(sage, lotes_db, year_db, company, names)
+            dropped = [] if args.dry_run else None
+            rows = stock_rows(sage, lotes_db, year_db, company, names, dropped)
+            if args.dry_run:
+                dump['dropped'].extend(dict(item, company=company) for item in dropped)
             log('Existencias %s: %d filas (%d con nº de serie)' % (company, len(rows), sum(1 for r in rows if r['serial'])))
             if args.dry_run:
                 dump['stock'][company] = rows
