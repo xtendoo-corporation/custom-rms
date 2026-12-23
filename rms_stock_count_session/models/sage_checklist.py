@@ -49,6 +49,7 @@ class SageChecklist(models.Model):
     serial = fields.Char(string='Nº de serie', readonly=True)
     product_id = fields.Many2one('product.product', string='Producto', readonly=True)
     counted = fields.Boolean(string='Leído', readonly=True)
+    returned_after_count = fields.Boolean(string='Volvió tras contarlo: recontar', readonly=True)
     matched = fields.Boolean(string='Emparejado con otro nº de serie', readonly=True,
                              help='La etiqueta del equipo lleva otro nº de serie (en Sage está mal escrito) y '
                                   'un operario confirmó en el escáner que es este.')
@@ -80,6 +81,11 @@ class SageChecklist(models.Model):
                    l.brand_categ_id, l.warehouse_code, l.sage_warehouse_id, l.article_code,
                    l.article_name, l.model_code, l.state AS sage_state, l.serial, l.product_id,
                    COALESCE(s.scan_count, 0) > 0 AS counted,
+                   (outgoing.move_date IS NOT NULL AND COALESCE(s.scan_count, 0) = 0
+                    AND EXISTS (SELECT 1 FROM scans old_sc
+                                 WHERE %s AND old_sc.scan_type = 'serial'
+                                   AND (l.product_id IS NULL OR old_sc.product_id = l.product_id)
+                                   AND old_sc.scanned_at::date <= outgoing.move_date)) AS returned_after_count,
                    s.matched_serial IS NOT NULL AS matched, s.matched_serial,
                    CASE WHEN COALESCE(s.scan_count, 0) > 0 THEN 1 ELSE 0 END AS counted_qty,
                    -- Lo que Sage tiene en depósito en un cliente no falta en la nave.
@@ -100,6 +106,23 @@ class SageChecklist(models.Model):
                      OR (ps.code = 'second_hand' AND l.state = '2mano'))) AS state_mismatch
               FROM rms_sage_stock_line l
               LEFT JOIN LATERAL (
+                    SELECT max(m.move_date) AS move_date
+                      FROM rms_sage_serial_move m
+                      LEFT JOIN rms_sage_warehouse wf ON wf.code = m.warehouse_from
+                           AND wf.sage_company_code = m.sage_company_code
+                      LEFT JOIN rms_sage_warehouse wt ON wt.code = m.warehouse_to
+                           AND wt.sage_company_code = m.sage_company_code
+                     WHERE m.serial_normalized = l.serial_normalized AND m.quantity > 0
+                       AND ((m.move_type IN ('sale', 'deposit')
+                             AND upper(trim(COALESCE(m.partner_name, ''))) NOT LIKE 'RMS PROAUDIO%%'
+                             AND upper(trim(COALESCE(m.partner_name, ''))) NOT LIKE 'RJB PROAUDIO%%'
+                             AND upper(trim(COALESCE(m.partner_name, ''))) NOT LIKE 'R.J.B.%%'
+                             AND upper(trim(COALESCE(m.partner_name, ''))) NOT LIKE 'ESPACIO%%'
+                             AND upper(trim(COALESCE(m.partner_name, ''))) NOT LIKE 'REGULARIZACION%%')
+                            OR (m.move_type = 'transfer' AND wf.id IS NOT NULL AND wt.id IS NOT NULL
+                                AND wf.site_number <> wt.site_number))
+              ) outgoing ON TRUE
+              LEFT JOIN LATERAL (
                     SELECT count(*) AS scan_count,
                            count(DISTINCT sc.session_id) AS session_count,
                            min(sc.id) AS first_scan_id,
@@ -111,6 +134,7 @@ class SageChecklist(models.Model):
                       FROM scans sc
                      WHERE %s
                        AND sc.scan_type = 'serial'
+                       AND (outgoing.move_date IS NULL OR sc.scanned_at::date > outgoing.move_date)
                        AND (l.product_id IS NULL OR sc.product_id = l.product_id)
               ) s ON TRUE
               LEFT JOIN product_state ps ON ps.id = s.last_state_id
@@ -132,7 +156,7 @@ class SageChecklist(models.Model):
                      LIMIT 1
               ) dp ON TRUE
              WHERE l.is_current AND l.stock_kind = 'stock' AND l.quantity > 0 AND COALESCE(l.serial_normalized, '') <> ''
-            )""" % (self._table, _VALID_SCANS, sql_scan_reads_line('sc', 'l')))
+            )""" % (self._table, _VALID_SCANS, sql_scan_reads_line('old_sc', 'l'), sql_scan_reads_line('sc', 'l')))
 
 
 class SageChecklistExtra(models.Model):

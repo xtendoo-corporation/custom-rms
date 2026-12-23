@@ -14,7 +14,8 @@ from odoo.exceptions import ConcurrencyError, UserError
 from odoo.tools import SQL
 
 from .scan_rule import _gtin_check_digit, normalize_code
-from .sage_expected import normalize_serial, serial_alternatives
+from .sage_expected import (normalize_serial, serial_alternatives,
+                            sql_scan_after_physical_exit, sql_scan_reads_line)
 
 # Estado de Odoo (product.state.code) -> estado de Sage (prefijo del artículo,
 # tal como lo devuelve el veredicto). Ex-Demo no existe en Sage: siempre
@@ -775,7 +776,28 @@ class RmsStockCountScan(models.Model):
                     ("serial_normalized", "in", [normalize_serial(vals["lot_name"])] +
                      (serial_alternatives(normalize_serial(vals["lot_name"])) if session_serial_match else [])),
                     ("ignored", "=", False),
-                ], limit=1)
+                ])
+                if previous:
+                    # Una lectura anterior a la última salida física ya no
+                    # impide volver a contar el equipo que ha regresado.
+                    self.flush_model(['scanned_at', 'serial_normalized', 'sage_match_state',
+                                      'sage_match_key', 'product_id'])
+                    for model in ('rms.sage.serial.move', 'rms.sage.stock.line', 'rms.sage.warehouse'):
+                        self.env[model].flush_model()
+                    self.env.cr.execute("""
+                        SELECT sc.id FROM rms_stock_count_scan sc
+                         WHERE sc.id = ANY(%s)
+                           AND NOT EXISTS (
+                               SELECT 1 FROM rms_sage_stock_line l
+                                WHERE l.is_current AND l.stock_kind = 'stock' AND l.quantity > 0
+                                  AND (l.product_id IS NULL OR l.product_id = sc.product_id)
+                                  AND %s AND NOT (%s)
+                           )
+                         ORDER BY sc.scanned_at DESC, sc.id DESC LIMIT 1
+                    """ % ('%s', sql_scan_reads_line('sc', 'l'),
+                           sql_scan_after_physical_exit('sc', 'l')), (previous.ids,))
+                    row = self.env.cr.fetchone()
+                    previous = self.browse(row[0]) if row else self.browse()
                 chosen_state = self.env["product.state"].browse(
                     self.env.context.get("scanner_product_state_id", operator.current_state_id.id))
                 if previous and chosen_state and previous.product_state_id != chosen_state:

@@ -6,7 +6,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import SQL
 
-from .sage_expected import sql_scan_reads_line
+from .sage_expected import sql_scan_reads_line, sql_scan_after_physical_exit
 from .scan_rule import normalize_code
 
 
@@ -274,7 +274,7 @@ class RmsStockCountOperator(models.Model):
                        count(*) FILTER (WHERE EXISTS (
                            SELECT 1 FROM rms_stock_count_scan sc
                              JOIN rms_stock_count_session ss ON ss.id = sc.session_id
-                            WHERE """ + sql_scan_reads_line('sc', 'l') + """
+                            WHERE """ + sql_scan_reads_line('sc', 'l') + ' AND ' + sql_scan_after_physical_exit('sc', 'l') + """
                               AND sc.scan_type = 'serial'
                               AND ss.state <> 'cancel'
                               AND NOT COALESCE(sc.ignored, FALSE)
@@ -338,7 +338,7 @@ class RmsStockCountOperator(models.Model):
                AND NOT EXISTS (
                    SELECT 1 FROM rms_stock_count_scan sc
                      JOIN rms_stock_count_session ss ON ss.id = sc.session_id
-                    WHERE """ + sql_scan_reads_line('sc', 'l') + """
+                    WHERE """ + sql_scan_reads_line('sc', 'l') + ' AND ' + sql_scan_after_physical_exit('sc', 'l') + """
                       AND sc.scan_type = 'serial' AND ss.state <> 'cancel'
                       AND NOT COALESCE(sc.ignored, FALSE)
                       AND (l.product_id IS NULL OR sc.product_id = l.product_id))
@@ -777,7 +777,7 @@ class RmsStockCountOperator(models.Model):
                AND NOT EXISTS (
                    SELECT 1 FROM rms_stock_count_scan sc
                      JOIN rms_stock_count_session ss ON ss.id = sc.session_id
-                    WHERE """ + sql_scan_reads_line('sc', 'l') + """
+                    WHERE """ + sql_scan_reads_line('sc', 'l') + ' AND ' + sql_scan_after_physical_exit('sc', 'l') + """
                       AND sc.scan_type = 'serial' AND ss.state <> 'cancel'
                       AND NOT COALESCE(sc.ignored, FALSE)
                       AND (l.product_id IS NULL OR sc.product_id = l.product_id))
