@@ -1,6 +1,6 @@
 {
     'name': 'RMS Checklist de salida con pistola',
-    'version': '19.0.2.7.0',
+    'version': '19.0.2.8.0',
     'category': 'Inventory/Inventory',
     'summary': 'Checklist de salida: cada caja se lee con la pistola y pone en verde su línea '
                'del albarán. Paquetes de 2ª mano y depósitos en clientes (salida y vuelta).',
@@ -50,14 +50,15 @@ Checklist de salida con pistola
     """,
     'author': 'Custom RMS',
     'license': 'LGPL-3',
-    'depends': ['stock', 'sale_stock', 'rms_product_state', 'stock_cession', 'rms_stock_lot_label_print',
-                'rms_scan_queue'],
+    'depends': ['stock', 'sale_stock', 'purchase_stock', 'rms_product_state', 'stock_cession',
+                'rms_stock_lot_label_print', 'rms_scan_queue'],
     'data': [
         'security/security.xml',
         'security/ir.model.access.csv',
         'report/delivery_serials_report.xml',
         'report/deposit_report.xml',
         'views/stock_picking_views.xml',
+        'views/stock_lot_views.xml',
         'views/stock_move_line_views.xml',
         'views/delivery_scan_views.xml',
         'views/used_pack_views.xml',

@@ -355,7 +355,8 @@ class SaleOrder(models.Model):
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
 
-    rms_can_send_deposit = fields.Boolean(compute='_compute_rms_can_send_deposit')
+    # compute_sudo: el albarán puede ser de un pedido de otro comercial, que el usuario no lee
+    rms_can_send_deposit = fields.Boolean(compute='_compute_rms_can_send_deposit', compute_sudo=True)
 
     @api.depends('sale_id.state', 'state', 'picking_type_id.code', 'picking_type_id.rms_deposit_kind',
                  'rms_deposit_role', 'move_ids.state')

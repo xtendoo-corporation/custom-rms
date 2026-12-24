@@ -1,6 +1,6 @@
 from odoo import Command
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .test_deposit_sale import DepositSaleCommon
 
@@ -277,3 +277,16 @@ class TestDepositFromOrder(DepositSaleCommon):
                 'location_id': dep.move_ids.location_id.id, 'location_dest_id': dep.move_ids.location_dest_id.id,
                 'picking_id': dep.id})]
             dep.move_ids.move_line_ids._action_done()
+
+    # ---- permisos
+    def test_usuario_sin_inventario_abre_albaran_ajeno_y_serie(self):
+        picking = self._normal(self._order())
+        user = new_test_user(
+            self.env, login='vendedor_sin_inventario', groups='base.group_user,sales_team.group_sale_salesman',
+            company_id=self.company.id, company_ids=[Command.set(self.company.ids)])
+        with self.assertRaises(AccessError):
+            picking.sale_id.with_user(user).check_access('read')  # el pedido es de otro
+        self.env.invalidate_all()
+        picking.with_user(user).read(['rms_check_progress', 'rms_check_incident_count', 'rms_can_send_deposit'])
+        arch = self.env['stock.lot'].with_user(user).get_view(view_type='form')['arch']
+        self.assertNotIn('purchase_order_count', arch)

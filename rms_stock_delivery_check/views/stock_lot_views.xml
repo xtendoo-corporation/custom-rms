@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- El contador «Compras» de la serie lee pedidos de compra: solo para quien puede leerlos.
+         Sin esto, quien no es de almacén ni de compras no puede abrir la ficha del nº de serie. -->
+    <record id="stock_lot_view_form_purchase_groups" model="ir.ui.view">
+        <field name="name">stock.lot.form.purchase.groups</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="purchase_stock.stock_production_lot_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_view_po']" position="attributes">
+                <attribute name="groups">stock.group_stock_user,purchase.group_purchase_user</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>
