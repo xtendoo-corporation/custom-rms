@@ -66,8 +66,10 @@ class StockPicking(models.Model):
     rms_check_mandatory = fields.Boolean(
         string='Checklist obligatorio', compute='_compute_rms_check_mandatory',
         help="El tipo de operación exige checklist y el albarán lleva algún producto con nº de serie.")
-    rms_check_progress = fields.Char(string='Leído', compute='_compute_rms_check_progress')
-    rms_check_incident_count = fields.Integer(string='Incidencias', compute='_compute_rms_check_progress')
+    # compute_sudo: el formulario del albarán lo abren también usuarios sin permisos de inventario
+    rms_check_progress = fields.Char(string='Leído', compute='_compute_rms_check_progress', compute_sudo=True)
+    rms_check_incident_count = fields.Integer(string='Incidencias', compute='_compute_rms_check_progress',
+                                              compute_sudo=True)
 
     @api.depends('rms_deposit_role', 'picking_type_id.code')
     def _compute_rms_check_kind(self):
