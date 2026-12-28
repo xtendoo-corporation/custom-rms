@@ -206,35 +206,26 @@ class TestEscanerMejorasDic(TransactionCase):
         self.assertEqual(second.scan_type, 'unknown')
         self.assertFalse(second.product_id)
 
-    def test_pinned_product_stays(self):
+    def test_no_pin_product_is_used_once(self):
+        """Sin chincheta: el producto elegido a mano vale para una sola
+        lectura de un nº desconocido y la llamada antigua nunca lo fija."""
         self.operator.scanner_set_product(self.other.id)
         state = self.operator.scanner_toggle_pin()
-        self.assertTrue(state['product_pinned'])
-        for code in ('ZQ3333CC', 'ZQ4444DD'):
-            scan = self.Scan.browse(self._scan(code)['scan']['id'])
-            self.assertEqual((scan.scan_type, scan.product_id), ('serial', self.other))
-        self.assertEqual(self.operator.current_product_id, self.other)
-        # Vaciar la casilla (la ×) lo suelta.
-        state = self.operator.scanner_set_product(False)
         self.assertFalse(state['product_pinned'])
         self.assertFalse(self.operator.product_pinned)
-        self.operator.scanner_set_product(self.other.id)
-        self.assertFalse(self.operator.product_pinned)
-
-    def test_unpin_clears_product(self):
-        """Soltar la chincheta también quita el producto de la casilla."""
-        self.operator.scanner_set_product(self.other.id)
-        self.assertTrue(self.operator.scanner_toggle_pin()['product_pinned'])
-        state = self.operator.scanner_toggle_pin()
-        self.assertFalse(state['product_pinned'])
+        first = self.Scan.browse(self._scan('ZQ3333CC')['scan']['id'])
+        self.assertEqual((first.scan_type, first.product_id), ('serial', self.other))
         self.assertFalse(self.operator.current_product_id)
-        self.assertFalse(self.operator.product_pinned)
-        scan = self.Scan.browse(self._scan('ZQ5555EE')['scan']['id'])
-        self.assertNotEqual(scan.product_id, self.other)
+        second = self.Scan.browse(self._scan('ZQ4444DD')['scan']['id'])
+        self.assertNotEqual(second.product_id, self.other)
 
-    def test_cannot_pin_without_product(self):
-        with self.assertRaises(UserError):
-            self.operator.scanner_toggle_pin()
+    def test_old_pinned_flag_is_ignored(self):
+        """Un operario que quedó fijado antes del cambio se comporta como sin fijar."""
+        self.operator.scanner_set_product(self.other.id)
+        self.operator.product_pinned = True
+        self.assertFalse(self.operator._scanner_state()['product_pinned'])
+        self._scan('ZQ5555EE')
+        self.assertFalse(self.operator.current_product_id)
 
     def test_product_read_by_gun_is_not_consumed(self):
         self._scan('MD-OTRO')

@@ -208,7 +208,7 @@ class RmsStockCountOperator(models.Model):
                 ]).sorted(key=lambda state: ("new", "demo", "ex_demo", "second_hand").index(state.code))
             ],
             "product": self._product_payload(self.current_product_id),
-            "product_pinned": bool(self.product_pinned and self.current_product_id),
+            "product_pinned": False,
             "others": [
                 {"name": op.name, "scan_count": op.scan_count, "done": op.done}
                 for op in session.operator_ids - self
@@ -647,17 +647,12 @@ class RmsStockCountOperator(models.Model):
         return self._scanner_state()
 
     def scanner_toggle_pin(self):
-        """Fija el producto de la casilla para todas las lecturas siguientes.
-        Si ya estaba fijado, lo suelta y vacía la casilla: quien pulsa la
-        chincheta para soltarla quiere dejar de usar ese producto."""
+        """La chincheta (fijar un producto para todas las lecturas) se quitó
+        el 28-dic-2026. Se deja el método para pantallas abiertas con la
+        versión anterior: solo suelta, nunca fija."""
         self.ensure_one()
-        self._check_counting()
-        if not self.current_product_id:
-            raise UserError("Elige primero un producto para poder fijarlo.")
         if self.product_pinned:
-            self.current_product_id = False
-        else:
-            self.product_pinned = True
+            self.product_pinned = False
         return self._scanner_state()
 
     def scanner_replacement_label(self):

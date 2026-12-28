@@ -69,27 +69,6 @@ $rms-info-bg: #e3edff;
             border-bottom-left-radius: 0;
             padding: 0 12px;
         }
-        // Producto fijado: la casilla entera en morado y la palabra «Fijado».
-        &.o_rms_cs_pinned {
-            .o_rms_cs_chip,
-            .o_rms_cs_chip_x {
-                background: #6f42c1;
-                border-color: #6f42c1;
-                color: #fff;
-                .fa { color: #fff; }
-            }
-            .o_rms_cs_chip_pin { background: #4b2a85; }
-        }
-        .o_rms_cs_pin_label {
-            flex: 0 0 auto;
-            padding: 1px 6px;
-            border-radius: 4px;
-            background: #fff;
-            color: #6f42c1;
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-        }
     }
 
     .o_rms_cs_modes {

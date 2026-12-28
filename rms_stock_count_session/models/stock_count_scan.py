@@ -848,8 +848,8 @@ class RmsStockCountScan(models.Model):
             # ya no es "leído o elegido". Heredado del producto leído: se queda.
             if not inherited_product:
                 operator.with_context(rms_product_from_serial=True).current_product_id = scan.product_id
-            elif operator.product_manual and not operator.product_pinned:
-                # Producto elegido a mano y sin fijar: vale para esta lectura
+            elif operator.product_manual:
+                # Producto elegido a mano: vale para esta lectura
                 # y ya está (si no, todos los números desconocidos siguientes
                 # entraban con él). Si viene de leer el código del producto
                 # (product_manual False) se queda como siempre.
