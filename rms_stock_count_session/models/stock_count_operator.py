@@ -647,14 +647,17 @@ class RmsStockCountOperator(models.Model):
         return self._scanner_state()
 
     def scanner_toggle_pin(self):
-        """Fija o suelta el producto de la casilla: fijado vale para todas las
-        lecturas siguientes; sin fijar, solo para una de un nº de serie que
-        Sage no conoce."""
+        """Fija el producto de la casilla para todas las lecturas siguientes.
+        Si ya estaba fijado, lo suelta y vacía la casilla: quien pulsa la
+        chincheta para soltarla quiere dejar de usar ese producto."""
         self.ensure_one()
         self._check_counting()
         if not self.current_product_id:
             raise UserError("Elige primero un producto para poder fijarlo.")
-        self.product_pinned = not self.product_pinned
+        if self.product_pinned:
+            self.current_product_id = False
+        else:
+            self.product_pinned = True
         return self._scanner_state()
 
     def scanner_replacement_label(self):

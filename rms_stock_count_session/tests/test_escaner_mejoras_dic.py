@@ -221,6 +221,17 @@ class TestEscanerMejorasDic(TransactionCase):
         self.operator.scanner_set_product(self.other.id)
         self.assertFalse(self.operator.product_pinned)
 
+    def test_unpin_clears_product(self):
+        """Soltar la chincheta también quita el producto de la casilla."""
+        self.operator.scanner_set_product(self.other.id)
+        self.assertTrue(self.operator.scanner_toggle_pin()['product_pinned'])
+        state = self.operator.scanner_toggle_pin()
+        self.assertFalse(state['product_pinned'])
+        self.assertFalse(self.operator.current_product_id)
+        self.assertFalse(self.operator.product_pinned)
+        scan = self.Scan.browse(self._scan('ZQ5555EE')['scan']['id'])
+        self.assertNotEqual(scan.product_id, self.other)
+
     def test_cannot_pin_without_product(self):
         with self.assertRaises(UserError):
             self.operator.scanner_toggle_pin()
