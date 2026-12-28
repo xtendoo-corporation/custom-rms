@@ -1121,7 +1121,7 @@ class RmsStockCountScan(models.Model):
         serie, si lo lleva)."""
         for scan in self:
             scan._check_reviewable()
-            if _SONY_PART_RE.fullmatch(scan.code):
+            if _SONY_PART_RE.fullmatch(scan.code or "") and scan.product_id.tracking != "none":
                 raise UserError("Este número de pieza es un código de producto; usa Es el código del producto.")
             product = scan.product_id
             vals = {"quantity": 1.0, "message": "Asignado a mano a %s" % product.display_name}
@@ -1161,6 +1161,16 @@ class RmsStockCountScan(models.Model):
         product = self.env["product.product"].browse(product_id or []).exists()
         if not product:
             raise UserError("Elige un producto.")
+        if _SONY_PART_RE.fullmatch(self.code or "") and product.tracking != "none":
+            # Número de pieza Sony (P-xxxxxxxx-x) de un equipo con nº de
+            # serie: no es la unidad, es el código del producto. Se aprende
+            # para que la próxima vez se reconozca solo; la unidad se cuenta
+            # al leer su nº de serie (S01-...).
+            self.product_id = product
+            self.action_learn_product_code()
+            self.message = ("Código de %s aprendido por %s. Ahora lee el nº de serie (S01-…)."
+                            % (product.display_name, self.env.user.name))
+            return self._scanner_payload()
         self._check_assignment_duplicate(product)
         self.product_id = product
         self.action_assign_product()

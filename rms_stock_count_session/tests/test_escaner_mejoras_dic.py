@@ -219,6 +219,20 @@ class TestEscanerMejorasDic(TransactionCase):
         second = self.Scan.browse(self._scan('ZQ4444DD')['scan']['id'])
         self.assertNotEqual(second.product_id, self.other)
 
+    def test_sony_part_number_chosen_in_scanner_is_learned(self):
+        """Elegir producto para un nº de pieza Sony leído en el escáner lo
+        aprende como código del producto en vez de dar error."""
+        result = self._scan('P95488450P')
+        scan = self.Scan.browse(result['scan']['id'])
+        if scan.scan_type != 'unknown':
+            self.skipTest('El código no queda como desconocido en esta base')
+        scan.scanner_assign_product(self.other.id)
+        self.assertEqual((scan.scan_type, scan.product_id, scan.quantity), ('product_ref', self.other, 0.0))
+        self.assertTrue(self.env['rms.product.scan.alias'].search_count([
+            ('product_tmpl_id', '=', self.other.product_tmpl_id.id), ('code', '=', 'P95488450P')]))
+        again = self.Scan.browse(self._scan('P95488450P')['scan']['id'])
+        self.assertEqual(again.product_id, self.other)
+
     def test_old_pinned_flag_is_ignored(self):
         """Un operario que quedó fijado antes del cambio se comporta como sin fijar."""
         self.operator.scanner_set_product(self.other.id)
