@@ -1,16 +1,17 @@
-INVOICE_POLICY_DELIVERY = "delivery"
-INVOICE_POLICY_ORDER = "order"
+from .models.product_template import STORABLE_INVOICE_POLICY
 
 
 def post_init_hook(env):
-    """Deja en Ajustes de Ventas «Facturar lo entregado» como política de los bienes.
-
-    No toca los productos existentes: eso lo hace el script puntual
-    ``scripts/rms_politica_facturacion``.
-    """
-    env["ir.default"].set("product.template", "invoice_policy", INVOICE_POLICY_DELIVERY)
-
-
-def uninstall_hook(env):
-    """Devuelve Ajustes de Ventas al valor estándar de Odoo."""
-    env["ir.default"].set("product.template", "invoice_policy", INVOICE_POLICY_ORDER)
+    """Pasa a «facturar lo entregado» los almacenables que ya existen, archivados
+    incluidos, sin un mensaje de seguimiento por producto."""
+    storables = (
+        env["product.template"]
+        .with_context(active_test=False, tracking_disable=True)
+        .search(
+            [
+                ("is_storable", "=", True),
+                ("invoice_policy", "!=", STORABLE_INVOICE_POLICY),
+            ]
+        )
+    )
+    storables.write({"invoice_policy": STORABLE_INVOICE_POLICY})
