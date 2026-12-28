@@ -28,3 +28,4 @@ from . import test_waiver_v7
 from . import test_sale_cancel_v7
 
 from . import test_meyer_ra
+from . import test_sage_warranty_v8

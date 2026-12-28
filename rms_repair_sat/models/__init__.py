@@ -19,3 +19,4 @@ from . import warranty_spare
 from . import factory_shipment
 from . import sat_waiver
 from . import ir_ui_menu
+from . import stock_lot_sage

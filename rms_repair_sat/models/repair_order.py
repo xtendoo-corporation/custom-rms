@@ -55,6 +55,9 @@ class RepairOrder(models.Model):
     rms_warranty_end = fields.Date(string='Fin de garantía', compute='_compute_rms_warranty', store=True)
     rms_warranty_source = fields.Selection([('product', 'Producto'), ('brand', 'Marca'), ('default', 'Por defecto')],
                                             string='Origen de garantía', compute='_compute_rms_warranty', store=True)
+    rms_sale_origin = fields.Selection([('odoo', 'Odoo'), ('sage', 'Sage')], string='Venta registrada en',
+                                       compute='_compute_rms_warranty', store=True)
+    rms_sale_partner_name = fields.Char(string='Cliente de la venta', compute='_compute_rms_warranty', store=True)
     rms_site = fields.Selection([('madrid', 'Madrid'), ('sevilla', 'Sevilla')], string='Sede', tracking=True)
     rms_entry_way = fields.Selection([('hand', 'En mano'), ('courier', 'Mensajería'), ('pickup', 'Recogida nuestra')], string='Cómo llega',
                                      default='hand')
@@ -152,7 +155,8 @@ class RepairOrder(models.Model):
         for repair in self:
             repair.rms_photo_count = counts.get(repair.id, 0)
 
-    @api.depends('lot_id', 'product_id', 'product_id.product_tmpl_id.warranty',
+    @api.depends('lot_id', 'lot_id.rms_sage_sale_date', 'lot_id.rms_sage_partner_id', 'lot_id.rms_sage_partner_name',
+                 'product_id', 'product_id.product_tmpl_id.warranty',
                  'product_id.product_tmpl_id.warranty_type', 'product_id.categ_id',
                  'product_id.categ_id.rms_warranty_months', 'product_id.categ_id.parent_id.rms_warranty_months', 'company_id')
     def _compute_rms_warranty(self):
@@ -167,12 +171,26 @@ class RepairOrder(models.Model):
         default_months = int(self.env['ir.config_parameter'].sudo().get_param('rms_repair_sat.default_warranty_months', '24'))
         for repair in self:
             repair.rms_sale_date = repair.rms_warranty_end = repair.rms_warranty_source = False
+            repair.rms_sale_origin = repair.rms_sale_partner_name = False
             if not repair.lot_id:
                 continue
+            # Venta más reciente entre el último albarán de Odoo al cliente y la
+            # última venta en Sage cargada en el nº de serie (lo vendido antes de Odoo).
+            candidates = []
             line = latest.get(repair.lot_id.id)
-            if not line:
+            if line:
+                partner = line.picking_partner_id or line.move_id.partner_id
+                candidates.append((fields.Date.to_date(line.date), 'odoo', partner.commercial_partner_id.display_name or ''))
+            lot = repair.lot_id.sudo()
+            if lot.rms_sage_sale_date:
+                candidates.append((lot.rms_sage_sale_date, 'sage',
+                                   lot.rms_sage_partner_id.display_name or lot.rms_sage_partner_name or ''))
+            if not candidates:
                 continue
-            sale_date = fields.Date.to_date(line.date)
+            # A igual fecha gana Odoo (el albarán es el dato vivo).
+            sale_date, origin, partner_name = max(candidates, key=lambda c: (c[0], c[1] == 'odoo'))
+            repair.rms_sale_origin = origin
+            repair.rms_sale_partner_name = partner_name or False
             product = repair.product_id.product_tmpl_id
             category = repair.product_id.categ_id
             while category and not category.rms_warranty_months:
