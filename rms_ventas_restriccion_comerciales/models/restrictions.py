@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
 
 import ast
+import json
 
 GROUP_COMERCIALES = 'custom.comerciales'
 GROUP_PRICELIST = 'rms_ventas_restriccion_comerciales.group_comerciales_pricelist'
 GROUP_QUOTATION_FULL_EDIT = 'rms_ventas_restriccion_comerciales.group_comerciales_quotation_full_edit'
 GROUP_ALL_CUSTOMERS = 'rms_ventas_restriccion_comerciales.group_comerciales_all_customers'
+GROUP_CREATE_CONTACTS = 'rms_ventas_restriccion_comerciales.group_comerciales_create_contacts'
+
+CREATE_CONTACTS_ERROR = 'No puedes crear contactos. Pide el alta con una Solicitud de alta de cliente.'
 
 
 def _is_restricted(env, allowed_group):
@@ -37,6 +41,12 @@ def own_customers_domain(env):
     empresa."""
     user_ids = own_customer_user_ids(env)
     return ['|', ('user_id', 'in', user_ids), ('commercial_partner_id.user_id', 'in', user_ids)]
+
+
+def cannot_create_contacts(env):
+    """El usuario es comercial y no puede crear contactos (ni empresas, ni
+    personas de contacto, ni direcciones): los pide con una solicitud de alta."""
+    return _is_restricted(env, GROUP_CREATE_CONTACTS)
 
 
 def hide_pricelists(env):
@@ -93,3 +103,41 @@ def _is_list_literal(domain):
         return isinstance(ast.parse(domain, mode='eval').body, ast.List)
     except SyntaxError:
         return False
+
+
+def _parse_options(options):
+    """Opciones de un campo de la vista como diccionario, o None si no se
+    pueden interpretar (se dejan como están: el servidor bloquea igualmente)."""
+    if not options or not options.strip():
+        return {}
+    for parse in (ast.literal_eval, json.loads):
+        try:
+            value = parse(options)
+        except (ValueError, SyntaxError):
+            continue
+        return value if isinstance(value, dict) else None
+    return None
+
+
+def no_create_partner_fields(model, arch):
+    """Quita «Crear…» y «Crear y editar…» de todos los campos de la vista que
+    apuntan a contactos (también en las sublistas y subformularios)."""
+    env = model.env
+    for node in arch.iter('field'):
+        node_model = model
+        # Campos dentro de una subvista: pertenecen al modelo relacionado.
+        for ancestor in reversed([a for a in node.iterancestors('field')]):
+            field = node_model._fields.get(ancestor.get('name'))
+            node_model = env[field.comodel_name] if field is not None and field.comodel_name else None
+            if node_model is None:
+                break
+        if node_model is None:
+            continue
+        field = node_model._fields.get(node.get('name'))
+        if field is None or field.comodel_name != 'res.partner' or field.type not in ('many2one', 'many2many'):
+            continue
+        options = _parse_options(node.get('options'))
+        if options is None:
+            continue
+        options.update(no_create=True, no_quick_create=True, no_create_edit=True)
+        node.set('options', repr(options))

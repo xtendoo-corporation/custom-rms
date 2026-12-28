@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rms_partner_request_view_form" model="ir.ui.view">
+        <field name="name">rms.partner.request.form</field>
+        <field name="model">rms.partner.request</field>
+        <field name="arch" type="xml">
+            <form string="Solicitud de alta de cliente">
+                <header>
+                    <button name="action_send" string="Enviar a administración" type="object" class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_approve" string="Aprobar y crear contacto" type="object" class="btn-primary"
+                            invisible="state != 'sent'"
+                            groups="rms_partner_request.group_partner_request_manager"
+                            confirm="Se creará el contacto con los datos de la solicitud. ¿Continuar?"/>
+                    <button name="action_link_existing" string="Enlazar a contacto existente" type="object"
+                            invisible="state != 'sent'"
+                            groups="rms_partner_request.group_partner_request_manager"/>
+                    <button name="action_open_reject_wizard" string="Rechazar" type="object"
+                            invisible="state != 'sent'"
+                            groups="rms_partner_request.group_partner_request_manager"/>
+                    <button name="action_draft" string="Volver a borrador" type="object"
+                            invisible="state != 'rejected'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,sent,approved"/>
+                </header>
+                <div class="alert alert-warning mb-0" role="alert"
+                     invisible="not duplicate_count or state == 'approved'">
+                    Hay <field name="duplicate_count" class="oe_inline fw-bold" readonly="1"/> contacto(s)
+                    que podrían ser el mismo cliente (mismo NIF, mismo correo o nombre muy parecido).
+                    Administración lo revisará antes de darlo de alta.
+                </div>
+                <div class="alert alert-danger mb-0" role="alert" invisible="state != 'rejected'">
+                    <strong>Solicitud rechazada:</strong> <field name="reject_reason" class="oe_inline" readonly="1"/>
+                    <div>Corrígela, vuelve a ponerla en borrador y envíala otra vez.</div>
+                </div>
+                <sheet>
+                    <field name="can_edit" invisible="1"/>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_partner" type="object" class="oe_stat_button" icon="fa-user"
+                                invisible="not partner_id" string="Contacto"/>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="request_type" widget="radio" readonly="not can_edit"/>
+                            <field name="parent_id" readonly="not can_edit"
+                                   invisible="request_type != 'new_child'" required="request_type == 'new_child'"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="child_type" readonly="not can_edit"
+                                   invisible="request_type != 'new_child'" required="request_type == 'new_child'"/>
+                            <field name="is_company" readonly="not can_edit" invisible="request_type != 'new_customer'"/>
+                        </group>
+                        <group>
+                            <field name="requester_id" widget="many2one_avatar_user"/>
+                            <field name="company_id" groups="base.group_multi_company" options="{'no_create': True}"/>
+                            <field name="lead_id" readonly="not can_edit" options="{'no_create': True}"/>
+                            <field name="partner_id" invisible="not partner_id" options="{'no_open': True}"/>
+                            <field name="approver_id" invisible="not approver_id" widget="many2one_avatar_user"/>
+                            <field name="approval_date" invisible="not approval_date"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Datos">
+                            <field name="partner_name" readonly="not can_edit"
+                                   placeholder="Razón social, o nombre de la persona o dirección"/>
+                            <field name="vat" readonly="not can_edit" invisible="request_type != 'new_customer'"/>
+                            <field name="contact_name" readonly="not can_edit"
+                                   invisible="request_type != 'new_customer' or not is_company"/>
+                            <field name="email" widget="email" readonly="not can_edit"/>
+                            <field name="invoice_email" widget="email" readonly="not can_edit"
+                                   invisible="request_type != 'new_customer'"/>
+                            <field name="phone" widget="phone" readonly="not can_edit"/>
+                            <field name="mobile" widget="phone" readonly="not can_edit"/>
+                            <field name="website" widget="url" readonly="not can_edit"
+                                   invisible="request_type != 'new_customer'"/>
+                            <field name="payment_term_id" readonly="not can_edit"
+                                   invisible="request_type != 'new_customer'"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                        </group>
+                        <group string="Dirección">
+                            <field name="street" readonly="not can_edit"/>
+                            <field name="street2" readonly="not can_edit"/>
+                            <field name="zip" readonly="not can_edit"/>
+                            <field name="city" readonly="not can_edit"/>
+                            <field name="state_id" readonly="not can_edit" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="country_id" readonly="not can_edit" options="{'no_create': True, 'no_open': True}"/>
+                        </group>
+                    </group>
+                    <group string="Notas">
+                        <field name="notes" nolabel="1" colspan="2" readonly="not can_edit"
+                               placeholder="Cualquier cosa que administración deba saber"/>
+                    </group>
+                    <group string="Posibles duplicados" groups="rms_partner_request.group_partner_request_manager"
+                           invisible="state == 'draft'">
+                        <field name="duplicate_partner_ids" nolabel="1" colspan="2" readonly="1">
+                            <list>
+                                <field name="display_name" string="Contacto"/>
+                                <field name="vat"/>
+                                <field name="email"/>
+                                <field name="phone"/>
+                                <field name="city"/>
+                                <field name="user_id" string="Vendedor"/>
+                            </list>
+                        </field>
+                        <field name="link_partner_id" invisible="state != 'sent'"
+                               options="{'no_create': True}"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="rms_partner_request_view_list" model="ir.ui.view">
+        <field name="name">rms.partner.request.list</field>
+        <field name="model">rms.partner.request</field>
+        <field name="arch" type="xml">
+            <list string="Solicitudes de alta de cliente"
+                  decoration-info="state == 'sent'" decoration-danger="state == 'rejected'"
+                  decoration-muted="state == 'approved'">
+                <field name="name"/>
+                <field name="create_date" string="Fecha" widget="date"/>
+                <field name="request_type"/>
+                <field name="partner_name"/>
+                <field name="vat" optional="show"/>
+                <field name="city" optional="show"/>
+                <field name="requester_id" widget="many2one_avatar_user"/>
+                <field name="lead_id" optional="hide"/>
+                <field name="partner_id" optional="show"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+                <field name="duplicate_count" string="Duplicados" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'sent'" decoration-success="state == 'approved'"
+                       decoration-danger="state == 'rejected'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="rms_partner_request_view_search" model="ir.ui.view">
+        <field name="name">rms.partner.request.search</field>
+        <field name="model">rms.partner.request</field>
+        <field name="arch" type="xml">
+            <search string="Solicitudes de alta de cliente">
+                <field name="name" string="Solicitud"
+                       filter_domain="['|', '|', ('name', 'ilike', self), ('partner_name', 'ilike', self), ('vat', 'ilike', self)]"/>
+                <field name="requester_id"/>
+                <field name="lead_id"/>
+                <filter name="my_requests" string="Mis solicitudes" domain="[('requester_id', '=', uid)]"/>
+                <separator/>
+                <filter name="open" string="Abiertas" domain="[('state', 'in', ('draft', 'sent', 'rejected'))]"/>
+                <filter name="pending" string="Pendientes de revisar" domain="[('state', '=', 'sent')]"/>
+                <filter name="draft" string="Borradores" domain="[('state', '=', 'draft')]"/>
+                <filter name="rejected" string="Rechazadas" domain="[('state', '=', 'rejected')]"/>
+                <filter name="approved" string="Aprobadas" domain="[('state', '=', 'approved')]"/>
+                <group>
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                    <filter name="group_requester" string="Solicitante" context="{'group_by': 'requester_id'}"/>
+                    <filter name="group_type" string="Tipo" context="{'group_by': 'request_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_rms_partner_request" model="ir.actions.act_window">
+        <field name="name">Solicitudes de alta</field>
+        <field name="res_model">rms.partner.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="rms_partner_request_view_search"/>
+        <field name="context">{'search_default_open': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Pide el alta de un cliente</p>
+            <p>Rellena los datos del cliente nuevo (o de la persona o dirección nueva de un
+               cliente que ya existe) y envíala: administración la revisa y crea el contacto.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_rms_partner_request_crm" name="Solicitudes de alta"
+              parent="crm.crm_menu_sales" action="action_rms_partner_request" sequence="6"/>
+    <menuitem id="menu_rms_partner_request_sale" name="Solicitudes de alta"
+              parent="sale.sale_order_menu" action="action_rms_partner_request" sequence="45"/>
+</odoo>

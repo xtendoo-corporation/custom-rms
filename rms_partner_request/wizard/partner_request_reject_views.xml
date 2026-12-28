@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rms_partner_request_reject_view_form" model="ir.ui.view">
+        <field name="name">rms.partner.request.reject.form</field>
+        <field name="model">rms.partner.request.reject</field>
+        <field name="arch" type="xml">
+            <form string="Rechazar solicitud">
+                <group>
+                    <field name="request_id" invisible="1"/>
+                    <field name="reason" placeholder="Explica al comercial qué falta o por qué no se da de alta"/>
+                </group>
+                <footer>
+                    <button name="action_confirm" string="Rechazar" type="object" class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancelar" class="btn-secondary" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

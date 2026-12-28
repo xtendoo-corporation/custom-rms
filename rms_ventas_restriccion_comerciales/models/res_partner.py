@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
-from .restrictions import own_customers_domain
+from .restrictions import CREATE_CONTACTS_ERROR, cannot_create_contacts, own_customers_domain
 
 
 class ResPartner(models.Model):
@@ -49,3 +49,27 @@ class ResPartner(models.Model):
             return [('id', '=', 0)] if negate else []
         domain = own_customers_domain(self.env)
         return domain if (True in values) != negate else ['!'] + domain
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        # Los comerciales no dan de alta contactos (ni empresas, ni personas de
+        # contacto, ni direcciones): piden el alta a administración. Se
+        # comprueba aquí para cubrir todas las vías: app Contactos, alta rápida
+        # desde un desplegable, conversión de iniciativas, importación, correo...
+        # No hay ninguna clave de contexto que lo salte: solo sudo o el grupo.
+        if vals_list and not self.env.su and cannot_create_contacts(self.env):
+            raise AccessError(CREATE_CONTACTS_ERROR)
+        return super().create(vals_list)
+
+    @api.model
+    def _get_view(self, view_id=None, view_type='form', **options):
+        arch, view = super()._get_view(view_id, view_type, **options)
+        if view_type in ('list', 'kanban', 'form') and cannot_create_contacts(self.env):
+            # Sin botón Nuevo (ni importar o duplicar) en Contactos. La clave
+            # de caché de la vista ya distingue a estos usuarios (models/base.py).
+            arch.set('create', '0')
+            if view_type == 'form':
+                arch.set('duplicate', '0')
+            else:
+                arch.set('import', '0')
+        return arch, view

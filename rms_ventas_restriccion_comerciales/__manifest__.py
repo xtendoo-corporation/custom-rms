@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'RMS Restricción Ficha Comerciales',
-    'version': '19.0.1.13.0',
+    'version': '19.0.1.14.0',
     'category': 'Sales',
-    'summary': 'Comerciales ven listados pero no pueden abrir fichas de cliente/producto, cambiar listas de precios ni precios, descuentos e impuestos; solo presupuestan y crean oportunidades a sus propios clientes; los Product Managers ven en solo lectura los clientes de oportunidades abiertas con productos de sus categorías',
+    'summary': 'Comerciales ven listados pero no pueden abrir fichas de cliente/producto, cambiar listas de precios ni precios, descuentos e impuestos; solo presupuestan y crean oportunidades a sus propios clientes; no crean contactos (piden el alta); los Product Managers ven en solo lectura los clientes de oportunidades abiertas con productos de sus categorías',
     'author': 'Custom RMS',
     'depends': ['base', 'contacts', 'product', 'sale', 'crm', 'sale_crm', 'rms_sale_category_product_manager'],
     'data': [

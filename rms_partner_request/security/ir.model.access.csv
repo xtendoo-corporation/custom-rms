@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_rms_partner_request_salesman,rms.partner.request vendedor,model_rms_partner_request,sales_team.group_sale_salesman,1,1,1,0
+access_rms_partner_request_comerciales,rms.partner.request comerciales,model_rms_partner_request,custom.comerciales,1,1,1,0
+access_rms_partner_request_manager,rms.partner.request gestor,model_rms_partner_request,group_partner_request_manager,1,1,1,1
+access_rms_partner_request_reject_manager,rms.partner.request.reject gestor,model_rms_partner_request_reject,group_partner_request_manager,1,1,1,1
