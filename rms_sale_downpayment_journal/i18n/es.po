@@ -1,0 +1,86 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* rms_sale_downpayment_journal
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 19.0\n"
+"Report-Msgid-Bugs-To: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model,name:rms_sale_downpayment_journal.model_res_company
+msgid "Companies"
+msgstr "Empresas"
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model,name:rms_sale_downpayment_journal.model_res_config_settings
+msgid "Config Settings"
+msgstr "Ajustes de configuración"
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_res_company__display_name
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_res_config_settings__display_name
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_sale_advance_payment_inv__display_name
+msgid "Display Name"
+msgstr "Nombre para mostrar"
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_res_company__downpayment_journal_id
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_res_config_settings__downpayment_journal_id
+msgid "Down Payment Journal"
+msgstr "Diario de facturas de anticipo"
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_res_company__id
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_res_config_settings__id
+#: model:ir.model.fields,field_description:rms_sale_downpayment_journal.field_sale_advance_payment_inv__id
+msgid "ID"
+msgstr ""
+
+#. module: rms_sale_downpayment_journal
+#. odoo-python
+#: code:addons/rms_sale_downpayment_journal/wizards/sale_make_invoice_advance.py:0
+msgid ""
+"No down payment journal is configured for %(company)s. Set it in Sales > "
+"Configuration > Settings > Invoicing > Down Payment Journal."
+msgstr ""
+"No hay ningún diario de facturas de anticipo configurado para %(company)s. "
+"Configúrelo en Ventas > Configuración > Ajustes > Facturación > Diario de "
+"facturas de anticipo."
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model,name:rms_sale_downpayment_journal.model_sale_advance_payment_inv
+msgid "Sales Advance Payment Invoice"
+msgstr "Factura de anticipo de ventas"
+
+#. module: rms_sale_downpayment_journal
+#: model_terms:ir.ui.view,arch_db:rms_sale_downpayment_journal.res_config_settings_view_form
+msgid "Sales journal used for down payment invoices"
+msgstr "Diario de ventas para las facturas de anticipo"
+
+#. module: rms_sale_downpayment_journal
+#: model:ir.model.fields,help:rms_sale_downpayment_journal.field_res_company__downpayment_journal_id
+#: model:ir.model.fields,help:rms_sale_downpayment_journal.field_res_config_settings__downpayment_journal_id
+msgid ""
+"Sales journal used for the down payment invoices created from sales orders "
+"of this company."
+msgstr ""
+"Diario de ventas en el que se crean las facturas de anticipo de los pedidos "
+"de venta de esta empresa."
+
+#. module: rms_sale_downpayment_journal
+#. odoo-python
+#: code:addons/rms_sale_downpayment_journal/models/res_company.py:0
+msgid ""
+"The down payment journal of %(company)s must be a sales journal of that same"
+" company."
+msgstr ""
+"El diario de facturas de anticipo de %(company)s debe ser un diario de "
+"ventas de esa misma empresa."

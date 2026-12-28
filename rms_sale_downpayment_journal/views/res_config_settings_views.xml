@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Copyright 2026 Xtendoo
+     License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.sale.downpayment.journal</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="sale.res_config_settings_view_form" />
+        <field name="arch" type="xml">
+            <xpath
+                expr="//block[@name='invoicing_setting_container']"
+                position="inside"
+            >
+                <setting
+                    id="rms_sale_downpayment_journal"
+                    company_dependent="1"
+                    help="Sales journal used for down payment invoices"
+                >
+                    <field
+                        name="downpayment_journal_id"
+                        domain="[('type', '=', 'sale'), ('company_id', '=', company_id)]"
+                        options="{'no_create': True}"
+                    />
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>
