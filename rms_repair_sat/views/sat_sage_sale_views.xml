@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_repair_order_form_sage_sale" model="ir.ui.view">
+        <field name="name">repair.order.form.rms.sage.sale</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="view_repair_order_form_sat"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='rms_warranty_source']" position="after">
+                <field name="rms_sale_origin" invisible="not rms_sale_date"/>
+                <field name="rms_sale_partner_name" invisible="not rms_sale_partner_name"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Nº de serie: venta en Sage -->
+    <record id="view_stock_lot_form_rms_sage_sale" model="ir.ui.view">
+        <field name="name">stock.lot.form.rms.sage.sale</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='main_group']" position="after">
+                <field name="rms_can_edit_sage_sale" invisible="1"/>
+                <group name="rms_sage_sale" string="Venta en Sage"
+                       invisible="not rms_sage_sale_date and not rms_can_edit_sage_sale">
+                    <group>
+                        <field name="rms_sage_sale_date" readonly="not rms_can_edit_sage_sale"/>
+                        <field name="rms_sage_partner_id" readonly="not rms_can_edit_sage_sale"/>
+                        <field name="rms_sage_partner_name" readonly="not rms_can_edit_sage_sale"
+                               invisible="rms_sage_partner_id and not rms_can_edit_sage_sale"/>
+                    </group>
+                    <group>
+                        <field name="rms_sage_invoice_ref" readonly="not rms_can_edit_sage_sale"/>
+                        <field name="rms_sage_invoice_date" readonly="not rms_can_edit_sage_sale"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>
