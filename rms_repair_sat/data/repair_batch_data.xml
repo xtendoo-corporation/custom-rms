@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="seq_rms_repair_batch" model="ir.sequence">
+        <field name="name">Entrada SAT agrupada</field>
+        <field name="code">rms.repair.batch</field>
+        <field name="prefix">SATG/%(year)s/</field>
+        <field name="padding">4</field>
+        <field name="company_id" eval="False"/>
+    </record>
+
+    <template id="report_batch_receipt_document">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout" t-lang="o.partner_id.lang">
+                    <div class="page">
+                        <style>#rms_batch_entry p, #rms_sat_conditions p { margin: 0 0 1px !important; } #rms_batch_entry { font-size: 9.5pt; line-height: 1.2; }</style>
+                        <h2>Resguardo de entrada <span t-field="o.name"/></h2>
+                        <div id="rms_batch_entry" class="row mb-2">
+                            <div class="col-6">
+                                <p><strong>Cliente:</strong> <span t-field="o.partner_id"/></p>
+                                <p><strong>Contacto:</strong> <span t-field="o.rms_contact_id"/></p>
+                                <p t-if="o.rms_contact_id.phone"><strong>Teléfono:</strong> <span t-field="o.rms_contact_id.phone"/></p>
+                                <p t-if="o.rms_contact_id.email"><strong>Correo:</strong> <span t-field="o.rms_contact_id.email"/></p>
+                                <p><strong>Sede:</strong> <span t-field="o.rms_site"/></p>
+                                <p><strong>Fecha:</strong> <span t-field="o.date"/></p>
+                            </div>
+                            <div class="col-6">
+                                <p><strong>Forma de entrada:</strong> <span t-field="o.rms_entry_way"/></p>
+                                <p t-if="o.rms_tracking_ref"><strong>Nº de envío:</strong> <span t-field="o.rms_tracking_ref"/></p>
+                                <p><strong>Propiedad:</strong> <span t-field="o.rms_owner_type"/></p>
+                                <p><strong>Recibido por:</strong> <span t-field="o.user_id"/></p>
+                                <p><strong>Accesorios:</strong> <t t-esc="', '.join(o.rms_accessory_ids.mapped('name'))"/></p>
+                                <p t-if="o.rms_fault"><strong>Avería:</strong> <span t-field="o.rms_fault"/></p>
+                            </div>
+                        </div>
+                        <t t-set="repairs" t-value="o._rms_receipt_repairs()"/>
+                        <p><strong>Equipos recibidos:</strong> <t t-esc="len(repairs)"/></p>
+                        <table class="table table-sm o_main_table" style="font-size:9pt;">
+                            <thead>
+                                <tr><th>#</th><th>Reparación</th><th>Equipo</th><th>Nº de serie</th><th>Garantía hasta</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="repairs" t-as="r">
+                                    <td><t t-esc="r_index + 1"/></td>
+                                    <td><span t-field="r.name"/></td>
+                                    <td><span t-field="r.product_id"/></td>
+                                    <td><t t-esc="r.lot_id.name or r.rms_serial_in or ''"/></td>
+                                    <td><span t-if="r.rms_warranty_end" t-field="r.rms_warranty_end"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div id="rms_sat_conditions" style="font-size:8pt;line-height:1.05;margin-top:3mm;">
+                            <strong>Condiciones del servicio técnico</strong>
+                            <div t-out="o._rms_receipt_terms()"/>
+                            <div t-if="o.rms_entry_way == 'hand'" class="row" style="margin-top:4mm;min-height:12mm;">
+                                <div class="col-6">Firma del cliente: _______________________</div>
+                                <div class="col-6">Firma RMS: _______________________</div>
+                            </div>
+                            <p t-else="" style="margin-top:3mm !important;">Equipos recibidos por transporte el <span t-field="o.date"/>. Este documento es su acuse de recibo.</p>
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+    <record id="action_report_batch_receipt" model="ir.actions.report">
+        <field name="name">Resguardo de entrada agrupada</field>
+        <field name="model">rms.repair.batch</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">rms_repair_sat.report_batch_receipt_document</field>
+        <field name="print_report_name">'Resguardo %s' % object.name.replace('/', '-')</field>
+        <field name="binding_model_id" ref="model_rms_repair_batch"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <record id="mail_template_sat_batch_receipt" model="mail.template">
+        <field name="name">SAT: acuse de recibo de entrada agrupada</field>
+        <field name="model_id" ref="model_rms_repair_batch"/>
+        <field name="subject">SAT: acuse de recibo - {{ object.name }}</field>
+        <field name="email_to">{{ object.rms_contact_id.email or object.partner_id.email or '' }}</field>
+        <field name="report_template_ids" eval="[Command.link(ref('rms_repair_sat.action_report_batch_receipt'))]"/>
+        <field name="auto_delete" eval="False"/>
+        <field name="body_html" type="html">
+            <div>
+                <p>Hemos recibido sus equipos.</p>
+                <p>Referencia: <t t-out="object.name"/><br/>
+                   Equipos: <t t-out="len(object._rms_receipt_repairs())"/><br/>
+                   Fecha de entrada: <t t-out="format_date(object.date)"/></p>
+                <p>Adjuntamos el resguardo con la lista de equipos. Le avisaremos con el diagnóstico.</p>
+            </div>
+        </field>
+    </record>
+</odoo>

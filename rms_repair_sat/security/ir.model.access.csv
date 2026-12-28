@@ -35,3 +35,8 @@ access_sat_waiver_wizard_sales,rms.sat.waiver.wizard sales,model_rms_sat_waiver_
 access_warranty_spare_sales,rms.warranty.spare sales,model_rms_warranty_spare,custom.comerciales,1,0,0,0
 access_waiver_approver_spare,rms.warranty.spare approver,model_rms_warranty_spare,rms_repair_sat.group_sat_waiver_approver,1,0,0,0
 access_waiver_approver_repair,repair.order approver,repair.model_repair_order,rms_repair_sat.group_sat_waiver_approver,1,0,0,0
+access_rms_repair_batch_warehouse,rms.repair.batch almacén SAT,model_rms_repair_batch,rms_repair_sat.group_sat_warehouse,1,1,1,0
+access_rms_repair_batch_manager,rms.repair.batch responsable SAT,model_rms_repair_batch,rms_repair_sat.group_sat_manager,1,1,1,1
+access_rms_repair_batch_commercial,rms.repair.batch comercial (solo lectura),model_rms_repair_batch,custom.comerciales,1,0,0,0
+access_rms_repair_batch_add_wizard,rms.repair.batch.add.wizard,model_rms_repair_batch_add_wizard,rms_repair_sat.group_sat_warehouse,1,1,1,1
+access_rms_repair_batch_add_line,rms.repair.batch.add.line,model_rms_repair_batch_add_line,rms_repair_sat.group_sat_warehouse,1,1,1,1

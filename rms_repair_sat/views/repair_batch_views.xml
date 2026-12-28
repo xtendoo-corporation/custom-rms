@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_rms_repair_batch_form" model="ir.ui.view">
+        <field name="name">rms.repair.batch.form</field>
+        <field name="model">rms.repair.batch</field>
+        <field name="arch" type="xml">
+            <form string="Entrada SAT agrupada">
+                <header>
+                    <button name="action_add_equipment" type="object" string="Añadir equipos" class="oe_highlight"
+                            groups="rms_repair_sat.group_sat_warehouse"/>
+                    <button name="action_register_entry" type="object" string="Registrar entrada de todos"
+                            invisible="not pending_entry_count" groups="rms_repair_sat.group_sat_warehouse"
+                            confirm="Se registra la entrada en el SAT de todos los equipos pendientes. ¿Seguir?"/>
+                    <button name="action_print_receipt" type="object" string="Resguardo"
+                            invisible="not repair_count" groups="rms_repair_sat.group_sat_warehouse"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_repairs" type="object" class="oe_stat_button" icon="fa-wrench">
+                            <field name="repair_count" widget="statinfo" string="Equipos"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group string="Entrada">
+                            <field name="partner_id" required="rms_owner_type == 'customer'"/>
+                            <field name="rms_contact_id" domain="[('id', 'child_of', partner_id)] if partner_id else []"/>
+                            <field name="rms_site"/>
+                            <field name="rms_owner_type"/>
+                            <field name="rms_entry_way"/>
+                            <field name="rms_tracking_ref" invisible="rms_entry_way != 'courier'"/>
+                            <field name="date"/>
+                            <field name="user_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                        <group string="Situación">
+                            <field name="pending_entry_count"/>
+                            <field name="in_sat_count"/>
+                            <field name="ready_count"/>
+                            <field name="delivered_count"/>
+                            <field name="warranty_count"/>
+                            <field name="stage_summary"/>
+                            <field name="photo_count"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="rms_fault"/>
+                        <field name="rms_accessory_ids" widget="many2many_tags"/>
+                        <field name="note"/>
+                    </group>
+                    <div class="text-muted mb-2">Las fotos del conjunto se adjuntan aquí, en el chatter, y valen para todos los equipos.</div>
+                    <field name="repair_ids" readonly="1">
+                        <list decoration-danger="rms_late" decoration-muted="rms_stage in ('delivered', 'cancel')">
+                            <field name="name"/>
+                            <field name="product_id"/>
+                            <field name="lot_id"/>
+                            <field name="rms_serial_in" optional="hide"/>
+                            <field name="rms_stage"/>
+                            <field name="rms_in_sat" optional="show"/>
+                            <field name="under_warranty"/>
+                            <field name="rms_warranty_end" optional="show"/>
+                            <field name="rms_currency_id" column_invisible="1"/>
+                            <field name="rms_quote_amount" optional="show"/>
+                            <field name="user_id" optional="show"/>
+                            <field name="rms_late" column_invisible="1"/>
+                        </list>
+                    </field>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_rms_repair_batch_list" model="ir.ui.view">
+        <field name="name">rms.repair.batch.list</field>
+        <field name="model">rms.repair.batch</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="date"/>
+                <field name="partner_id"/>
+                <field name="rms_site"/>
+                <field name="repair_count"/>
+                <field name="pending_entry_count" optional="show"/>
+                <field name="in_sat_count" optional="show"/>
+                <field name="ready_count" optional="show"/>
+                <field name="delivered_count" optional="show"/>
+                <field name="stage_summary" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_rms_repair_batch_search" model="ir.ui.view">
+        <field name="name">rms.repair.batch.search</field>
+        <field name="model">rms.repair.batch</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="partner_id"/>
+                <field name="repair_ids" string="Nº de serie" filter_domain="['|', ('repair_ids.lot_id.name', 'ilike', self), ('repair_ids.rms_serial_in', 'ilike', self)]"/>
+                <filter name="open" string="Con equipos en el SAT" domain="[('repair_ids.rms_in_sat', '=', True)]"/>
+                <filter name="madrid" string="Madrid" domain="[('rms_site', '=', 'madrid')]"/>
+                <filter name="sevilla" string="Sevilla" domain="[('rms_site', '=', 'sevilla')]"/>
+                <filter name="group_partner" string="Cliente" context="{'group_by': 'partner_id'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_rms_repair_batch" model="ir.actions.act_window">
+        <field name="name">Entradas agrupadas</field>
+        <field name="res_model">rms.repair.batch</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Registra muchos equipos de un cliente bajo una sola referencia</p>
+            <p>Crea la entrada, pulsa «Añadir equipos» y pega o lee con la pistola los nº de serie.
+               Cada equipo queda como una reparación propia, visible desde aquí.</p>
+        </field>
+    </record>
+
+    <record id="view_rms_repair_batch_add_wizard" model="ir.ui.view">
+        <field name="name">rms.repair.batch.add.wizard.form</field>
+        <field name="model">rms.repair.batch.add.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Añadir equipos">
+                <group>
+                    <field name="batch_id"/>
+                    <field name="mode" widget="radio"/>
+                </group>
+                <group invisible="mode != 'one'">
+                    <field name="product_id" required="mode == 'one'"/>
+                    <field name="product_tracked" invisible="1"/>
+                    <field name="serials" invisible="not product_tracked"
+                           placeholder="Un nº de serie por línea (pégalos o léelos con la pistola)"/>
+                    <field name="quantity" invisible="not product_id or product_tracked"/>
+                </group>
+                <field name="line_ids" invisible="mode != 'lines'">
+                    <list editable="bottom">
+                        <field name="product_id"/>
+                        <field name="serial"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_confirm" type="object" string="Añadir" class="btn-primary"/>
+                    <button special="cancel" string="Cancelar"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Reparación: enlace al lote, columna, filtro y agrupación -->
+    <record id="view_repair_order_form_batch" model="ir.ui.view">
+        <field name="name">repair.order.form.rms.batch</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="view_repair_order_form_sat"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='rms_site']" position="before">
+                <field name="rms_batch_id" invisible="not rms_batch_id" readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_repair_order_list_batch" model="ir.ui.view">
+        <field name="name">repair.order.list.rms.batch</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="view_repair_order_list_sat"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="rms_batch_id" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_repair_order_kanban_batch" model="ir.ui.view">
+        <field name="name">repair.order.kanban.rms.batch</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="view_repair_order_kanban_sat"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <div t-if="record.rms_batch_id.raw_value" class="small text-muted">Lote <field name="rms_batch_id"/></div>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_repair_order_search_batch" model="ir.ui.view">
+        <field name="name">repair.order.search.rms.batch</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="view_repair_order_search_sat"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='rms_group_stage']" position="after">
+                <field name="rms_batch_id"/>
+                <filter name="rms_in_batch" string="De una entrada agrupada" domain="[('rms_batch_id', '!=', False)]"/>
+                <filter name="rms_group_batch" string="Entrada agrupada" context="{'group_by': 'rms_batch_id'}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Cliente: botón a sus entradas agrupadas -->
+    <record id="view_partner_form_rms_repair_batch" model="ir.ui.view">
+        <field name="name">res.partner.form.rms.repair.batch</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <div name="button_box" position="inside">
+                <button name="action_rms_open_repair_batches" type="object" class="oe_stat_button" icon="fa-wrench"
+                        invisible="not rms_repair_batch_count" groups="rms_repair_sat.group_sat_warehouse">
+                    <field name="rms_repair_batch_count" widget="statinfo" string="Entradas SAT agrupadas"/>
+                </button>
+            </div>
+        </field>
+    </record>
+
+    <menuitem id="menu_rms_sat_batches" name="Entradas agrupadas" parent="repair.menu_repair_order" sequence="15"
+              action="action_rms_repair_batch" groups="rms_repair_sat.group_sat_warehouse"/>
+</odoo>

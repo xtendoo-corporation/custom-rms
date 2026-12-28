@@ -8,3 +8,4 @@ from . import factory_v4
 
 from . import factory_shipment
 from . import sat_waiver
+from . import batch_add

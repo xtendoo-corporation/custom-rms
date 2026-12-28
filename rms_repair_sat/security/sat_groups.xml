@@ -60,4 +60,22 @@
         <field name="groups" eval="[Command.link(ref('custom.comerciales'))]"/>
         <field name="domain_force">['|', '|', ('partner_id.user_id', '=', user.id), ('partner_id.commercial_partner_id.user_id', '=', user.id), ('partner_id.commercial_partner_id.user_id', 'in', user.rms_shared_customer_user_ids.ids)]</field>
     </record>
+    <record id="rule_sat_commercial_batch" model="ir.rule">
+        <field name="name">SAT: entradas agrupadas de clientes visibles del comercial</field>
+        <field name="model_id" ref="model_rms_repair_batch"/>
+        <field name="groups" eval="[Command.link(ref('custom.comerciales'))]"/>
+        <field name="domain_force">['|', '|', ('partner_id.user_id', '=', user.id), ('partner_id.commercial_partner_id.user_id', '=', user.id), ('partner_id.commercial_partner_id.user_id', 'in', user.rms_shared_customer_user_ids.ids)]</field>
+    </record>
+    <record id="rule_sat_staff_batch" model="ir.rule">
+        <field name="name">SAT: entradas agrupadas del personal</field>
+        <field name="model_id" ref="model_rms_repair_batch"/>
+        <field name="groups" eval="[Command.link(ref('group_sat_warehouse'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <record id="rule_rms_repair_batch_company" model="ir.rule">
+        <field name="name">Entradas SAT agrupadas: multiempresa</field>
+        <field name="model_id" ref="model_rms_repair_batch"/>
+        <field name="global" eval="True"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>
