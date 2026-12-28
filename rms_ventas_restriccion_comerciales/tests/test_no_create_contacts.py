@@ -75,6 +75,16 @@ class TestNoCreateContacts(TransactionCase):
             ).create({'name': 'Nuevo'}))
         self.assertFalse(self.env['res.partner'].search([('name', 'in', ('Nuevo', 'Nuevo 1', 'Alta rápida'))]))
 
+    def test_no_restriction_without_group_record(self):
+        # Base con el código nuevo pero sin actualizar el módulo (producción
+        # tras reiniciar): el grupo no existe y no se restringe nada.
+        self.env['ir.model.data'].search([
+            ('module', '=', CREATE_GROUP.split('.')[0]), ('name', '=', CREATE_GROUP.split('.')[1]),
+        ]).unlink()
+        self.env.registry.clear_cache()
+        partner = self.env['res.partner'].with_user(self.user).create({'name': 'Sin grupo', 'user_id': self.user.id})
+        self.assertTrue(partner)
+
     def test_comercial_cannot_create_child_of_own_customer(self):
         Partner = self.env['res.partner'].with_user(self.user)
         for child_type in ('contact', 'invoice', 'delivery'):

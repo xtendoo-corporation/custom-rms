@@ -45,7 +45,12 @@ def own_customers_domain(env):
 
 def cannot_create_contacts(env):
     """El usuario es comercial y no puede crear contactos (ni empresas, ni
-    personas de contacto, ni direcciones): los pide con una solicitud de alta."""
+    personas de contacto, ni direcciones): los pide con una solicitud de alta.
+    Si el grupo «Puede crear contactos» aún no existe en la base (código nuevo
+    cargado sin actualizar el módulo, p. ej. producción al reiniciar tras
+    instalarlo solo en el sandbox), no se restringe nada."""
+    if not env.ref(GROUP_CREATE_CONTACTS, raise_if_not_found=False):
+        return False
     return _is_restricted(env, GROUP_CREATE_CONTACTS)
 
 
