@@ -10,6 +10,16 @@ GROUP_ALL_CUSTOMERS = 'rms_ventas_restriccion_comerciales.group_comerciales_all_
 GROUP_CREATE_CONTACTS = 'rms_ventas_restriccion_comerciales.group_comerciales_create_contacts'
 
 CREATE_CONTACTS_ERROR = 'No puedes crear contactos. Pide el alta con una Solicitud de alta de cliente.'
+FISCAL_DATA_ERROR = ('Los datos fiscales de un cliente (razón social, NIF, tipo y dirección fiscal) '
+                     'solo los cambia Administración.')
+DETACH_CONTACT_ERROR = ('Separar una persona o dirección de su cliente la convierte en un cliente nuevo: '
+                        'solo lo puede hacer Administración.')
+
+# Datos fiscales de un cliente: solo los cambia quien puede crear contactos.
+FISCAL_FIELDS = (
+    'name', 'vat', 'is_company', 'company_type',
+    'street', 'street2', 'zip', 'city', 'state_id', 'country_id',
+)
 
 
 def _is_restricted(env, allowed_group):
@@ -44,14 +54,38 @@ def own_customers_domain(env):
 
 
 def cannot_create_contacts(env):
-    """El usuario es comercial y no puede crear contactos (ni empresas, ni
-    personas de contacto, ni direcciones): los pide con una solicitud de alta.
-    Si el grupo «Puede crear contactos» aún no existe en la base (código nuevo
-    cargado sin actualizar el módulo, p. ej. producción al reiniciar tras
-    instalarlo solo en el sandbox), no se restringe nada."""
-    if not env.ref(GROUP_CREATE_CONTACTS, raise_if_not_found=False):
+    """El usuario no puede crear contactos (ni empresas, ni personas de
+    contacto, ni direcciones): los pide con una solicitud de alta.
+
+    Solo da de alta contactos Administración (decisión de Dirección del
+    29/12/2026): cualquier usuario interno sin el grupo «Puede crear
+    contactos» (lo tienen Administración y los gestores de solicitudes de
+    alta) ni administrador de Odoo. El código del sistema (sudo) y los usuarios
+    portal o públicos, que no crean contactos directamente, no se limitan.
+    Si el grupo aún no existe en la base (código nuevo cargado sin actualizar
+    el módulo), no se restringe nada."""
+    if env.su or not env.ref(GROUP_CREATE_CONTACTS, raise_if_not_found=False):
         return False
-    return _is_restricted(env, GROUP_CREATE_CONTACTS)
+    user = env.user
+    if not user._is_internal():
+        return False
+    return not (user.has_group(GROUP_CREATE_CONTACTS) or user.has_group('base.group_system'))
+
+
+def changed_fiscal_fields(partners, vals):
+    """Datos fiscales (razón social, NIF, tipo y dirección fiscal) que `vals`
+    cambia en algún cliente de `partners` (contactos sin empresa padre). Las
+    personas y direcciones de un cliente no cuentan: Odoo les copia esos datos
+    del cliente."""
+    names = [name for name in FISCAL_FIELDS if name in vals and name in partners._fields]
+    changed = []
+    for partner in partners.filtered(lambda p: not p.parent_id):
+        for name in names:
+            old = partner[name]
+            old = old.id if hasattr(old, '_name') else old
+            if (old or False) != (vals[name] or False) and name not in changed:
+                changed.append(name)
+    return changed
 
 
 def hide_pricelists(env):

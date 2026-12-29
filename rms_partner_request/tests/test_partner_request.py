@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase, new_test_user
@@ -38,10 +40,12 @@ class TestPartnerRequest(TransactionCase):
                 'name': 'Sevilla prueba', 'code': 'SEP', 'country_id': cls.spain.id,
             })
         cls.Request = cls.env['rms.partner.request']
+        cls.pricelist = cls.env['product.pricelist'].create({'name': 'Touring prueba solicitudes'})
 
     def _values(self, **extra):
         values = {
-            'request_type': 'new_customer', 'is_company': True,
+            'request_type': 'new_customer', 'customer_type': 'company',
+            'pricelist_id': self.pricelist.id,
             'partner_name': 'Sonido Giralda S.L.', 'vat': VAT,
             'street': 'Calle Sierpes 1', 'zip': '41004', 'city': 'Sevilla',
             'state_id': self.state.id, 'country_id': self.spain.id,
@@ -81,6 +85,9 @@ class TestPartnerRequest(TransactionCase):
             self.assertEqual(form.email, 'info@sonidogiralda.example.com')
             self.assertEqual(form.city, 'Sevilla')
             self.assertEqual(form.lead_id, lead)
+            self.assertEqual(form.customer_type, 'company')
+            self.assertEqual(form.user_id, self.comercial)
+            form.pricelist_id = self.pricelist
             form.vat = VAT
             form.invoice_email = 'facturas@sonidogiralda.example.com'
             form.mobile = '+34 600 000 000'
@@ -92,8 +99,9 @@ class TestPartnerRequest(TransactionCase):
 
         request.action_send()
         self.assertEqual(request.state, 'sent')
-        # Una actividad para cada gestor.
-        self.assertEqual(self._todo(request).user_id, self.manager | self.manager2)
+        # Una actividad para cada gestor (en una base real, toda Administración).
+        self.assertEqual(self._todo(request).user_id, request._manager_users())
+        self.assertTrue(self.manager | self.manager2 <= self._todo(request).user_id)
         # El comercial ya no puede cambiarla.
         with self.assertRaises(AccessError):
             request.write({'partner_name': 'Otro nombre'})
@@ -108,6 +116,7 @@ class TestPartnerRequest(TransactionCase):
         self.assertTrue(partner.is_company)
         self.assertEqual(partner.name, 'Sonido Giralda S.L.')
         self.assertEqual(partner.user_id, self.comercial)
+        self.assertEqual(partner.property_product_pricelist, self.pricelist)
         self.assertFalse(partner.company_id)
         self.assertEqual(partner.vat, VAT)
         self.assertEqual((partner.city, partner.zip, partner.state_id, partner.country_id),
@@ -133,24 +142,75 @@ class TestPartnerRequest(TransactionCase):
             request_manager.unlink()
 
     def test_required_fields_on_send_not_on_save(self):
+        # Para enviar basta con lo mínimo para presupuestar.
         request = self.Request.with_user(self.comercial).create({'partner_name': 'A medias'})
         self.assertEqual(request.state, 'draft')
+        self.assertEqual((request.customer_type, request.user_id), ('company', self.comercial))
         with self.assertRaises(ValidationError) as error:
             request.action_send()
         message = error.exception.args[0]
-        for label in ('NIF', 'Calle', 'Código postal', 'Población', 'Provincia', 'Correo electrónico',
-                      'Correo de facturación', 'Teléfono', 'Persona de contacto'):
+        for label in ('Tarifa', 'Correo electrónico o Teléfono o Móvil'):
             self.assertIn(label, message)
-        self.assertNotIn('Razón social', message)
+        for label in ('Razón social', 'NIF', 'Calle', 'Persona de contacto'):
+            self.assertNotIn(label, message)
         self.assertEqual(request.state, 'draft')
-        # Un particular no necesita persona de contacto.
-        request.write(self._values(is_company=False, contact_name=False, vat='A28017895'))
+        request.write({'pricelist_id': self.pricelist.id, 'phone': '+34 954 000 001'})
         request.action_send()
         self.assertEqual(request.state, 'sent')
-        request.with_user(self.manager).action_approve()
+
+        # Para aprobar, Administración tiene que completar los datos fiscales.
+        request_manager = request.with_user(self.manager)
+        with self.assertRaises(ValidationError) as error:
+            request_manager.action_approve()
+        for label in ('NIF', 'Calle', 'Código postal', 'Población', 'Provincia'):
+            self.assertIn(label, error.exception.args[0])
+        self.assertEqual(request.state, 'sent')
+        request_manager.write({
+            'customer_type': 'individual', 'vat': 'A28017895', 'street': 'Calle Feria 2', 'zip': '41003',
+            'city': 'Sevilla', 'state_id': self.state.id, 'country_id': self.spain.id,
+        })
+        request_manager.action_approve()
         partner = request.partner_id.sudo()
         self.assertFalse(partner.is_company)
         self.assertFalse(partner.child_ids.filtered(lambda p: p.type == 'contact'))
+
+    def test_public_administration_needs_dir3_on_approve(self):
+        request = self._request(customer_type='public', partner_name='Ayuntamiento de Prueba')
+        self.assertTrue(request.is_company)
+        request.action_send()
+        with self.assertRaises(ValidationError) as error:
+            request.with_user(self.manager).action_approve()
+        self.assertIn('Oficina contable', error.exception.args[0])
+        request.with_user(self.manager).write({
+            'dir3_oficina_contable': 'L01410917', 'dir3_organo_gestor': 'L01410917',
+            'dir3_unidad_tramitadora': 'L01410917',
+        })
+        request.with_user(self.manager).action_approve()
+        self.assertTrue(request.partner_id.sudo().is_company)
+
+    def test_full_ficha_data_goes_to_the_customer(self):
+        tag = self.env['res.partner.category'].create({'name': 'Touring'})
+        term = self.env['account.payment.term'].create({'name': '30 días prueba'})
+        request = self._request(
+            trade_name='Giralda Sound', activity='rental', requires_po=True,
+            payment_method='sepa', iban='ES9121000418450200051332', iban_holder='Sonido Giralda S.L.',
+            delivery_street='Muelle 3', delivery_city='Dos Hermanas', delivery_hours='8 a 14 h',
+            category_ids=[(6, 0, tag.ids)], origin='Feria',
+            contact_ids=[(0, 0, {'role': 'technical', 'name': 'Pepe Técnico', 'phone': '600111222'})],
+        )
+        request.action_send()
+        request.with_user(self.manager).write({'payment_term_id': term.id})
+        request.with_user(self.manager).action_approve()
+        partner = request.partner_id.sudo()
+        self.assertEqual(partner.category_id, tag)
+        self.assertEqual(partner.property_payment_term_id, term)
+        children = partner.child_ids
+        self.assertEqual(children.filtered(lambda c: c.name == 'Pepe Técnico').function, 'Técnico')
+        delivery = children.filtered(lambda c: c.type == 'delivery')
+        self.assertEqual((delivery.street, delivery.city), ('Muelle 3', 'Dos Hermanas'))
+        self.assertEqual(partner.bank_ids.sanitized_acc_number, 'ES9121000418450200051332')
+        for text in ('Giralda Sound', 'Empresa de alquiler', 'Exige número de pedido', '8 a 14 h', 'Feria'):
+            self.assertIn(text, str(partner.comment))
 
     def test_new_child_of_existing_customer(self):
         parent = self.env['res.partner'].create({
@@ -165,23 +225,38 @@ class TestPartnerRequest(TransactionCase):
         self.assertIn('Correo electrónico o Teléfono', error.exception.args[0])
         self.assertIn('Calle', error.exception.args[0])
         self.assertNotIn('NIF', error.exception.args[0])
+        self.assertNotIn('Tarifa', error.exception.args[0])
         request.write({
             'phone': '+34 955 000 000', 'street': 'Polígono 3', 'zip': '41700', 'city': 'Dos Hermanas',
             'state_id': self.state.id, 'country_id': self.spain.id,
         })
+        # Una dirección de entrega se crea al enviar, sin pasar por Administración.
         request.action_send()
-        request.with_user(self.manager).action_approve()
+        self.assertEqual(request.state, 'approved')
+        self.assertFalse(self._todo(request))
         child = request.partner_id.sudo()
         self.assertEqual((child.parent_id, child.type, child.city), (parent, 'delivery', 'Dos Hermanas'))
         self.assertEqual(child.user_id, self.comercial)
-        # Una persona de contacto no necesita dirección.
+        # Una persona de contacto tampoco espera, ni necesita dirección.
         request = self.Request.with_user(self.comercial).create({
             'request_type': 'new_child', 'parent_id': parent.id, 'child_type': 'contact',
             'partner_name': 'Técnico nuevo', 'email': 'tecnico@existente.example.com',
         })
         request.action_send()
-        request.with_user(self.manager).action_approve()
+        self.assertEqual(request.state, 'approved')
         self.assertEqual(request.partner_id.sudo().parent_id, parent)
+        # Una dirección de facturación sí la aprueba Administración.
+        request = self.Request.with_user(self.comercial).create({
+            'request_type': 'new_child', 'parent_id': parent.id, 'child_type': 'invoice',
+            'partner_name': 'Facturación central', 'email': 'facturas@existente.example.com',
+            'street': 'Calle Central 1', 'zip': '41001', 'city': 'Sevilla',
+            'state_id': self.state.id, 'country_id': self.spain.id,
+        })
+        request.action_send()
+        self.assertEqual(request.state, 'sent')
+        self.assertTrue(self.manager | self.manager2 <= self._todo(request).user_id)
+        request.with_user(self.manager).action_approve()
+        self.assertEqual(request.partner_id.sudo().type, 'invoice')
 
     def test_duplicate_warning(self):
         other_customer = self.env['res.partner'].create({
@@ -248,7 +323,7 @@ class TestPartnerRequest(TransactionCase):
         request.action_send()
         self.assertEqual(request.state, 'sent')
         self.assertFalse(request.reject_reason)
-        self.assertEqual(len(self._todo(request)), 2)
+        self.assertEqual(len(self._todo(request)), len(request._manager_users()))
 
     def test_comercial_cannot_approve_nor_see_others(self):
         request = self._request()
@@ -296,10 +371,9 @@ class TestPartnerRequest(TransactionCase):
         self.assertFalse(other_view.search([('id', '=', request.id)]))
 
     def test_send_without_managers_does_not_fail(self):
-        group = self.env.ref(MANAGER_GROUP)
-        (self.manager | self.manager2).group_ids -= group
         request = self._request()
-        request.action_send()
+        with patch.object(type(self.Request), '_manager_users', lambda self: self.env['res.users']):
+            request.action_send()
         self.assertEqual(request.state, 'sent')
         self.assertFalse(self._todo(request))
 

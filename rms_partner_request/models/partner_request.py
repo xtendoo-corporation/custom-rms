@@ -14,19 +14,57 @@ GROUP_MANAGER = 'rms_partner_request.group_partner_request_manager'
 # Datos obligatorios al ENVIAR la solicitud (el borrador se guarda incompleto).
 # Administración decide esta lista: se cambia solo aquí.
 # ---------------------------------------------------------------------------
-# Cliente nuevo.
-REQUIRED_NEW_CUSTOMER = [
-    'partner_name', 'vat', 'street', 'zip', 'city', 'state_id', 'country_id',
-    'email', 'invoice_email', 'phone',
-]
-# Cliente nuevo que además es empresa.
-REQUIRED_NEW_COMPANY = ['contact_name']
+# Cliente nuevo: lo mínimo para poder presupuestar (Dirección, 29/12/2026).
+REQUIRED_NEW_CUSTOMER = ['partner_name', 'customer_type', 'pricelist_id', 'user_id']
+# ...con al menos uno de estos datos de contacto.
+REQUIRED_NEW_CUSTOMER_ANY = ['email', 'phone', 'mobile']
+# Lo que Administración debe completar antes de APROBAR un cliente nuevo.
+REQUIRED_APPROVE_NEW_CUSTOMER = ['vat', 'street', 'zip', 'city', 'state_id', 'country_id']
+# ...y, si es una administración pública, los códigos DIR3 de FACe.
+REQUIRED_APPROVE_PUBLIC = ['dir3_oficina_contable', 'dir3_organo_gestor', 'dir3_unidad_tramitadora']
 # Persona o dirección nueva de un cliente existente.
 REQUIRED_NEW_CHILD = ['parent_id', 'child_type', 'partner_name']
 # ...con al menos uno de estos datos de contacto.
 REQUIRED_NEW_CHILD_ANY = ['email', 'phone']
 # ...y, si es una dirección (de facturación o de entrega), la dirección completa.
 REQUIRED_NEW_CHILD_ADDRESS = ['street', 'zip', 'city', 'state_id', 'country_id']
+# Personas y direcciones de entrega de un cliente existente: se crean al
+# enviar la solicitud, sin esperar a Administración. Las direcciones de
+# facturación sí las aprueba Administración.
+DIRECT_CHILD_TYPES = ('contact', 'delivery')
+
+CUSTOMER_TYPES = [
+    ('company', 'Empresa'),
+    ('freelance', 'Autónomo'),
+    ('public', 'Administración pública'),
+    ('individual', 'Particular'),
+]
+ACTIVITIES = [
+    ('venue', 'Teatro o recinto'),
+    ('rental', 'Empresa de alquiler'),
+    ('integrator', 'Integrador'),
+    ('shop', 'Tienda'),
+    ('production', 'Productora'),
+    ('other', 'Otra'),
+]
+VAT_REGIMES = [
+    ('general', 'General'),
+    ('surcharge', 'Recargo de equivalencia'),
+    ('intra', 'Operador intracomunitario (VIES)'),
+    ('exempt', 'Exento u otro'),
+]
+PAYMENT_METHODS = [
+    ('transfer', 'Transferencia'),
+    ('sepa', 'Domiciliación SEPA'),
+    ('confirming', 'Confirming'),
+    ('other', 'Otra'),
+]
+CONTACT_ROLES = [
+    ('purchase', 'Compras'),
+    ('accounting', 'Administración y pagos'),
+    ('technical', 'Técnico'),
+    ('other', 'Otro'),
+]
 
 # Campos que solo cambian los botones (o un gestor): un comercial no puede
 # escribirlos directamente.
@@ -93,7 +131,21 @@ class RmsPartnerRequest(models.Model):
     )
 
     # Datos del contacto.
-    is_company = fields.Boolean(string='Es empresa', default=True)
+    customer_type = fields.Selection(
+        CUSTOMER_TYPES, string='Tipo de cliente', default='company', tracking=True)
+    is_company = fields.Boolean(
+        string='Es empresa', compute='_compute_is_company', store=True, readonly=False)
+    user_id = fields.Many2one(
+        'res.users', string='Comercial', tracking=True, domain=[('share', '=', False)],
+        default=lambda self: self.env.user,
+        help='Vendedor del cliente. Por defecto, quien pide el alta.')
+    pricelist_id = fields.Many2one(
+        'product.pricelist', string='Tarifa', tracking=True,
+        help='Tipo de cliente a efectos de precios (Touring, Integradores…).')
+    trade_name = fields.Char(string='Nombre comercial')
+    activity = fields.Selection(ACTIVITIES, string='Actividad')
+    activity_other = fields.Char(string='Otra actividad')
+    vat_regime = fields.Selection(VAT_REGIMES, string='Régimen de IVA')
     partner_name = fields.Char(string='Razón social / Nombre', tracking=True)
     vat = fields.Char(string='NIF')
     street = fields.Char(string='Calle')
@@ -113,7 +165,41 @@ class RmsPartnerRequest(models.Model):
     mobile = fields.Char(string='Móvil')
     website = fields.Char(string='Sitio web')
     contact_name = fields.Char(string='Persona de contacto')
-    payment_term_id = fields.Many2one('account.payment.term', string='Forma de pago propuesta')
+    contact_ids = fields.One2many(
+        'rms.partner.request.contact', 'request_id', string='Otros contactos',
+        help='Compras, administración y pagos, técnico…')
+
+    # Entrega (si no es la dirección fiscal).
+    delivery_street = fields.Char(string='Dirección de entrega')
+    delivery_zip = fields.Char(string='C.P. de entrega')
+    delivery_city = fields.Char(string='Población de entrega')
+    delivery_state_id = fields.Many2one(
+        'res.country.state', string='Provincia de entrega',
+        domain="[('country_id', '=?', delivery_country_id)]")
+    delivery_country_id = fields.Many2one('res.country', string='País de entrega')
+    delivery_receiver = fields.Char(string='Persona y teléfono de recepción')
+    delivery_hours = fields.Char(string='Horario de recepción')
+    delivery_access = fields.Char(string='Condiciones de acceso', help='Muelle de carga, trampilla elevadora…')
+
+    # Facturación y pago: lo que pide el cliente; lo decide Administración.
+    requires_po = fields.Boolean(string='Exige número de pedido en la factura')
+    payment_method = fields.Selection(PAYMENT_METHODS, string='Forma de pago solicitada')
+    payment_method_other = fields.Char(string='Otra forma de pago')
+    payment_terms_requested = fields.Char(string='Plazo y días de pago solicitados')
+    iban = fields.Char(string='IBAN')
+    iban_holder = fields.Char(string='Titular de la cuenta')
+    dir3_oficina_contable = fields.Char(string='Oficina contable (DIR3)', size=10)
+    dir3_organo_gestor = fields.Char(string='Órgano gestor (DIR3)', size=10)
+    dir3_unidad_tramitadora = fields.Char(string='Unidad tramitadora (DIR3)', size=10)
+    marketing_consent = fields.Boolean(string='Acepta comunicaciones comerciales')
+
+    # Uso interno.
+    category_ids = fields.Many2many(
+        'res.partner.category', string='Etiquetas', help='Sector, marcas de interés…')
+    origin = fields.Char(string='Origen del cliente')
+    payment_term_id = fields.Many2one('account.payment.term', string='Plazo de pago')
+    credit_limit = fields.Float(string='Límite de crédito (€)')
+    fiscal_position_id = fields.Many2one('account.fiscal.position', string='Posición fiscal')
     notes = fields.Text(string='Notas')
 
     # Resolución.
@@ -167,6 +253,11 @@ class RmsPartnerRequest(models.Model):
             else:
                 request.can_edit = request.state in ('draft', 'rejected')
 
+    @api.depends('customer_type')
+    def _compute_is_company(self):
+        for request in self:
+            request.is_company = request.customer_type in ('company', 'public')
+
     # ------------------------------------------------------------------
     # Duplicados
     # ------------------------------------------------------------------
@@ -217,9 +308,10 @@ class RmsPartnerRequest(models.Model):
     # Datos obligatorios
     # ------------------------------------------------------------------
 
-    def _get_required_fields(self):
+    def _get_required_fields(self, approve=False):
         """Devuelve (campos obligatorios, grupos de «al menos uno») según el
-        tipo de solicitud. Las listas están al principio de este archivo."""
+        tipo de solicitud. Al aprobar se exige además lo que completa
+        Administración. Las listas están al principio de este archivo."""
         self.ensure_one()
         if self.request_type == 'new_child':
             required = list(REQUIRED_NEW_CHILD)
@@ -227,13 +319,15 @@ class RmsPartnerRequest(models.Model):
                 required += REQUIRED_NEW_CHILD_ADDRESS
             return required, [list(REQUIRED_NEW_CHILD_ANY)]
         required = list(REQUIRED_NEW_CUSTOMER)
-        if self.is_company:
-            required += REQUIRED_NEW_COMPANY
-        return required, []
+        if approve:
+            required += REQUIRED_APPROVE_NEW_CUSTOMER
+            if self.customer_type == 'public':
+                required += REQUIRED_APPROVE_PUBLIC
+        return required, [list(REQUIRED_NEW_CUSTOMER_ANY)]
 
-    def _check_required_fields(self):
+    def _check_required_fields(self, approve=False):
         for request in self:
-            required, any_groups = request._get_required_fields()
+            required, any_groups = request._get_required_fields(approve=approve)
 
             def label(name):
                 return request._fields[name].string
@@ -251,6 +345,12 @@ class RmsPartnerRequest(models.Model):
                 raise ValidationError(
                     'Faltan datos obligatorios en la solicitud %s:\n- %s' % (request.name, '\n- '.join(missing))
                 )
+
+    def _is_direct(self):
+        """Persona o dirección de entrega de un cliente existente: se crea al
+        enviar, sin pasar por Administración."""
+        self.ensure_one()
+        return self.request_type == 'new_child' and self.child_type in DIRECT_CHILD_TYPES
 
     # ------------------------------------------------------------------
     # ORM
@@ -316,9 +416,17 @@ class RmsPartnerRequest(models.Model):
             if request.state != 'draft':
                 raise UserError('Solo se pueden enviar solicitudes en borrador (%s).' % request.name)
         self._check_required_fields()
+        direct = self.filtered(lambda request: request._is_direct())
+        for request in direct:
+            # sudo: rms.partner.request, res.partner - una persona o dirección
+            # de entrega de un cliente existente no necesita aprobación.
+            request_su = request.sudo()
+            request_su.write({'reject_reason': False})
+            request_su._resolve(request_su._create_partner(), 'Dado de alta al enviar la solicitud: %s')
+        pending = self - direct
         # sudo: rms.partner.request - el solicitante deja de poder editarla al enviarla
-        self.sudo().write({'state': 'sent', 'reject_reason': False})
-        for request in self:
+        pending.sudo().write({'state': 'sent', 'reject_reason': False})
+        for request in pending:
             request_su = request.sudo()
             note = escape('%s pide el alta de «%s».') % (request_su.requester_id.name, request.partner_name)
             if request.duplicate_count:
@@ -386,7 +494,7 @@ class RmsPartnerRequest(models.Model):
         for request in self:
             if request.state != 'sent':
                 raise UserError('Solo se pueden aprobar solicitudes enviadas (%s).' % request.name)
-            request._check_required_fields()
+            request._check_required_fields(approve=True)
             request._resolve(request._create_partner(), 'Solicitud aprobada. Contacto creado: %s')
         return True
 
@@ -441,7 +549,7 @@ class RmsPartnerRequest(models.Model):
         que sea «cliente suyo». Sin compañía, como el resto de contactos de
         producción: se comparten entre todas las empresas del grupo."""
         self.ensure_one()
-        return {'user_id': self.requester_id.id}
+        return {'user_id': (self.user_id or self.requester_id).id}
 
     def _prepare_partner_values(self):
         self.ensure_one()
@@ -449,8 +557,26 @@ class RmsPartnerRequest(models.Model):
             self._common_partner_values(), **self._address_values(),
             name=self.partner_name, is_company=self.is_company, vat=self.vat,
             email=self.email, phone=self.phone, website=self.website,
-            comment=self.notes,
+            comment=self._internal_note(),
+            category_id=[(6, 0, self.category_ids.ids)],
         )
+        Partner = self.env['res.partner']
+        if self.pricelist_id:
+            values['property_product_pricelist'] = self.pricelist_id.id
+        if self.fiscal_position_id:
+            values['property_account_position_id'] = self.fiscal_position_id.id
+        if 'customer_rank' in Partner._fields:
+            values['customer_rank'] = 1
+        if self.credit_limit and 'credit_limit' in Partner._fields:
+            values['credit_limit'] = self.credit_limit
+        if self.customer_type == 'public' and 'oficina_contable' in Partner._fields:
+            # FACe (l10n_es_facturae).
+            values.update(
+                facturae=True,
+                oficina_contable=self.dir3_oficina_contable,
+                organo_gestor=self.dir3_organo_gestor,
+                unidad_tramitadora=self.dir3_unidad_tramitadora,
+            )
         if not (self.is_company and self.contact_name) and self.mobile:
             # Sin persona de contacto, el móvil va como teléfono si no hay otro.
             values['phone'] = self.phone or self.mobile
@@ -503,9 +629,57 @@ class RmsPartnerRequest(models.Model):
             # El correo de facturación distinto del general va en una
             # dirección de facturación del cliente.
             children.append(self._prepare_invoice_address_values(partner))
+        children += [
+            dict(self._common_partner_values(), parent_id=partner.id, type='contact',
+                 name=contact.name, function=contact.function or dict(CONTACT_ROLES).get(contact.role),
+                 email=contact.email, phone=contact.phone)
+            for contact in self.contact_ids
+        ]
+        if self.delivery_street:
+            children.append(dict(
+                self._common_partner_values(), parent_id=partner.id, type='delivery',
+                name='Entrega', street=self.delivery_street, zip=self.delivery_zip,
+                city=self.delivery_city, state_id=self.delivery_state_id.id,
+                country_id=(self.delivery_country_id or self.country_id).id,
+                comment=self.delivery_receiver,
+            ))
         if children:
             Partner.create(children)
+        if self.iban:
+            self.env['res.partner.bank'].sudo().create({
+                'partner_id': partner.id, 'acc_number': self.iban,
+                'acc_holder_name': self.iban_holder,
+            })
         return partner
+
+    def _internal_note(self):
+        """Notas del cliente con lo que no tiene campo propio en su ficha."""
+        self.ensure_one()
+        lines = []
+
+        def add(label, value):
+            if value:
+                lines.append(Markup('<li><b>%s:</b> %s</li>') % (label, value))
+
+        add('Nombre comercial', self.trade_name)
+        add('Tipo de cliente', dict(CUSTOMER_TYPES).get(self.customer_type))
+        add('Actividad', self.activity_other if self.activity == 'other'
+            else dict(ACTIVITIES).get(self.activity))
+        add('Régimen de IVA', dict(VAT_REGIMES).get(self.vat_regime))
+        add('Exige número de pedido en la factura', 'Sí' if self.requires_po else False)
+        add('Forma de pago solicitada', self.payment_method_other if self.payment_method == 'other'
+            else dict(PAYMENT_METHODS).get(self.payment_method))
+        add('Plazo de pago solicitado', self.payment_terms_requested)
+        add('Recepción de mercancía', self.delivery_receiver)
+        add('Horario de recepción', self.delivery_hours)
+        add('Condiciones de acceso', self.delivery_access)
+        add('Origen del cliente', self.origin)
+        add('Acepta comunicaciones comerciales', 'Sí' if self.marketing_consent else False)
+        add('Notas', self.notes)
+        if not lines:
+            return False
+        return Markup('<p>Datos de la solicitud de alta %s:</p><ul>%s</ul>') % (
+            self.name, Markup('').join(lines))
 
     # ------------------------------------------------------------------
     # Navegación
@@ -519,3 +693,15 @@ class RmsPartnerRequest(models.Model):
             'view_mode': 'form',
             'res_id': self.partner_id.id,
         }
+
+
+class RmsPartnerRequestContact(models.Model):
+    _name = 'rms.partner.request.contact'
+    _description = 'Contacto de una solicitud de alta de cliente'
+
+    request_id = fields.Many2one('rms.partner.request', required=True, ondelete='cascade', index=True)
+    role = fields.Selection(CONTACT_ROLES, string='Contacto', default='purchase')
+    name = fields.Char(string='Nombre', required=True)
+    function = fields.Char(string='Cargo')
+    phone = fields.Char(string='Teléfono')
+    email = fields.Char(string='Correo electrónico')

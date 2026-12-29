@@ -6,12 +6,13 @@
         <field name="domain_force">[('company_id', 'in', company_ids + [False])]</field>
     </record>
 
-    <!-- El comercial ve solo sus solicitudes... -->
+    <!-- Cada usuario (solo Administración puede crear contactos) ve solo sus
+         solicitudes... -->
     <record id="rule_partner_request_own_read" model="ir.rule">
         <field name="name">Solicitudes de alta: leer las propias</field>
         <field name="model_id" ref="model_rms_partner_request"/>
         <field name="domain_force">[('requester_id', '=', user.id)]</field>
-        <field name="groups" eval="[(4, ref('sales_team.group_sale_salesman')), (4, ref('custom.comerciales'))]"/>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
         <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="False"/>
         <field name="perm_create" eval="False"/>
@@ -24,7 +25,7 @@
         <field name="name">Solicitudes de alta: editar las propias en borrador o rechazadas</field>
         <field name="model_id" ref="model_rms_partner_request"/>
         <field name="domain_force">[('requester_id', '=', user.id), ('state', 'in', ('draft', 'rejected'))]</field>
-        <field name="groups" eval="[(4, ref('sales_team.group_sale_salesman')), (4, ref('custom.comerciales'))]"/>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
         <field name="perm_read" eval="False"/>
         <field name="perm_write" eval="True"/>
         <field name="perm_create" eval="True"/>
@@ -34,6 +35,21 @@
     <record id="rule_partner_request_manager" model="ir.rule">
         <field name="name">Solicitudes de alta: los gestores ven y editan todas</field>
         <field name="model_id" ref="model_rms_partner_request"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('group_partner_request_manager'))]"/>
+    </record>
+
+    <!-- Los contactos de la solicitud siguen a la solicitud. -->
+    <record id="rule_partner_request_contact_own" model="ir.rule">
+        <field name="name">Contactos de solicitudes de alta: los de las propias</field>
+        <field name="model_id" ref="model_rms_partner_request_contact"/>
+        <field name="domain_force">[('request_id.requester_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+
+    <record id="rule_partner_request_contact_manager" model="ir.rule">
+        <field name="name">Contactos de solicitudes de alta: los gestores, todos</field>
+        <field name="model_id" ref="model_rms_partner_request_contact"/>
         <field name="domain_force">[(1, '=', 1)]</field>
         <field name="groups" eval="[(4, ref('group_partner_request_manager'))]"/>
     </record>

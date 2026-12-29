@@ -51,11 +51,14 @@
         </field>
     </record>
 
-    <!-- Sin este grupo, un comercial no puede crear contactos (ni empresas,
-         ni personas de contacto, ni direcciones): pide el alta a
-         administración. Los usuarios que no son comerciales no lo necesitan. -->
+    <!-- Solo Administración da de alta contactos (decisión de Dirección del
+         29/12/2026). Sin este grupo, ningún usuario interno (salvo los
+         administradores de Odoo) puede crear contactos (ni empresas, ni
+         personas de contacto, ni direcciones) ni cambiar los datos fiscales de
+         un cliente: pide el alta con una solicitud. Lo incluye el grupo
+         «Gestión de solicitudes de alta», que tiene Administración. -->
     <record id="res_groups_privilege_comerciales_contactos" model="res.groups.privilege">
-        <field name="name">Alta de contactos (comerciales)</field>
+        <field name="name">Alta de contactos</field>
         <field name="category_id" ref="base.module_category_sales"/>
     </record>
 
@@ -65,8 +68,8 @@
         <field name="privilege_id" ref="res_groups_privilege_comerciales_contactos"/>
         <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
         <field name="comment">
-            Un comercial de este grupo puede crear contactos. Sin él, tiene
-            que pedir el alta con una solicitud de alta de cliente.
+            Puede crear contactos y cambiar los datos fiscales de los clientes.
+            Sin él, el usuario pide el alta con una solicitud de alta de cliente.
         </field>
     </record>
 </odoo>

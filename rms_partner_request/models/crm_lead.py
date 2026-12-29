@@ -32,7 +32,7 @@ class CrmLead(models.Model):
         context = {
             'default_lead_id': self.id,
             'default_request_type': 'new_customer',
-            'default_is_company': is_company,
+            'default_customer_type': 'company' if is_company else 'individual',
             'default_partner_name': self.partner_name or self.contact_name,
             'default_contact_name': self.contact_name if is_company else False,
             'default_email': self.email_from,

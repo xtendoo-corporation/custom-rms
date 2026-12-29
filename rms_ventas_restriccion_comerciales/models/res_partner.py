@@ -3,7 +3,10 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .restrictions import CREATE_CONTACTS_ERROR, cannot_create_contacts, own_customers_domain
+from .restrictions import (
+    CREATE_CONTACTS_ERROR, DETACH_CONTACT_ERROR, FISCAL_DATA_ERROR, cannot_create_contacts,
+    changed_fiscal_fields, own_customers_domain,
+)
 
 
 class ResPartner(models.Model):
@@ -52,14 +55,26 @@ class ResPartner(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        # Los comerciales no dan de alta contactos (ni empresas, ni personas de
-        # contacto, ni direcciones): piden el alta a administración. Se
+        # Solo Administración da de alta contactos (ni empresas, ni personas de
+        # contacto, ni direcciones): el resto pide el alta con una solicitud. Se
         # comprueba aquí para cubrir todas las vías: app Contactos, alta rápida
         # desde un desplegable, conversión de iniciativas, importación, correo...
         # No hay ninguna clave de contexto que lo salte: solo sudo o el grupo.
         if vals_list and not self.env.su and cannot_create_contacts(self.env):
             raise AccessError(CREATE_CONTACTS_ERROR)
         return super().create(vals_list)
+
+    def write(self, vals):
+        # Quien no puede crear contactos tampoco cambia los datos fiscales de
+        # un cliente ni separa una persona o dirección de su cliente (sería
+        # crear un cliente nuevo). Sí puede cambiar lo demás (teléfono,
+        # correo...) donde las reglas de registro se lo permitan.
+        if not self.env.su and cannot_create_contacts(self.env):
+            if 'parent_id' in vals and not vals['parent_id'] and self.filtered('parent_id'):
+                raise AccessError(DETACH_CONTACT_ERROR)
+            if changed_fiscal_fields(self, vals):
+                raise AccessError(FISCAL_DATA_ERROR)
+        return super().write(vals)
 
     @api.model
     def _get_view(self, view_id=None, view_type='form', **options):

@@ -51,6 +51,11 @@ class TestNoCreateContacts(TransactionCase):
             cls.env, login='alta_sale_manager',
             groups='base.group_user,sales_team.group_sale_manager,base.group_partner_manager',
         )
+        # Administración: puede crear contactos (grupo «Puede crear contactos»).
+        cls.administracion = new_test_user(
+            cls.env, login='alta_administracion',
+            groups='base.group_user,sales_team.group_sale_manager,base.group_partner_manager,' + CREATE_GROUP,
+        )
         cls.partner = cls.env['res.partner'].create({
             'name': 'Cliente alta', 'is_company': True, 'user_id': cls.user.id,
         })
@@ -146,7 +151,7 @@ class TestNoCreateContacts(TransactionCase):
         lead = self.env['crm.lead'].create({
             'name': 'Iniciativa admin', 'type': 'lead', 'contact_name': 'Persona admin alta',
         })
-        Wizard = self.env['crm.lead2opportunity.partner'].with_user(self.sale_manager).with_context(
+        Wizard = self.env['crm.lead2opportunity.partner'].with_user(self.administracion).with_context(
             active_model='crm.lead', active_id=lead.id, active_ids=lead.ids,
         )
         self.assertIn('create', dict(Wizard.fields_get(['action'])['action']['selection']))
@@ -165,13 +170,16 @@ class TestNoCreateContacts(TransactionCase):
             default_user_id=self.allowed.id,
         ).name_create('Alta rápida permitida')
         self.assertTrue(name_created)
-        # Un responsable de ventas que no es comercial.
-        partner = self.env['res.partner'].with_user(self.sale_manager).create({'name': 'Creado por ventas'})
+        # Administración.
+        partner = self.env['res.partner'].with_user(self.administracion).create({'name': 'Creado por administración'})
         self.assertTrue(partner.exists())
-        child = self.env['res.partner'].with_user(self.sale_manager).create({
-            'name': 'Hijo de ventas', 'parent_id': self.partner.id,
+        child = self.env['res.partner'].with_user(self.administracion).create({
+            'name': 'Hijo de administración', 'parent_id': self.partner.id,
         })
         self.assertEqual(child.parent_id, self.partner)
+        # Un administrador de Odoo.
+        admin = new_test_user(self.env, login='alta_admin_odoo', groups='base.group_user,base.group_system,sales_team.group_sale_manager,base.group_partner_manager')
+        self.assertTrue(self.env['res.partner'].with_user(admin).create({'name': 'Creado por el admin'}))
         # sudo (código del sistema, solicitudes de alta aprobadas...).
         partner = self.env['res.partner'].with_user(self.user).sudo().create({'name': 'Creado con sudo'})
         self.assertTrue(partner.exists())
@@ -191,7 +199,10 @@ class TestNoCreateContacts(TransactionCase):
             for value in restricted:
                 self.assertIn("'no_create': True", value, model)
                 self.assertIn("'no_quick_create': True", value, model)
-            self.assertFalse(any("'no_quick_create': True" in value for value in options(model, self.sale_manager)), model)
+            self.assertTrue(options(model, self.sale_manager), model)
+            for value in options(model, self.sale_manager):
+                self.assertIn("'no_create': True", value, model)
+            self.assertFalse(any("'no_quick_create': True" in value for value in options(model, self.administracion)), model)
             self.assertFalse(any("'no_quick_create': True" in value for value in options(model, self.allowed)), model)
         # También las direcciones del presupuesto.
         for name in ('partner_invoice_id', 'partner_shipping_id'):
@@ -205,6 +216,36 @@ class TestNoCreateContacts(TransactionCase):
         for view_type in ('list', 'kanban', 'form'):
             arch = etree.fromstring(self.env['res.partner'].with_user(self.user).get_view(view_type=view_type)['arch'])
             self.assertEqual(arch.get('create'), '0', view_type)
-            for user in (self.sale_manager, self.allowed):
+            for user in (self.administracion, self.allowed):
                 arch = etree.fromstring(self.env['res.partner'].with_user(user).get_view(view_type=view_type)['arch'])
                 self.assertNotEqual(arch.get('create'), '0', view_type)
+
+    def test_only_administration_creates(self):
+        # Solo Administración: un responsable de ventas que no es comercial,
+        # o cualquier otro usuario interno, tampoco puede crear contactos.
+        logistica = new_test_user(self.env, login='alta_logistica', groups='base.group_user,base.group_partner_manager')
+        for user in (self.sale_manager, logistica):
+            self._assert_blocked(lambda user=user: self.env['res.partner'].with_user(user).create({'name': 'No'}))
+            self._assert_blocked(lambda user=user: self.env['res.partner'].with_user(user).create({
+                'name': 'Hijo no', 'parent_id': self.partner.id,
+            }))
+
+    def test_fiscal_data_only_administration(self):
+        customer = self.env['res.partner'].create({
+            'name': 'Cliente fiscal', 'is_company': True, 'vat': 'ESA28017895',
+            'street': 'Calle Sierpes 1', 'city': 'Sevilla',
+        })
+        person = self.env['res.partner'].create({'name': 'Persona fiscal', 'parent_id': customer.id})
+        as_sale_manager = customer.with_user(self.sale_manager)
+        # Lo que no es fiscal sí se puede cambiar, y escribir el mismo valor no es un cambio.
+        as_sale_manager.write({'phone': '+34 954 111 222', 'vat': 'ESA28017895', 'city': 'Sevilla'})
+        for vals in ({'vat': 'ESB86561412'}, {'name': 'Otro nombre'}, {'street': 'Otra calle'},
+                     {'is_company': False}):
+            with self.assertRaises(AccessError):
+                as_sale_manager.write(vals)
+        with self.assertRaises(AccessError):
+            person.with_user(self.sale_manager).write({'parent_id': False})
+        # Administración sí.
+        customer.with_user(self.administracion).write({'street': 'Calle Tetuán 3'})
+        self.assertEqual(customer.street, 'Calle Tetuán 3')
+        self.assertEqual(person.street, 'Calle Tetuán 3')
