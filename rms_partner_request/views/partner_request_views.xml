@@ -34,9 +34,10 @@
                 </div>
                 <div class="alert alert-info mb-0" role="alert"
                      invisible="state != 'draft' or request_type != 'new_customer'">
-                    Para poder presupuestar basta con el nombre, el tipo de cliente, la tarifa, el comercial
-                    y un teléfono o correo. Lo demás puede completarlo Administración antes de dar de alta
-                    al cliente.
+                    Para poder presupuestar hacen falta la razón social y el NIF, la persona de contacto,
+                    el correo y el teléfono, la provincia o el país, el tipo de cliente (tarifa) y el
+                    comercial. Administración comprueba el NIF, fija el tipo de cliente y completa lo demás
+                    antes de dar de alta al cliente.
                 </div>
                 <div class="alert alert-info mb-0" role="alert"
                      invisible="state != 'draft' or request_type != 'new_child' or child_type == 'invoice'">

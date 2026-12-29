@@ -142,19 +142,25 @@ class TestPartnerRequest(TransactionCase):
             request_manager.unlink()
 
     def test_required_fields_on_send_not_on_save(self):
-        # Para enviar basta con lo mínimo para presupuestar.
+        # Para enviar basta con lo mínimo para presupuestar: razón social y NIF,
+        # persona de contacto, correo, teléfono, provincia o país, tipo y comercial.
         request = self.Request.with_user(self.comercial).create({'partner_name': 'A medias'})
         self.assertEqual(request.state, 'draft')
         self.assertEqual((request.customer_type, request.user_id), ('company', self.comercial))
         with self.assertRaises(ValidationError) as error:
             request.action_send()
         message = error.exception.args[0]
-        for label in ('Tarifa', 'Correo electrónico o Teléfono o Móvil'):
+        for label in ('Tarifa', 'NIF', 'Persona de contacto', 'Correo electrónico',
+                      'Teléfono o Móvil'):
             self.assertIn(label, message)
-        for label in ('Razón social', 'NIF', 'Calle', 'Persona de contacto'):
+        # El país viene puesto (España) y basta con él.
+        for label in ('Razón social', 'Calle', 'Código postal', 'Provincia o País'):
             self.assertNotIn(label, message)
         self.assertEqual(request.state, 'draft')
-        request.write({'pricelist_id': self.pricelist.id, 'phone': '+34 954 000 001'})
+        request.write({
+            'pricelist_id': self.pricelist.id, 'phone': '+34 954 000 001', 'vat': 'B12345678',
+            'contact_name': 'Persona Prueba', 'email': 'amedias@example.com', 'country_id': self.spain.id,
+        })
         request.action_send()
         self.assertEqual(request.state, 'sent')
 
@@ -162,7 +168,7 @@ class TestPartnerRequest(TransactionCase):
         request_manager = request.with_user(self.manager)
         with self.assertRaises(ValidationError) as error:
             request_manager.action_approve()
-        for label in ('NIF', 'Calle', 'Código postal', 'Población', 'Provincia'):
+        for label in ('Calle', 'Código postal', 'Población', 'Provincia'):
             self.assertIn(label, error.exception.args[0])
         self.assertEqual(request.state, 'sent')
         request_manager.write({

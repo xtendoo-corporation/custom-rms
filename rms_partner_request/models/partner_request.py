@@ -14,10 +14,13 @@ GROUP_MANAGER = 'rms_partner_request.group_partner_request_manager'
 # Datos obligatorios al ENVIAR la solicitud (el borrador se guarda incompleto).
 # Administración decide esta lista: se cambia solo aquí.
 # ---------------------------------------------------------------------------
-# Cliente nuevo: lo mínimo para poder presupuestar (Dirección, 29/12/2026).
-REQUIRED_NEW_CUSTOMER = ['partner_name', 'customer_type', 'pricelist_id', 'user_id']
-# ...con al menos uno de estos datos de contacto.
-REQUIRED_NEW_CUSTOMER_ANY = ['email', 'phone', 'mobile']
+# Cliente nuevo: lo mínimo para poder presupuestar (Dirección y Administración,
+# 29/12/2026). Sin NIF no se presupuesta: Administración lo comprueba al aprobar.
+REQUIRED_NEW_CUSTOMER = ['partner_name', 'vat', 'customer_type', 'pricelist_id', 'user_id', 'email']
+# ...con al menos uno de cada grupo: teléfono, y provincia o país.
+REQUIRED_NEW_CUSTOMER_ANY = [['phone', 'mobile'], ['state_id', 'country_id']]
+# ...y, si es una empresa o administración, la persona de contacto.
+REQUIRED_NEW_COMPANY = ['contact_name']
 # Lo que Administración debe completar antes de APROBAR un cliente nuevo.
 REQUIRED_APPROVE_NEW_CUSTOMER = ['vat', 'street', 'zip', 'city', 'state_id', 'country_id']
 # ...y, si es una administración pública, los códigos DIR3 de FACe.
@@ -319,11 +322,13 @@ class RmsPartnerRequest(models.Model):
                 required += REQUIRED_NEW_CHILD_ADDRESS
             return required, [list(REQUIRED_NEW_CHILD_ANY)]
         required = list(REQUIRED_NEW_CUSTOMER)
+        if self.is_company:
+            required += REQUIRED_NEW_COMPANY
         if approve:
             required += REQUIRED_APPROVE_NEW_CUSTOMER
             if self.customer_type == 'public':
                 required += REQUIRED_APPROVE_PUBLIC
-        return required, [list(REQUIRED_NEW_CUSTOMER_ANY)]
+        return required, [list(group) for group in REQUIRED_NEW_CUSTOMER_ANY]
 
     def _check_required_fields(self, approve=False):
         for request in self:

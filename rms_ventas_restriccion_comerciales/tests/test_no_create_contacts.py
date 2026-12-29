@@ -249,3 +249,41 @@ class TestNoCreateContacts(TransactionCase):
         customer.with_user(self.administracion).write({'street': 'Calle Tetuán 3'})
         self.assertEqual(customer.street, 'Calle Tetuán 3')
         self.assertEqual(person.street, 'Calle Tetuán 3')
+
+    def test_pricelist_only_administration_with_reason(self):
+        # Tarifas activadas, como en producción.
+        self.env.ref('base.group_user').implied_ids |= self.env.ref('product.group_product_pricelist')
+        touring = self.env['product.pricelist'].create({'name': 'Touring alta'})
+        installer = self.env['product.pricelist'].create({'name': 'Instalador alta'})
+        customer = self.env['res.partner'].create({
+            'name': 'Cliente tarifa', 'is_company': True, 'property_product_pricelist': touring.id,
+        })
+        person = self.env['res.partner'].create({'name': 'Persona tarifa', 'parent_id': customer.id})
+        self.assertEqual(customer.property_product_pricelist, touring)
+        # Ni un responsable de ventas ni un comercial cambian el tipo de cliente,
+        # tampoco escribiendo el campo interno ni en una persona del cliente.
+        for user in (self.sale_manager, self.manager_comercial):
+            for vals in ({'property_product_pricelist': installer.id},
+                         {'specific_property_product_pricelist': installer.id}):
+                for partner in (customer, person):
+                    with self.assertRaises(AccessError):
+                        partner.with_user(user).write(vals)
+        # Escribir la misma tarifa no es un cambio.
+        customer.with_user(self.sale_manager).write({'property_product_pricelist': touring.id})
+        Wizard = self.env['rms.partner.pricelist.change']
+        with self.assertRaises(AccessError):
+            Wizard.with_user(self.sale_manager).create({
+                'partner_id': customer.id, 'pricelist_id': installer.id, 'reason': 'x',
+            }).action_apply()
+        # Administración sí, y queda anotado con el motivo (una sola vez, en el cliente).
+        messages = customer.message_ids
+        Wizard.with_user(self.administracion).create({
+            'partner_id': customer.id, 'pricelist_id': installer.id, 'reason': 'Pasa a ser instalador',
+        }).action_apply()
+        self.assertEqual(customer.property_product_pricelist, installer)
+        self.assertEqual(person.property_product_pricelist, installer)
+        notes = customer.message_ids - messages
+        self.assertEqual(len(notes), 1)
+        for text in ('Touring alta', 'Instalador alta', 'Pasa a ser instalador'):
+            self.assertIn(text, str(notes.body))
+        self.assertFalse(person.message_ids.filtered(lambda m: 'Tipo de cliente' in str(m.body)))

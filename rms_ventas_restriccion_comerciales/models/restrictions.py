@@ -12,6 +12,8 @@ GROUP_CREATE_CONTACTS = 'rms_ventas_restriccion_comerciales.group_comerciales_cr
 CREATE_CONTACTS_ERROR = 'No puedes crear contactos. Pide el alta con una Solicitud de alta de cliente.'
 FISCAL_DATA_ERROR = ('Los datos fiscales de un cliente (razón social, NIF, tipo y dirección fiscal) '
                      'solo los cambia Administración.')
+PRICELIST_ERROR = ('El tipo de cliente (su tarifa) solo lo cambia Administración, '
+                   'con el botón «Cambiar tipo de cliente» y anotando el motivo.')
 DETACH_CONTACT_ERROR = ('Separar una persona o dirección de su cliente la convierte en un cliente nuevo: '
                         'solo lo puede hacer Administración.')
 
@@ -20,6 +22,10 @@ FISCAL_FIELDS = (
     'name', 'vat', 'is_company', 'company_type',
     'street', 'street2', 'zip', 'city', 'state_id', 'country_id',
 )
+
+# Tipo de cliente (tarifa): solo lo cambia quien puede crear contactos.
+# specific_property_product_pricelist es donde Odoo 19 guarda la tarifa propia.
+PRICELIST_FIELDS = ('property_product_pricelist', 'specific_property_product_pricelist')
 
 
 def _is_restricted(env, allowed_group):
@@ -85,6 +91,24 @@ def changed_fiscal_fields(partners, vals):
             old = old.id if hasattr(old, '_name') else old
             if (old or False) != (vals[name] or False) and name not in changed:
                 changed.append(name)
+    return changed
+
+
+def changed_pricelists(partners, vals):
+    """Contactos de `partners` cuya tarifa cambia de verdad con `vals`,
+    con la tarifa que tenían: {partner: tarifa anterior}."""
+    names = [name for name in PRICELIST_FIELDS if name in vals and name in partners._fields]
+    changed = {}
+    if not names:
+        return changed
+    # sudo: res.partner - la tarifa que Odoo calcula depende de lo que el
+    # usuario puede leer; se compara con la que tiene de verdad el contacto.
+    for partner, partner_su in zip(partners, partners.sudo()):
+        for name in names:
+            new = vals[name]
+            new = new.id if hasattr(new, '_name') else new
+            if partner_su[name].id != (new or False):
+                changed.setdefault(partner, partner_su.property_product_pricelist)
     return changed
 
 
