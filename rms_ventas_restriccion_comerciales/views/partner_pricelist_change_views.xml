@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rms_partner_pricelist_change_view_form" model="ir.ui.view">
+        <field name="name">rms.partner.pricelist.change.form</field>
+        <field name="model">rms.partner.pricelist.change</field>
+        <field name="arch" type="xml">
+            <form string="Cambiar tipo de cliente">
+                <div class="alert alert-info" role="alert">
+                    El tipo de cliente decide la tarifa y los descuentos. Cámbialo solo por causa
+                    justificada: el motivo queda anotado en la ficha del cliente.
+                </div>
+                <group>
+                    <field name="partner_id"/>
+                    <field name="current_pricelist_id"/>
+                    <field name="pricelist_id" options="{'no_create': True}"/>
+                    <field name="reason" placeholder="Por qué cambia el tipo de cliente"/>
+                </group>
+                <footer>
+                    <button name="action_apply" string="Cambiar" type="object" class="btn-primary"/>
+                    <button string="Cancelar" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- En la ficha, la tarifa de un cliente ya creado solo se cambia con el
+         botón (que pide el motivo). Al crear el cliente sí se elige. -->
+    <record id="view_partner_property_form_pricelist_change" model="ir.ui.view">
+        <field name="name">res.partner.form.rms.pricelist.change</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="product.view_partner_property_form"/>
+        <field name="arch" type="xml">
+            <field name="property_product_pricelist" position="attributes">
+                <attribute name="readonly">id</attribute>
+            </field>
+            <field name="property_product_pricelist" position="after">
+                <button name="action_rms_change_pricelist" type="object" string="Cambiar tipo de cliente"
+                        class="btn-link p-0" colspan="2" invisible="not id or parent_id"
+                        groups="rms_ventas_restriccion_comerciales.group_comerciales_create_contacts"/>
+            </field>
+        </field>
+    </record>
+</odoo>

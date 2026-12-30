@@ -467,6 +467,9 @@ class TestServerRestrictions(TransactionCase):
     def test_convert_lead_creates_own_customer(self):
         # Al convertir una iniciativa sin vendedor creando un cliente nuevo,
         # el cliente queda a nombre del comercial y la conversión no falla.
+        # Solo los comerciales con permiso para crear contactos pueden hacerlo
+        # (el bloqueo de los demás se prueba en test_no_create_contacts).
+        self.user.group_ids |= self.env.ref('rms_ventas_restriccion_comerciales.group_comerciales_create_contacts')
         lead = self.env['crm.lead'].with_user(self.user).create({
             'name': 'Iniciativa F1', 'type': 'lead',
             'contact_name': 'Persona nueva F1', 'partner_name': 'Empresa nueva F1',
