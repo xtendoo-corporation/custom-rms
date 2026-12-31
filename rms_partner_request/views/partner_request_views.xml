@@ -44,6 +44,11 @@
                     Las personas de contacto y direcciones de entrega se crean al enviar la solicitud, sin
                     esperar a Administración.
                 </div>
+                <div class="alert alert-info mb-0" role="alert" invisible="state != 'draft' or request_type != 'update'">
+                    Rellena solo los datos que cambian o que faltan en la ficha (correo de facturación, forma
+                    de pago, IBAN, horario de recepción…). Administración los revisa y los pasa a la ficha.
+                    Las personas y direcciones de entrega nuevas se piden con «Persona o dirección de un cliente existente».
+                </div>
                 <sheet>
                     <field name="can_edit" invisible="1"/>
                     <field name="is_company" invisible="1"/>
@@ -58,12 +63,13 @@
                         <group>
                             <field name="request_type" widget="radio" readonly="not can_edit"/>
                             <field name="parent_id" readonly="not can_edit"
-                                   invisible="request_type != 'new_child'" required="request_type == 'new_child'"
+                                   invisible="request_type == 'new_customer'" required="request_type != 'new_customer'"
                                    options="{'no_create': True, 'no_open': True}"/>
                             <field name="child_type" readonly="not can_edit"
                                    invisible="request_type != 'new_child'" required="request_type == 'new_child'"/>
                             <field name="customer_type" widget="radio" readonly="not can_edit"
                                    invisible="request_type != 'new_customer'" required="request_type == 'new_customer'"/>
+                            <field name="is_project" readonly="not can_edit" invisible="request_type != 'new_customer'"/>
                             <field name="pricelist_id" readonly="not can_edit"
                                    invisible="request_type != 'new_customer'" required="request_type == 'new_customer'"
                                    options="{'no_create': True, 'no_open': True}"/>
@@ -82,15 +88,16 @@
                     </group>
                     <group>
                         <group string="Datos">
-                            <field name="partner_name" readonly="not can_edit"
+                            <field name="partner_name" readonly="not can_edit" invisible="request_type == 'update'"
                                    placeholder="Razón social, o nombre de la persona o dirección"/>
-                            <field name="vat" readonly="not can_edit" invisible="request_type != 'new_customer'"/>
+                            <field name="vat" readonly="not can_edit" invisible="request_type == 'new_child'"/>
                             <field name="trade_name" readonly="not can_edit" invisible="request_type != 'new_customer'"/>
                             <field name="contact_name" readonly="not can_edit"
                                    invisible="request_type != 'new_customer' or not is_company"/>
                             <field name="email" widget="email" readonly="not can_edit"/>
                             <field name="invoice_email" widget="email" readonly="not can_edit"
-                                   invisible="request_type != 'new_customer'"/>
+                                   invisible="request_type == 'new_child'"/>
+                            <field name="delivery_hours" readonly="not can_edit" invisible="request_type != 'update'"/>
                             <field name="phone" widget="phone" readonly="not can_edit"/>
                             <field name="mobile" widget="phone" readonly="not can_edit"/>
                             <field name="website" widget="url" readonly="not can_edit"
@@ -101,6 +108,9 @@
                             <field name="vat_regime" readonly="not can_edit" invisible="request_type != 'new_customer'"/>
                         </group>
                         <group string="Dirección">
+                            <div class="text-muted" colspan="2" invisible="request_type != 'update'">
+                                Solo si cambia la dirección fiscal: se actualiza si pones la calle.
+                            </div>
                             <field name="street" readonly="not can_edit"/>
                             <field name="street2" readonly="not can_edit"/>
                             <field name="zip" readonly="not can_edit"/>
@@ -109,8 +119,8 @@
                             <field name="country_id" readonly="not can_edit" options="{'no_create': True, 'no_open': True}"/>
                         </group>
                     </group>
-                    <notebook invisible="request_type != 'new_customer'">
-                        <page string="Otros contactos y entrega" name="contacts">
+                    <notebook invisible="request_type == 'new_child'">
+                        <page string="Otros contactos y entrega" name="contacts" invisible="request_type != 'new_customer'">
                             <field name="contact_ids" readonly="not can_edit">
                                 <list editable="bottom">
                                     <field name="role"/>
@@ -139,6 +149,10 @@
                         </page>
                         <page string="Facturación y pago" name="billing">
                             <group>
+                                <div class="text-muted" colspan="2">
+                                    Por defecto, los clientes nuevos pagan al contado. Otra forma de pago solo
+                                    con la aprobación de Administración o Dirección: indica aquí lo que pide el cliente.
+                                </div>
                                 <group string="Lo que pide el cliente">
                                     <field name="requires_po" readonly="not can_edit"/>
                                     <field name="payment_method" readonly="not can_edit"/>
@@ -151,20 +165,20 @@
                                 </group>
                                 <group string="Lo decide Administración"
                                        groups="rms_partner_request.group_partner_request_manager">
-                                    <field name="payment_term_id" readonly="not can_edit"
+                                    <field name="payment_term_id" readonly="not can_edit" placeholder="Contado"
                                            options="{'no_create': True, 'no_open': True}"/>
                                     <field name="credit_limit" readonly="not can_edit"/>
                                     <field name="fiscal_position_id" readonly="not can_edit"
                                            options="{'no_create': True, 'no_open': True}"/>
                                 </group>
                             </group>
-                            <group string="Administración pública (FACe)" invisible="customer_type != 'public'">
+                            <group string="Administración pública (FACe)" invisible="customer_type != 'public' and request_type != 'update'">
                                 <field name="dir3_oficina_contable" readonly="not can_edit"/>
                                 <field name="dir3_organo_gestor" readonly="not can_edit"/>
                                 <field name="dir3_unidad_tramitadora" readonly="not can_edit"/>
                             </group>
                         </page>
-                        <page string="Uso interno" name="internal">
+                        <page string="Uso interno" name="internal" invisible="request_type != 'new_customer'">
                             <group>
                                 <field name="category_ids" widget="many2many_tags" readonly="not can_edit"
                                        options="{'no_create': True}"/>
@@ -207,6 +221,7 @@
                 <field name="name"/>
                 <field name="create_date" string="Fecha" widget="date"/>
                 <field name="request_type"/>
+                <field name="is_project" optional="show" string="Proyecto"/>
                 <field name="partner_name"/>
                 <field name="vat" optional="show"/>
                 <field name="city" optional="show"/>
@@ -238,6 +253,9 @@
                 <filter name="draft" string="Borradores" domain="[('state', '=', 'draft')]"/>
                 <filter name="rejected" string="Rechazadas" domain="[('state', '=', 'rejected')]"/>
                 <filter name="approved" string="Aprobadas" domain="[('state', '=', 'approved')]"/>
+                <separator/>
+                <filter name="projects" string="Proyectos" domain="[('is_project', '=', True)]"/>
+                <filter name="updates" string="Actualizaciones de datos" domain="[('request_type', '=', 'update')]"/>
                 <group>
                     <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
                     <filter name="group_requester" string="Solicitante" context="{'group_by': 'requester_id'}"/>

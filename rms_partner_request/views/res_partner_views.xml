@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_partner_form_rms_ficha" model="ir.ui.view">
+        <field name="name">res.partner.form.rms.ficha</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/group//field[@name='website']" position="after">
+                <field name="rms_reception_hours" placeholder="p. ej. L-V de 8 a 14 h"/>
+            </xpath>
+            <xpath expr="//field[@name='child_ids']//form//group[@name='other_info']/group" position="inside">
+                <field name="rms_reception_hours" invisible="type != 'delivery'" placeholder="p. ej. L-V de 8 a 14 h"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_partner_property_form_rms_ficha" model="ir.ui.view">
+        <field name="name">res.partner.form.rms.ficha.sale</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="product.view_partner_property_form"/>
+        <field name="arch" type="xml">
+            <group name="sale" position="inside">
+                <field name="rms_strict_ficha" groups="rms_partner_request.group_partner_request_manager"/>
+            </group>
+        </field>
+    </record>
+</odoo>

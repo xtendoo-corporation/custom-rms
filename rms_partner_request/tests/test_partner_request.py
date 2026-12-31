@@ -9,8 +9,9 @@ MANAGER_GROUP = 'rms_partner_request.group_partner_request_manager'
 VAT = 'ESA28017895'
 
 
-@tagged('post_install', '-at_install')
-class TestPartnerRequest(TransactionCase):
+class PartnerRequestCase(TransactionCase):
+    """Preparación común de las pruebas de solicitudes (sin pruebas propias)."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -65,7 +66,9 @@ class TestPartnerRequest(TransactionCase):
             lambda a: a.activity_type_id == self.env.ref('mail.mail_activity_data_todo')
         )
 
-    # ------------------------------------------------------------------
+
+@tagged('post_install', '-at_install')
+class TestPartnerRequest(PartnerRequestCase):
 
     def test_full_flow_creates_partner_and_sets_it_on_lead(self):
         lead = self.env['crm.lead'].with_user(self.comercial).create({
