@@ -31,6 +31,12 @@ REQUIRED_NEW_CHILD = ['parent_id', 'child_type', 'partner_name']
 REQUIRED_NEW_CHILD_ANY = ['email', 'phone']
 # ...y, si es una dirección (de facturación o de entrega), la dirección completa.
 REQUIRED_NEW_CHILD_ADDRESS = ['street', 'zip', 'city', 'state_id', 'country_id']
+# Actualizar datos de un cliente existente: al menos uno de estos datos.
+UPDATE_FIELDS = [
+    'vat', 'street', 'email', 'invoice_email', 'phone', 'mobile', 'delivery_hours',
+    'payment_method', 'payment_terms_requested', 'iban',
+    'dir3_oficina_contable', 'dir3_organo_gestor', 'dir3_unidad_tramitadora',
+]
 # Personas y direcciones de entrega de un cliente existente: se crean al
 # enviar la solicitud, sin esperar a Administración. Las direcciones de
 # facturación sí las aprueba Administración.
@@ -109,6 +115,7 @@ class RmsPartnerRequest(models.Model):
         selection=[
             ('new_customer', 'Cliente nuevo'),
             ('new_child', 'Persona o dirección de un cliente existente'),
+            ('update', 'Actualizar datos de un cliente existente'),
         ],
         string='Tipo de solicitud', default='new_customer', required=True,
     )
@@ -121,6 +128,11 @@ class RmsPartnerRequest(models.Model):
         default=lambda self: self.env.company,
     )
     lead_id = fields.Many2one('crm.lead', string='Oportunidad', copy=False, index=True, check_company=True)
+    is_project = fields.Boolean(
+        string='Es para un proyecto',
+        help='Los presupuestos normales se dan de alta con prioridad. Los proyectos pueden '
+             'tardar de 24 a 48 horas: Administración comprueba antes si otro cliente nuestro '
+             'está presupuestando lo mismo.')
 
     # Persona o dirección de un cliente existente.
     parent_id = fields.Many2one('res.partner', string='Cliente existente', check_company=True)
@@ -295,8 +307,9 @@ class RmsPartnerRequest(models.Model):
             duplicates |= Partner.search(domain, limit=20)
         # Ni el contacto resultante de la solicitud ni el cliente al que se añade.
         exclude = self.partner_id | self.partner_id.child_ids
-        if self.request_type == 'new_child':
-            exclude |= self.parent_id
+        if self.request_type in ('new_child', 'update'):
+            exclude |= self.parent_id | self.parent_id.commercial_partner_id
+            exclude |= self.parent_id.commercial_partner_id.child_ids
         # Los usuarios internos no son clientes.
         return (duplicates - exclude).filtered(lambda partner: partner.partner_share)
 
@@ -316,6 +329,8 @@ class RmsPartnerRequest(models.Model):
         tipo de solicitud. Al aprobar se exige además lo que completa
         Administración. Las listas están al principio de este archivo."""
         self.ensure_one()
+        if self.request_type == 'update':
+            return ['parent_id'], [list(UPDATE_FIELDS)]
         if self.request_type == 'new_child':
             required = list(REQUIRED_NEW_CHILD)
             if self.child_type in ('invoice', 'delivery'):
@@ -371,6 +386,12 @@ class RmsPartnerRequest(models.Model):
                 for field in PROTECTED_FIELDS:
                     vals.pop(field, None)
                 vals['requester_id'] = self.env.uid
+            context = self.env.context
+            parent_id = vals.get('parent_id', context.get('default_parent_id'))
+            if (vals.get('request_type', context.get('default_request_type')) == 'update'
+                    and parent_id and not vals.get('partner_name')):
+                # Para verla en el listado: el cliente que se actualiza.
+                vals['partner_name'] = self.env['res.partner'].sudo().browse(parent_id).commercial_partner_id.name
             if not vals.get('name') or vals['name'] == 'Nueva':
                 vals['name'] = self.env['ir.sequence'].sudo().next_by_code('rms.partner.request') or 'Nueva'
         if not manager:
@@ -433,7 +454,7 @@ class RmsPartnerRequest(models.Model):
         pending.sudo().write({'state': 'sent', 'reject_reason': False})
         for request in pending:
             request_su = request.sudo()
-            note = escape('%s pide el alta de «%s».') % (request_su.requester_id.name, request.partner_name)
+            note = request._review_note()
             if request.duplicate_count:
                 note += Markup('<br/>') + escape(
                     'Atención: hay %s contacto(s) que podrían ser el mismo. Revísalos antes de aprobar.'
@@ -443,7 +464,7 @@ class RmsPartnerRequest(models.Model):
                 # sudo: mail.activity - el comercial asigna la revisión a los gestores
                 request_su.activity_schedule(
                     'mail.mail_activity_data_todo', user_id=manager.id,
-                    summary='Revisar solicitud de alta de cliente', note=note,
+                    summary=request._review_summary(), note=note,
                 )
             if not managers:
                 request_su.message_post(body=Markup(
@@ -451,6 +472,23 @@ class RmsPartnerRequest(models.Model):
                     'de esta compañía: avisa a administración.'
                 ))
         return True
+
+    def _review_summary(self):
+        self.ensure_one()
+        if self.request_type == 'update':
+            return 'Revisar actualización de datos de cliente'
+        if self.request_type == 'new_customer':
+            return ('Revisar alta de cliente (proyecto: de 24 a 48 h)' if self.is_project
+                    else 'Revisar alta de cliente (presupuesto: prioritaria)')
+        return 'Revisar solicitud de alta de cliente'
+
+    def _review_note(self):
+        self.ensure_one()
+        request_su = self.sudo()
+        if self.request_type == 'update':
+            return escape('%s pide actualizar los datos de «%s».') % (
+                request_su.requester_id.name, self.parent_id.sudo().display_name)
+        return escape('%s pide el alta de «%s».') % (request_su.requester_id.name, self.partner_name)
 
     def action_draft(self):
         self._check_requester_or_manager()
@@ -500,7 +538,10 @@ class RmsPartnerRequest(models.Model):
             if request.state != 'sent':
                 raise UserError('Solo se pueden aprobar solicitudes enviadas (%s).' % request.name)
             request._check_required_fields(approve=True)
-            request._resolve(request._create_partner(), 'Solicitud aprobada. Contacto creado: %s')
+            if request.request_type == 'update':
+                request._resolve(request._apply_update(), 'Solicitud aprobada. Datos actualizados en: %s')
+            else:
+                request._resolve(request._create_partner(), 'Solicitud aprobada. Contacto creado: %s')
         return True
 
     def action_link_existing(self):
@@ -585,9 +626,26 @@ class RmsPartnerRequest(models.Model):
         if not (self.is_company and self.contact_name) and self.mobile:
             # Sin persona de contacto, el móvil va como teléfono si no hay otro.
             values['phone'] = self.phone or self.mobile
-        if self.payment_term_id and 'property_payment_term_id' in self.env['res.partner']._fields:
-            values['property_payment_term_id'] = self.payment_term_id.id
+        # Cliente nuevo: al contado salvo que Administración apruebe otra cosa.
+        payment_term = self.payment_term_id or self._default_payment_term()
+        if payment_term and 'property_payment_term_id' in Partner._fields:
+            values['property_payment_term_id'] = payment_term.id
+        # Su primer pedido (y los siguientes) exige la ficha completa.
+        values['rms_strict_ficha'] = True
+        if self.delivery_hours and not self.delivery_street:
+            values['rms_reception_hours'] = self.delivery_hours
         return values
+
+    def _default_payment_term(self):
+        """Plazo de pago de un cliente nuevo: contado. Se puede fijar con el
+        parámetro rms_partner_request.default_payment_term_id; si no, «[CO]
+        Contado» (el de Sage) o el pago inmediato de Odoo."""
+        Term = self.env['account.payment.term'].sudo()
+        param = self.env['ir.config_parameter'].sudo().get_param('rms_partner_request.default_payment_term_id')
+        term = Term.browse(int(param)).exists() if param and param.isdigit() else Term
+        if not term:
+            term = Term.search([('name', '=', '[CO] Contado')], limit=1)
+        return term or self.env.ref('account.account_payment_term_immediate', raise_if_not_found=False) or Term
 
     def _prepare_contact_person_values(self, company):
         self.ensure_one()
@@ -646,7 +704,7 @@ class RmsPartnerRequest(models.Model):
                 name='Entrega', street=self.delivery_street, zip=self.delivery_zip,
                 city=self.delivery_city, state_id=self.delivery_state_id.id,
                 country_id=(self.delivery_country_id or self.country_id).id,
-                comment=self.delivery_receiver,
+                comment=self.delivery_receiver, rms_reception_hours=self.delivery_hours,
             ))
         if children:
             Partner.create(children)
@@ -655,6 +713,56 @@ class RmsPartnerRequest(models.Model):
                 'partner_id': partner.id, 'acc_number': self.iban,
                 'acc_holder_name': self.iban_holder,
             })
+        return partner
+
+    def _apply_update(self):
+        """Pasa a la ficha del cliente los datos de una solicitud de
+        actualización. Solo lo rellenado; la dirección fiscal, si se indica la
+        calle."""
+        self.ensure_one()
+        # sudo: res.partner, res.partner.bank - lo decide el gestor al aprobar
+        partner = self.parent_id.sudo().with_company(self.company_id).commercial_partner_id
+        Partner = self.env['res.partner'].sudo().with_company(self.company_id)
+        values = {}
+        if self.street:
+            values.update(self._address_values())
+        for name in ('vat', 'email', 'phone'):
+            if self[name]:
+                values[name] = self[name]
+        if self.mobile and not self.phone and not partner.phone:
+            values['phone'] = self.mobile
+        if self.payment_term_id:
+            values['property_payment_term_id'] = self.payment_term_id.id
+        if self.dir3_oficina_contable and 'oficina_contable' in Partner._fields:
+            values.update(
+                facturae=True,
+                oficina_contable=self.dir3_oficina_contable,
+                organo_gestor=self.dir3_organo_gestor,
+                unidad_tramitadora=self.dir3_unidad_tramitadora,
+            )
+        if self.delivery_hours:
+            deliveries = partner.child_ids.filtered(lambda child: child.type == 'delivery')
+            (deliveries or partner).write({'rms_reception_hours': self.delivery_hours})
+        if values:
+            partner.write(values)
+        if self.invoice_email:
+            invoice = partner.child_ids.filtered(lambda child: child.type == 'invoice')[:1]
+            if invoice:
+                invoice.email = self.invoice_email
+            elif (email_normalize(self.invoice_email) or self.invoice_email) != partner.email_normalized:
+                Partner.create(dict(
+                    name='Facturación', parent_id=partner.id, type='invoice', email=self.invoice_email,
+                    user_id=partner.user_id.id,
+                ))
+        if self.iban:
+            Bank = self.env['res.partner.bank'].sudo()
+            acc = re.sub(r'\s', '', self.iban).upper()
+            if not partner.bank_ids.filtered(lambda bank: bank.sanitized_acc_number == acc):
+                Bank.create({'partner_id': partner.id, 'acc_number': self.iban,
+                             'acc_holder_name': self.iban_holder})
+        note = self._internal_note()
+        if note:
+            partner.message_post(body=note)
         return partner
 
     def _internal_note(self):
@@ -667,7 +775,8 @@ class RmsPartnerRequest(models.Model):
                 lines.append(Markup('<li><b>%s:</b> %s</li>') % (label, value))
 
         add('Nombre comercial', self.trade_name)
-        add('Tipo de cliente', dict(CUSTOMER_TYPES).get(self.customer_type))
+        if self.request_type == 'new_customer':
+            add('Tipo de cliente', dict(CUSTOMER_TYPES).get(self.customer_type))
         add('Actividad', self.activity_other if self.activity == 'other'
             else dict(ACTIVITIES).get(self.activity))
         add('Régimen de IVA', dict(VAT_REGIMES).get(self.vat_regime))
@@ -683,7 +792,7 @@ class RmsPartnerRequest(models.Model):
         add('Notas', self.notes)
         if not lines:
             return False
-        return Markup('<p>Datos de la solicitud de alta %s:</p><ul>%s</ul>') % (
+        return Markup('<p>Datos de la solicitud %s:</p><ul>%s</ul>') % (
             self.name, Markup('').join(lines))
 
     # ------------------------------------------------------------------

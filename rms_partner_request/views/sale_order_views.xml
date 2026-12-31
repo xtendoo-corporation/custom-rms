@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_order_form_rms_ficha" model="ir.ui.view">
+        <field name="name">sale.order.form.rms.ficha</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <field name="rms_ficha_strict" invisible="1"/>
+                <field name="rms_ficha_unlock_user_id" invisible="1"/>
+                <div class="alert alert-danger mb-0" role="alert"
+                     invisible="not rms_ficha_missing or not rms_ficha_strict or rms_ficha_unlock_user_id or state not in ('draft', 'sent')">
+                    <strong>No se puede confirmar el pedido: a la ficha del cliente le faltan datos.</strong>
+                    <field name="rms_ficha_missing" class="d-block" readonly="1"/>
+                    <button name="action_rms_request_update" type="object" class="btn-link p-0"
+                            string="Pedir actualización de datos"/>
+                    <button name="action_rms_open_ficha_unlock" type="object" class="btn-link p-0 ms-3"
+                            string="Autorizar sin ficha completa (urgencia)"
+                            groups="rms_partner_request.group_partner_request_manager"/>
+                </div>
+                <div class="alert alert-warning mb-0" role="alert"
+                     invisible="not rms_ficha_missing or rms_ficha_strict or state in ('cancel',)">
+                    <strong>A la ficha del cliente le faltan datos.</strong> Aprovecha este pedido para pedírselos.
+                    <field name="rms_ficha_missing" class="d-block" readonly="1"/>
+                    <button name="action_rms_request_update" type="object" class="btn-link p-0"
+                            string="Pedir actualización de datos"/>
+                </div>
+                <div class="alert alert-info mb-0" role="alert" invisible="not rms_ficha_unlock_user_id">
+                    Autorizado sin la ficha completa por <field name="rms_ficha_unlock_user_id" class="oe_inline" readonly="1"/>:
+                    <field name="rms_ficha_unlock_reason" class="oe_inline" readonly="1"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="rms_sale_ficha_unlock_view_form" model="ir.ui.view">
+        <field name="name">rms.sale.ficha.unlock.form</field>
+        <field name="model">rms.sale.ficha.unlock</field>
+        <field name="arch" type="xml">
+            <form string="Autorizar sin ficha completa">
+                <div class="alert alert-warning" role="alert">
+                    Solo para urgencias: el pedido se podrá confirmar aunque falten datos en la ficha.
+                    Quedan anotados el motivo y quién lo autoriza.
+                </div>
+                <group>
+                    <field name="order_id"/>
+                    <field name="missing"/>
+                    <field name="reason" placeholder="Por qué no puede esperar a tener la ficha completa"/>
+                </group>
+                <footer>
+                    <button name="action_apply" string="Autorizar" type="object" class="btn-primary"/>
+                    <button string="Cancelar" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

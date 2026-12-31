@@ -3,3 +3,4 @@ access_rms_partner_request_user,rms.partner.request usuario interno,model_rms_pa
 access_rms_partner_request_manager,rms.partner.request gestor,model_rms_partner_request,group_partner_request_manager,1,1,1,1
 access_rms_partner_request_contact_user,rms.partner.request.contact usuario interno,model_rms_partner_request_contact,base.group_user,1,1,1,1
 access_rms_partner_request_reject_manager,rms.partner.request.reject gestor,model_rms_partner_request_reject,group_partner_request_manager,1,1,1,1
+access_rms_sale_ficha_unlock_manager,rms.sale.ficha.unlock gestor,model_rms_sale_ficha_unlock,group_partner_request_manager,1,1,1,0
